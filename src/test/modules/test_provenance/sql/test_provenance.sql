@@ -139,16 +139,22 @@ SELECT * FROM wonderful_sql_srf(1);
 RESET SESSION AUTHORIZATION;
 
 --
--- A SQL function of wonderful's that is executed, here at plan time
+-- SQL functions of wonderful's that are executed, not inlined.  The second
+-- is executed while planning alice's query, and evil's function is in turn
+-- called while planning the body of wonderful's.
 --
--- PROVENANCE-TODO: the chain stops at the function, not the session.
+-- PROVENANCE-TODO: the second chain stops at the function, not the session,
+-- because the plan being made belongs to every caller of the function.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_sql_limit(int4) RETURNS int4
+	LANGUAGE sql AS 'SELECT evil_f($1) LIMIT 1';
 CREATE FUNCTION wonderful_sql_immutable(int4) RETURNS int4
 	LANGUAGE sql IMMUTABLE AS 'SELECT evil_immutable($1)';
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_sql_limit(a) FROM t;
 SELECT wonderful_sql_immutable(1);
 RESET SESSION AUTHORIZATION;
 

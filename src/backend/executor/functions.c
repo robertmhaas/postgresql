@@ -189,6 +189,10 @@ typedef struct SQLFunctionCache
 								 * junkFilter, result slot, and related data */
 	MemoryContext subcontext;	/* subsidiary memory context for sub-executor */
 
+	/* How the function came to be called, from the FmgrInfo; may be NULL */
+	Provenances *caller_provenances;
+	ProvenanceIndex caller_pidx;
+
 	/* Callback to release our use-count on the SQLFunctionHashEntry */
 	MemoryContextCallback mcb;
 } SQLFunctionCache;
@@ -558,6 +562,8 @@ init_sql_fcache(FunctionCallInfo fcinfo, bool lazyEvalOK)
 		fcache = (SQLFunctionCache *)
 			MemoryContextAllocZero(finfo->fn_mcxt, sizeof(SQLFunctionCache));
 		fcache->fcontext = finfo->fn_mcxt;
+		fcache->caller_provenances = finfo->fn_provenances;
+		fcache->caller_pidx = finfo->fn_pidx;
 		fcache->mcb.func = RemoveSQLFunctionCache;
 		fcache->mcb.arg = fcache;
 		MemoryContextRegisterResetCallback(finfo->fn_mcxt, &fcache->mcb);
@@ -919,10 +925,10 @@ prepare_next_query(SQLFunctionHashEntry *func)
 	islast = (qindex + 1 >= func->num_queries);
 
 	/*
-	 * We're about to rewrite the query, which can introduce new provenances, and
-	 * possibly also parse-analyze it, which can also introduce new provenances.
-	 * We don't want to pollute the original cache entry when we do those things,
-	 * so make a copy of its provenances.
+	 * We're about to rewrite the query, which can introduce new provenances,
+	 * and possibly also parse-analyze it, which can also introduce new
+	 * provenances. We don't want to pollute the original cache entry when we
+	 * do those things, so make a copy of its provenances.
 	 */
 	provenances = copyObject(func->provenances);
 
@@ -1306,6 +1312,7 @@ static void
 postquel_start(execution_state *es, SQLFunctionCachePtr fcache)
 {
 	DestReceiver *dest;
+	PlannedStmt *stmt;
 	MemoryContext oldcontext = CurrentMemoryContext;
 
 	Assert(es->qd == NULL);
@@ -1391,7 +1398,25 @@ postquel_start(execution_state *es, SQLFunctionCachePtr fcache)
 	else
 		dest = None_Receiver;
 
-	es->qd = CreateQueryDesc(es->stmt,
+	/*
+	 * The plan is shared by every caller of the function, so its provenances
+	 * are rooted at the function.  If we know how the function came to be
+	 * called this time, execute a copy of the PlannedStmt whose provenances
+	 * continue from there.  A flat copy will do, since the plan's provenance
+	 * indexes remain valid.
+	 */
+	stmt = es->stmt;
+	if (fcache->caller_provenances != NULL)
+	{
+		stmt = palloc_object(PlannedStmt);
+		memcpy(stmt, es->stmt, sizeof(PlannedStmt));
+		stmt->provenances =
+			InitProvenancesFromCache(es->stmt->provenances,
+									 fcache->caller_provenances,
+									 fcache->caller_pidx);
+	}
+
+	es->qd = CreateQueryDesc(stmt,
 							 fcache->func->src,
 							 GetActiveSnapshot(),
 							 InvalidSnapshot,

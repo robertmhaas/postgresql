@@ -214,6 +214,85 @@ InitProvenancesForCache(ProvenanceKind kind, Oid object_id, Oid role_id)
 }
 
 /*
+ * Initialize a Provenances object from one that was built for a cache, as a
+ * child of an existing one.
+ *
+ * Every entry of 'cache_provenances' is copied to the new object at the same
+ * index, so an expression tree that goes with 'cache_provenances' can be used
+ * with the new object as it stands.  The provenance chain from 'parent'
+ * beginning at 'parent_index' is copied as well, and becomes the parent of
+ * the root of what came from the cache.
+ *
+ * Compare AppendProvenances, which adds the cache's entries to an existing
+ * object instead, so that the expression tree must be adjusted to match.
+ */
+Provenances *
+InitProvenancesFromCache(Provenances *cache_provenances, Provenances *parent,
+						 ProvenanceIndex parent_index)
+{
+	Provenances *provenances = makeNode(Provenances);
+	int			cache_length = cache_provenances->length;
+	int			chain_length = 1;
+	ProvenanceIndex cache_root = 0;
+	ProvenanceIndex index;
+	Oid			parent_sole_role_id;
+
+	Assert(parent_index >= 0 && parent_index < parent->length);
+
+	/* Find the cache's root, and the length of the chain to be copied. */
+	while (cache_provenances->entries[cache_root].prov_parent_index !=
+		   cache_root)
+		cache_root = cache_provenances->entries[cache_root].prov_parent_index;
+	index = parent_index;
+	while (parent->entries[index].prov_parent_index != index)
+	{
+		index = parent->entries[index].prov_parent_index;
+		chain_length++;
+	}
+
+	provenances->length = cache_length + chain_length;
+	provenances->max_length =
+		Max(pg_nextpower2_32(provenances->length),
+			INITIAL_NUM_PROVENANCE_ENTRIES);
+	provenances->entries = palloc_array(ProvenanceEntry,
+										provenances->max_length);
+
+	/* Copy the cache's entries, then the chain. */
+	memcpy(provenances->entries, cache_provenances->entries,
+		   cache_length * sizeof(ProvenanceEntry));
+	for (index = cache_length; index < provenances->length; index++)
+	{
+		ProvenanceEntry *pentry = &provenances->entries[index];
+
+		*pentry = parent->entries[parent_index];
+		parent_index = pentry->prov_parent_index;
+		pentry->prov_parent_index = index + 1;
+	}
+	provenances->entries[provenances->length - 1].prov_parent_index =
+		provenances->length - 1;
+
+	/* Attach the cache's root to the chain. */
+	provenances->entries[cache_root].prov_parent_index = cache_length;
+
+	/* Everything from the cache now has the chain's roles behind it. */
+	parent_sole_role_id = provenances->entries[cache_length].prov_sole_role_id;
+	for (index = 0; index < cache_length; index++)
+	{
+		ProvenanceEntry *pentry = &provenances->entries[index];
+
+		if (parent_sole_role_id == pentry->prov_sole_role_id ||
+			parent_sole_role_id == BOOTSTRAP_SUPERUSERID)
+			continue;
+		if (pentry->prov_sole_role_id == BOOTSTRAP_SUPERUSERID)
+			pentry->prov_sole_role_id = parent_sole_role_id;
+		else
+			pentry->prov_sole_role_id = InvalidOid;
+	}
+
+	return provenances;
+}
+
+/*
  * Initialize a Provenances object for a logical replication subscription.
  *
  * Like InitProvenancesForSession(), but for a logical replication worker
