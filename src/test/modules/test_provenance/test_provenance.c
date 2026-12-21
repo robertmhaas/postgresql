@@ -1,0 +1,168 @@
+/*--------------------------------------------------------------------------
+ *
+ * test_provenance.c
+ *		Functions that report the provenance with which they were called.
+ *
+ * Each function here does something trivial, but first raises a NOTICE that
+ * shows the provenance chain stored in its FmgrInfo. A test can create SQL
+ * functions on top of these under any name and owner, and then use them as
+ * ordinary functions, operator implementations, trigger functions and so
+ * on, to see what chain reaches a function called in that way.
+ *
+ * Portions Copyright (c) 2026, PostgreSQL Global Development Group
+ *
+ * IDENTIFICATION
+ *		src/test/modules/test_provenance/test_provenance.c
+ *
+ * -------------------------------------------------------------------------
+ */
+
+#include "postgres.h"
+
+#include "catalog/pg_authid_d.h"
+#include "commands/trigger.h"
+#include "fmgr.h"
+#include "lib/stringinfo.h"
+#include "miscadmin.h"
+#include "nodes/provenance.h"
+#include "utils/lsyscache.h"
+
+PG_MODULE_MAGIC;
+
+PG_FUNCTION_INFO_V1(prov_int4);
+PG_FUNCTION_INFO_V1(prov_int4_eq);
+PG_FUNCTION_INFO_V1(prov_int4_ne);
+PG_FUNCTION_INFO_V1(prov_int4_lt);
+PG_FUNCTION_INFO_V1(prov_int4_gt);
+PG_FUNCTION_INFO_V1(prov_trigger);
+
+static void report_provenance(FunctionCallInfo fcinfo);
+static char *describe_chain(Provenances *provenances, ProvenanceIndex pidx);
+
+/*
+ * Return the argument.
+ */
+Datum
+prov_int4(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_INT32(PG_GETARG_INT32(0));
+}
+
+/*
+ * Comparisons, for use as operator implementations.
+ */
+Datum
+prov_int4_eq(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_BOOL(PG_GETARG_INT32(0) == PG_GETARG_INT32(1));
+}
+
+Datum
+prov_int4_ne(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_BOOL(PG_GETARG_INT32(0) != PG_GETARG_INT32(1));
+}
+
+Datum
+prov_int4_lt(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_BOOL(PG_GETARG_INT32(0) < PG_GETARG_INT32(1));
+}
+
+Datum
+prov_int4_gt(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_BOOL(PG_GETARG_INT32(0) > PG_GETARG_INT32(1));
+}
+
+/*
+ * A trigger function that changes nothing.
+ */
+Datum
+prov_trigger(PG_FUNCTION_ARGS)
+{
+	TriggerData *trigdata = (TriggerData *) fcinfo->context;
+
+	if (!CALLED_AS_TRIGGER(fcinfo))
+		elog(ERROR, "prov_trigger: not called by trigger manager");
+
+	report_provenance(fcinfo);
+
+	if (TRIGGER_FIRED_BY_UPDATE(trigdata->tg_event))
+		return PointerGetDatum(trigdata->tg_newtuple);
+	return PointerGetDatum(trigdata->tg_trigtuple);
+}
+
+/*
+ * Raise a NOTICE showing the provenance with which we were called.
+ *
+ * The provenance belongs to the FmgrInfo and so cannot change from one call
+ * to the next. To keep the output independent of the number of rows, we
+ * report only the first call through each FmgrInfo.
+ */
+static void
+report_provenance(FunctionCallInfo fcinfo)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	char	   *name;
+
+	if (flinfo->fn_extra != NULL)
+		return;
+	flinfo->fn_extra = flinfo;
+
+	name = get_func_name(flinfo->fn_oid);
+
+	if (flinfo->fn_provenances == NULL)
+		ereport(NOTICE,
+				errmsg("%s: no provenance", name));
+	else
+		ereport(NOTICE,
+				errmsg("%s: %s", name,
+					   describe_chain(flinfo->fn_provenances,
+									  flinfo->fn_pidx)));
+}
+
+/*
+ * Describe a provenance chain, from the given index back to the root.
+ *
+ * The bootstrap superuser's name depends on who ran initdb, so we don't
+ * print it.
+ */
+static char *
+describe_chain(Provenances *provenances, ProvenanceIndex pidx)
+{
+	StringInfoData buf;
+
+	initStringInfo(&buf);
+
+	for (;;)
+	{
+		ProvenanceEntry *pentry = &provenances->entries[pidx];
+		Oid			roleid = pentry->prov_role_id;
+
+		appendStringInfoString(&buf,
+							   DescribeProvenance(pentry->prov_kind,
+												  pentry->prov_object_id));
+
+		if (roleid == BOOTSTRAP_SUPERUSERID)
+			appendStringInfoString(&buf, " (bootstrap superuser)");
+		else if (!OidIsValid(roleid))
+			appendStringInfoString(&buf, " (no role)");
+		else
+			appendStringInfo(&buf, " (role: %s)",
+							 GetUserNameFromId(roleid, false));
+
+		if (pentry->prov_parent_index == pidx)
+			break;
+
+		appendStringInfoString(&buf, " <- ");
+		pidx = pentry->prov_parent_index;
+	}
+
+	return buf.data;
+}

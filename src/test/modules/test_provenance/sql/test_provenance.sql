@@ -1,0 +1,208 @@
+--
+-- Tests of the provenance with which functions are called.
+--
+-- Each function created from test_provenance.c raises a NOTICE showing the
+-- provenance chain in its FmgrInfo, once per FmgrInfo. The chain says why
+-- the function is being called and does not include the function itself.
+--
+-- alice writes every statement under test. wonderful, fantastic and evil
+-- own the objects that those statements reach.
+--
+
+CREATE ROLE regress_alice;
+CREATE ROLE regress_wonderful;
+CREATE ROLE regress_fantastic;
+CREATE ROLE regress_evil;
+
+CREATE SCHEMA prov;
+GRANT ALL ON SCHEMA prov TO PUBLIC;
+SET search_path = prov;
+
+-- evil's functions
+CREATE FUNCTION evil_f(int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT;
+CREATE FUNCTION evil_immutable(int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_eq(int4, int4) RETURNS bool
+	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_ne(int4, int4) RETURNS bool
+	AS 'test_provenance', 'prov_int4_ne' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_trigger() RETURNS trigger
+	AS 'test_provenance', 'prov_trigger' LANGUAGE C;
+ALTER FUNCTION evil_f(int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_immutable(int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_eq(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_ne(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_trigger() OWNER TO regress_evil;
+
+-- wonderful's function, for an operator of wonderful's
+CREATE FUNCTION wonderful_eq(int4, int4) RETURNS bool
+	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION wonderful_eq(int4, int4) OWNER TO regress_wonderful;
+
+-- a table that alice owns, with one row
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE t (a int4, b int4);
+INSERT INTO t VALUES (1, 2);
+GRANT SELECT ON t TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A function call that alice wrote
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT evil_f(a) FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A function call in wonderful's view
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_view AS SELECT evil_f(a) AS a FROM t;
+GRANT SELECT ON wonderful_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- wonderful's view over fantastic's view
+--
+-- PROVENANCE-TODO: wonderful's view is missing from the chain.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_view AS SELECT evil_f(a) AS a FROM t;
+GRANT SELECT ON fantastic_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_outer_view AS SELECT a FROM fantastic_view;
+GRANT SELECT ON wonderful_outer_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_outer_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- evil's operator, used by alice
+--
+-- PROVENANCE-TODO: the chain should begin with evil's operator.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR === (leftarg = int4, rightarg = int4, function = evil_eq);
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT a === b FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
+-- wonderful's operator, whose negator is evil's
+--
+-- PROVENANCE-TODO: the chain should be evil's !===, then wonderful's ====.
+-- Instead it has !=== with wonderful as its role.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR !=== (leftarg = int4, rightarg = int4, function = evil_ne);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE OPERATOR ==== (leftarg = int4, rightarg = int4,
+					  function = wonderful_eq);
+RESET SESSION AUTHORIZATION;
+-- only a superuser can link operators with different owners
+ALTER OPERATOR ==== (int4, int4) SET (negator = !===);
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT a FROM t WHERE NOT (a ==== b);
+RESET SESSION AUTHORIZATION;
+
+--
+-- A SQL function of wonderful's that is inlined
+--
+-- PROVENANCE-TODO: wonderful's function is missing from the chain.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_sql(int4) RETURNS int4
+	LANGUAGE sql AS 'SELECT evil_f($1)';
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_sql(a) FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A PL/pgSQL function of wonderful's
+--
+-- PROVENANCE-TODO: the chain stops at the function, not the session.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql(int4) RETURNS int4
+	LANGUAGE plpgsql AS 'BEGIN RETURN evil_f($1); END';
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql(a) FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
+-- fantastic's table, with a column default, a CHECK constraint, an
+-- expression index and a trigger
+--
+-- PROVENANCE-TODO: the index expression is missing from its chain, and no
+-- chain at all reaches the trigger function.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_default (a int4, b int4 DEFAULT evil_f(7));
+CREATE TABLE fantastic_check (a int4 CHECK (evil_f(a) > 0));
+CREATE TABLE fantastic_index (a int4);
+CREATE INDEX ON fantastic_index (evil_immutable(a));
+CREATE TABLE fantastic_trigger (a int4);
+CREATE TRIGGER fantastic_trigger BEFORE INSERT ON fantastic_trigger
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+GRANT ALL ON fantastic_default, fantastic_check, fantastic_index,
+	fantastic_trigger TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_default (a) VALUES (1);
+INSERT INTO fantastic_check VALUES (1);
+INSERT INTO fantastic_index VALUES (1);
+INSERT INTO fantastic_trigger VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- evil's domain.  The first statement checks the constraint by way of a
+-- CoerceToDomain node.  In the second, record_in calls domain_in as a type
+-- input function, so the chain should end at the type input root.
+--
+-- PROVENANCE-TODO: evil's constraint is missing from the first chain, and
+-- the second stops at the constraint instead of the type input root.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_domain AS int4 CHECK (evil_f(VALUE) > 0);
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TYPE alice_composite AS (d evil_domain);
+SELECT '5'::evil_domain;
+SELECT '(5)'::alice_composite;
+RESET SESSION AUTHORIZATION;
+
+--
+-- fantastic's row security policy on a table of alice's
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_rls (a int4);
+INSERT INTO fantastic_rls VALUES (1);
+ALTER TABLE fantastic_rls ENABLE ROW LEVEL SECURITY;
+CREATE POLICY fantastic_policy ON fantastic_rls USING (evil_f(a) > 0);
+GRANT SELECT ON fantastic_rls TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM fantastic_rls;
+RESET SESSION AUTHORIZATION;
+
+DROP SCHEMA prov CASCADE;
+DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
