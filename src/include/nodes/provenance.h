@@ -246,6 +246,10 @@ extern ProvenanceIndex ProvenanceForOutputFunction(Provenances *provenances,
 												   ProvenanceIndex pidx);
 
 /* Formatting function. */
+extern bool ProvenanceChainsEqual(Provenances *provenances1,
+								  ProvenanceIndex pidx1,
+								  Provenances *provenances2,
+								  ProvenanceIndex pidx2);
 extern char *DescribeProvenance(ProvenanceKind kind, Oid object_id);
 
 /* Adjust provenance indexes in place. */

@@ -712,6 +712,34 @@ ProvenanceForCast(Provenances *provenances, Oid object_id, Oid source_owner,
 }
 
 /*
+ * Are two provenance chains the same, entry for entry?
+ */
+bool
+ProvenanceChainsEqual(Provenances *provenances1, ProvenanceIndex pidx1,
+					  Provenances *provenances2, ProvenanceIndex pidx2)
+{
+	for (;;)
+	{
+		ProvenanceEntry *pentry1 = &provenances1->entries[pidx1];
+		ProvenanceEntry *pentry2 = &provenances2->entries[pidx2];
+		bool		isroot1 = (pentry1->prov_parent_index == pidx1);
+		bool		isroot2 = (pentry2->prov_parent_index == pidx2);
+
+		if (pentry1->prov_kind != pentry2->prov_kind ||
+			pentry1->prov_object_id != pentry2->prov_object_id ||
+			pentry1->prov_role_id != pentry2->prov_role_id ||
+			pentry1->prov_sole_role_id != pentry2->prov_sole_role_id)
+			return false;
+
+		if (isroot1 || isroot2)
+			return isroot1 && isroot2;
+
+		pidx1 = pentry1->prov_parent_index;
+		pidx2 = pentry2->prov_parent_index;
+	}
+}
+
+/*
  * Get the provenance index for a call to the function that implements an
  * operator.
  *

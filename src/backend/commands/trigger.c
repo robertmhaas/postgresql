@@ -3759,6 +3759,7 @@ typedef struct AfterTriggerSharedData
 	Oid			ats_tgoid;		/* the trigger's ID */
 	Oid			ats_relid;		/* the relation it's on */
 	Oid			ats_rolid;		/* role to execute the trigger */
+	Provenances *ats_provenances;	/* what led to the relation */
 	CommandId	ats_firing_id;	/* ID for firing cycle */
 	struct AfterTriggersTableData *ats_table;	/* transition table access */
 	Bitmapset  *ats_modifiedcols;	/* modified columns */
@@ -3880,6 +3881,13 @@ typedef struct AfterTriggerEventList
  * end of the list, so it is relatively easy to discard them.  The event
  * list chunks themselves are stored in event_cxt.
  *
+ * provenances is a list of Provenances objects, each holding at index 0 the
+ * chain that led some query to a relation for which it queued events.  A
+ * trigger must fire with the chain it would have had if it had fired at once,
+ * and by then the query's own provenances may be gone.  Events point to the
+ * copy here by way of their shared data, so a chain is kept once however many
+ * events and queries have it.  These live in TopTransactionContext.
+ *
  * query_depth is the current depth of nested AfterTriggerBeginQuery calls
  * (-1 when the stack is empty).
  *
@@ -3945,6 +3953,7 @@ typedef struct AfterTriggersData
 	SetConstraintState state;	/* the active S C state */
 	AfterTriggerEventList events;	/* deferred-event list */
 	MemoryContext event_cxt;	/* memory context for events, if any */
+	List	   *provenances;	/* chains saved for events, see below */
 
 	/* per-query-level data: */
 	AfterTriggersQueryData *query_stack;	/* array of structs shown below */
@@ -4044,6 +4053,8 @@ static SetConstraintState SetConstraintStateCopy(SetConstraintState origstate);
 static SetConstraintState SetConstraintStateAddItem(SetConstraintState state,
 													Oid tgoid, bool tgisdeferred);
 static void cancel_prior_stmt_triggers(Oid relid, CmdType cmdType, int tgevent);
+static Provenances *AfterTriggerSaveProvenances(EState *estate,
+												ResultRelInfo *relinfo);
 
 static void FireAfterTriggerBatchCallbacks(List *callbacks);
 
@@ -4253,6 +4264,7 @@ afterTriggerAddEvent(AfterTriggerEventList *events,
 			newshared->ats_table == evtshared->ats_table &&
 			newshared->ats_relid == evtshared->ats_relid &&
 			newshared->ats_rolid == evtshared->ats_rolid &&
+			newshared->ats_provenances == evtshared->ats_provenances &&
 			bms_equal(newshared->ats_modifiedcols,
 					  evtshared->ats_modifiedcols))
 			break;
@@ -4625,6 +4637,28 @@ AfterTriggerExecute(EState *estate,
 	MemoryContextReset(per_tuple_context);
 
 	/*
+	 * The function is called because of the trigger, which is there because
+	 * of whatever led the query that queued this event to the relation.
+	 * Events queued by different queries can find the same lookup data here,
+	 * so redo the lookup if it was done for some other chain.
+	 *
+	 * PROVENANCE-TODO: An event queued by a query that had no provenances has
+	 * no chain saved.  ExecCallTriggerFunc then does the lookup with whatever
+	 * the EState has.
+	 */
+	if (evtshared->ats_provenances != NULL &&
+		finfo[tgindx].fn_provenances != evtshared->ats_provenances)
+	{
+		Provenances *provenances = evtshared->ats_provenances;
+		Trigger    *trigger = LocTriggerData.tg_trigger;
+		ProvenanceIndex pidx;
+
+		pidx = ProvenanceForTrigger(provenances, trigger->tgoid,
+									rel->rd_rel->relowner, 0);
+		fmgr_info(trigger->tgfoid, &finfo[tgindx], provenances, pidx);
+	}
+
+	/*
 	 * If necessary, become the role that was active when the trigger got
 	 * queued.  Note that the role might have been dropped since the trigger
 	 * was queued, but if that is a problem, we will get an error later.
@@ -4798,9 +4832,6 @@ afterTriggerInvokeEvents(AfterTriggerEventList *events,
 
 	/*
 	 * Make a local EState if need be
-	 *
-	 * PROVENANCE-TODO: A local EState has no provenances, so triggers fired
-	 * from here get none.  The query that queued the events is gone.
 	 */
 	if (estate == NULL)
 	{
@@ -5190,6 +5221,7 @@ AfterTriggerBeginXact(void)
 	Assert(afterTriggers.query_stack == NULL);
 	Assert(afterTriggers.maxquerydepth == 0);
 	Assert(afterTriggers.event_cxt == NULL);
+	Assert(afterTriggers.provenances == NIL);
 	Assert(afterTriggers.events.head == NULL);
 	Assert(afterTriggers.trans_stack == NULL);
 	Assert(afterTriggers.maxtransdepth == 0);
@@ -5493,6 +5525,7 @@ AfterTriggerEndXact(bool isCommit)
 	afterTriggers.query_stack = NULL;
 	afterTriggers.maxquerydepth = 0;
 	afterTriggers.state = NULL;
+	afterTriggers.provenances = NIL;
 
 	/* No more afterTriggers manipulation until next transaction starts. */
 	afterTriggers.query_depth = -1;
@@ -6328,6 +6361,11 @@ AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 	if (afterTriggers.query_depth < 0)
 		elog(ERROR, "AfterTriggerSaveEvent() called outside of query");
 
+	/* Save what led to the relation, unless an earlier call did. */
+	if (relinfo->ri_TrigProvenances == NULL && estate->es_provenances != NULL)
+		relinfo->ri_TrigProvenances = AfterTriggerSaveProvenances(estate,
+																  relinfo);
+
 	/* Be sure we have enough space to record events at this query depth. */
 	if (afterTriggers.query_depth >= afterTriggers.maxquerydepth)
 		AfterTriggerEnlargeQueryState();
@@ -6668,6 +6706,7 @@ AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 		new_shared.ats_tgoid = trigger->tgoid;
 		new_shared.ats_relid = RelationGetRelid(rel);
 		new_shared.ats_rolid = GetUserId();
+		new_shared.ats_provenances = relinfo->ri_TrigProvenances;
 		new_shared.ats_firing_id = 0;
 		if ((trigger->tgoldtable || trigger->tgnewtable) &&
 			transition_capture != NULL)
@@ -6709,6 +6748,36 @@ AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 		if (newslot != NULL)
 			tuplestore_puttupleslot(fdw_tuplestore, newslot);
 	}
+}
+
+/*
+ * Save the provenance chain that led a query to a result relation where it
+ * will last as long as any event the query queues for that relation.
+ *
+ * A transaction's queries seldom have many different chains between them, and
+ * events can share data only if they point to the same copy, so look for an
+ * equal chain before making a new copy.
+ */
+static Provenances *
+AfterTriggerSaveProvenances(EState *estate, ResultRelInfo *relinfo)
+{
+	Provenances *provenances = estate->es_provenances;
+	ProvenanceIndex pidx = ExecGetResultRelProvenance(relinfo, estate);
+	MemoryContext oldcontext;
+
+	foreach_node(Provenances, saved, afterTriggers.provenances)
+	{
+		if (ProvenanceChainsEqual(provenances, pidx, saved, 0))
+			return saved;
+	}
+
+	oldcontext = MemoryContextSwitchTo(TopTransactionContext);
+	provenances = InitProvenances(provenances, pidx);
+	afterTriggers.provenances = lappend(afterTriggers.provenances,
+										provenances);
+	MemoryContextSwitchTo(oldcontext);
+
+	return provenances;
 }
 
 /*

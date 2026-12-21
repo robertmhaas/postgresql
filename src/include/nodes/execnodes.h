@@ -561,6 +561,9 @@ typedef struct ResultRelInfo
 	/* optional runtime measurements for triggers */
 	TriggerInstrumentation *ri_TrigInstrument;
 
+	/* what led to this relation, saved for AFTER triggers once one queues */
+	Provenances *ri_TrigProvenances;
+
 	/* On-demand created slots for triggers / returning processing */
 	TupleTableSlot *ri_ReturningSlot;	/* for trigger output tuples */
 	TupleTableSlot *ri_TrigOldSlot; /* for a trigger's old tuple */

@@ -260,8 +260,6 @@ RESET SESSION AUTHORIZATION;
 -- WHEN clause that is fired after the statement, and one that is deferred
 -- to the end of the transaction
 --
--- PROVENANCE-TODO: no chain at all reaches the deferred trigger's function.
---
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_before (a int4);
 CREATE TRIGGER fantastic_before BEFORE INSERT ON fantastic_before
@@ -366,8 +364,9 @@ CREATE VIEW wonderful_updatable AS
 	SELECT a FROM fantastic_before WHERE evil_f(a) > 0;
 CREATE VIEW wonderful_default_view AS SELECT a, b FROM fantastic_default;
 CREATE VIEW wonderful_check_view AS SELECT a FROM fantastic_check;
+CREATE VIEW wonderful_deferred_view AS SELECT a FROM fantastic_deferred;
 GRANT ALL ON wonderful_rls_view, wonderful_updatable, wonderful_default_view,
-	wonderful_check_view TO PUBLIC;
+	wonderful_check_view, wonderful_deferred_view TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
@@ -376,6 +375,32 @@ INSERT INTO wonderful_updatable VALUES (2);
 UPDATE wonderful_updatable SET a = 3;
 INSERT INTO wonderful_default_view (a) VALUES (2);
 INSERT INTO wonderful_check_view VALUES (2);
+RESET SESSION AUTHORIZATION;
+
+--
+-- A deferred trigger fires with the chain it would have had if it had fired
+-- at once, however long ago the statement that queued the event finished.
+-- The first transaction queues three events for fantastic's deferred trigger:
+-- the first and third by inserting into its table, the second through
+-- wonderful's view.  The trigger's function is looked up again each time the
+-- chain changes.  In the second transaction it is SET CONSTRAINTS that fires
+-- the trigger, and in the third the event is queued in a subtransaction.
+--
+SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
+INSERT INTO fantastic_deferred VALUES (2);
+INSERT INTO wonderful_deferred_view VALUES (3);
+INSERT INTO fantastic_deferred VALUES (4);
+COMMIT;
+BEGIN;
+INSERT INTO wonderful_deferred_view VALUES (5);
+SET CONSTRAINTS ALL IMMEDIATE;
+COMMIT;
+BEGIN;
+SAVEPOINT s;
+INSERT INTO wonderful_deferred_view VALUES (6);
+RELEASE SAVEPOINT s;
+COMMIT;
 RESET SESSION AUTHORIZATION;
 
 --
