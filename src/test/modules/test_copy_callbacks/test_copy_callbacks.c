@@ -39,7 +39,7 @@ test_copy_to_callback(PG_FUNCTION_ARGS)
 	int64		processed;
 
 	cstate = BeginCopyTo(NULL, rel, NULL, RelationGetRelid(rel), NULL, false,
-						 InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner), to_cb, NIL,
+						 InitProvenancesForFunctionCall(fcinfo), to_cb, NIL,
 						 NIL);
 	processed = DoCopyTo(cstate);
 	EndCopyTo(cstate);

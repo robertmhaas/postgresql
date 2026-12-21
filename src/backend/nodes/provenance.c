@@ -293,6 +293,29 @@ InitProvenancesFromCache(Provenances *cache_provenances, Provenances *parent,
 }
 
 /*
+ * Initialize a Provenances object for what a function does during one call.
+ *
+ * The root is the function, and its provenance chain continues with whatever
+ * led to the call, if the FmgrInfo says.  Anything that will be kept for
+ * later calls needs provenances from InitProvenancesForCache instead, since
+ * the next call may come from somewhere else.
+ */
+Provenances *
+InitProvenancesForFunctionCall(FunctionCallInfo fcinfo)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	Provenances *provenances;
+
+	provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+										  flinfo->fn_oid, flinfo->fn_owner);
+	if (flinfo->fn_provenances == NULL)
+		return provenances;
+
+	return InitProvenancesFromCache(provenances, flinfo->fn_provenances,
+									flinfo->fn_pidx);
+}
+
+/*
  * Initialize a Provenances object for a logical replication subscription.
  *
  * Like InitProvenancesForSession(), but for a logical replication worker

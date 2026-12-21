@@ -226,6 +226,19 @@ NOTICE:  evil_f: function wonderful_sql_eq(integer,integer) (role: regress_wonde
 
 RESET SESSION AUTHORIZATION;
 --
+-- A built-in function that runs a query it is given
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT ts_rewrite('a'::tsquery,
+	'SELECT ''a''::tsquery, ''b''::tsquery WHERE prov.evil_f(1) = 1');
+NOTICE:  evil_f: function ts_rewrite(tsquery,text) (bootstrap superuser) <- session (role: regress_alice)
+ ts_rewrite 
+------------
+ 'b'
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A PL/pgSQL function of wonderful's
 --
 -- PROVENANCE-TODO: the chain stops at the function, not the session.

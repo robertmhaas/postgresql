@@ -262,9 +262,7 @@ bt_index_check(PG_FUNCTION_ARGS)
 	args.parentcheck = false;
 	args.checkunique = false;
 	args.provenances =
-		InitProvenancesForCache(PROVENANCE_FUNCTION,
-								fcinfo->flinfo->fn_oid,
-								fcinfo->flinfo->fn_owner);
+		InitProvenancesForFunctionCall(fcinfo);
 
 	if (PG_NARGS() >= 2)
 		args.heapallindexed = PG_GETARG_BOOL(1);
@@ -298,9 +296,7 @@ bt_index_parent_check(PG_FUNCTION_ARGS)
 	args.parentcheck = true;
 	args.checkunique = false;
 	args.provenances =
-		InitProvenancesForCache(PROVENANCE_FUNCTION,
-								fcinfo->flinfo->fn_oid,
-								fcinfo->flinfo->fn_owner);
+		InitProvenancesForFunctionCall(fcinfo);
 
 	if (PG_NARGS() >= 2)
 		args.heapallindexed = PG_GETARG_BOOL(1);

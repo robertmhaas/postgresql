@@ -176,6 +176,14 @@ SELECT a ===== b FROM t;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A built-in function that runs a query it is given
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT ts_rewrite('a'::tsquery,
+	'SELECT ''a''::tsquery, ''b''::tsquery WHERE prov.evil_f(1) = 1');
+RESET SESSION AUTHORIZATION;
+
+--
 -- A PL/pgSQL function of wonderful's
 --
 -- PROVENANCE-TODO: the chain stops at the function, not the session.

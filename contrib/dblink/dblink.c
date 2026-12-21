@@ -1687,7 +1687,7 @@ dblink_build_sql_insert(PG_FUNCTION_ARGS)
 	 * Prep work is finally done. Go get the SQL string.
 	 */
 	sql = get_sql_insert(rel, pkattnums, pknumatts, src_pkattvals, tgt_pkattvals,
-						 InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+						 InitProvenancesForFunctionCall(fcinfo));
 
 	/*
 	 * Now we can close the relation.
@@ -1853,7 +1853,7 @@ dblink_build_sql_update(PG_FUNCTION_ARGS)
 	 * Prep work is finally done. Go get the SQL string.
 	 */
 	sql = get_sql_update(rel, pkattnums, pknumatts, src_pkattvals, tgt_pkattvals,
-						 InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+						 InitProvenancesForFunctionCall(fcinfo));
 
 	/*
 	 * Now we can close the relation.

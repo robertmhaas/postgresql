@@ -50,6 +50,7 @@
 #define PROVENANCE_H
 
 #include "catalog/pg_authid_d.h"
+#include "fmgr.h"
 #include "nodes/nodes.h"
 
 /*
@@ -206,6 +207,7 @@ extern Provenances *InitProvenancesFromCache(Provenances *cache_provenances,
 extern Provenances *InitProvenancesForCache(ProvenanceKind kind,
 											Oid object_id,
 											Oid role_id);
+extern Provenances *InitProvenancesForFunctionCall(FunctionCallInfo fcinfo);
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
 extern Provenances *GetSystemProvenances(ProvenanceKind kind);

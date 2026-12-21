@@ -2654,7 +2654,7 @@ ts_stat1(PG_FUNCTION_ARGS)
 		funcctx = SRF_FIRSTCALL_INIT();
 		SPI_connect();
 		stat = ts_stat_sql(funcctx->multi_call_memory_ctx, txt, NULL,
-						   InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+						   InitProvenancesForFunctionCall(fcinfo));
 		PG_FREE_IF_COPY(txt, 0);
 		ts_setup_firstcall(fcinfo, funcctx, stat);
 		SPI_finish();
@@ -2681,7 +2681,7 @@ ts_stat2(PG_FUNCTION_ARGS)
 		funcctx = SRF_FIRSTCALL_INIT();
 		SPI_connect();
 		stat = ts_stat_sql(funcctx->multi_call_memory_ctx, txt, ws,
-						   InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+						   InitProvenancesForFunctionCall(fcinfo));
 		PG_FREE_IF_COPY(txt, 0);
 		PG_FREE_IF_COPY(ws, 1);
 		ts_setup_firstcall(fcinfo, funcctx, stat);

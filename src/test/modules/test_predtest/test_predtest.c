@@ -63,7 +63,7 @@ test_predtest(PG_FUNCTION_ARGS)
 	 * refutation holds.
 	 */
 	spiplan = SPI_prepare(query_string, 0, NULL,
-						  InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+						  InitProvenancesForFunctionCall(fcinfo));
 	if (spiplan == NULL)
 		elog(ERROR, "SPI_prepare failed for \"%s\"", query_string);
 

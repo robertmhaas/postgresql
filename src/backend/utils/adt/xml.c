@@ -2935,7 +2935,7 @@ table_to_xml(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	PG_RETURN_XML_P(stringinfo_to_xmltype(table_to_xml_internal(relid,
 																NULL,
@@ -2954,7 +2954,7 @@ query_to_xml(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	PG_RETURN_XML_P(stringinfo_to_xmltype(query_to_xml_internal(query,
 																NULL,
@@ -3127,7 +3127,7 @@ query_to_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	const char *result;
 	SPIPlanPtr	plan;
 	Portal		portal;
@@ -3187,7 +3187,7 @@ table_to_xml_and_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	Relation	rel;
 	const char *xmlschema;
 
@@ -3213,7 +3213,7 @@ query_to_xml_and_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	const char *xmlschema;
 	SPIPlanPtr	plan;
 	Portal		portal;
@@ -3298,7 +3298,7 @@ schema_to_xml(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	char	   *schemaname;
 	Oid			nspid;
 	StringInfo	result;
@@ -3393,7 +3393,7 @@ schema_to_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	StringInfo	result;
 
 	result = schema_to_xmlschema_internal(NameStr(*name), nulls,
@@ -3410,7 +3410,7 @@ schema_to_xml_and_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(1);
 	bool		tableforest = PG_GETARG_BOOL(2);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(3));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	char	   *schemaname;
 	Oid			nspid;
 	StringInfo	xmlschema;
@@ -3486,7 +3486,7 @@ database_to_xml(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(0);
 	bool		tableforest = PG_GETARG_BOOL(1);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(2));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	StringInfo	result;
 
 	result = database_to_xml_internal(NULL, nulls, tableforest,
@@ -3545,7 +3545,7 @@ database_to_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(0);
 	bool		tableforest = PG_GETARG_BOOL(1);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(2));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	StringInfo	result;
 
 	result = database_to_xmlschema_internal(nulls, tableforest,
@@ -3560,7 +3560,7 @@ database_to_xml_and_xmlschema(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(0);
 	bool		tableforest = PG_GETARG_BOOL(1);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(2));
-	Provenances *provenances = InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	StringInfo	xmlschema;
 	StringInfo	result;
 

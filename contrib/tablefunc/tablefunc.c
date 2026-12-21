@@ -398,7 +398,7 @@ crosstab(PG_FUNCTION_ARGS)
 	SPI_connect();
 
 	/* Retrieve the desired rows */
-	ret = SPI_execute(sql, true, 0, InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+	ret = SPI_execute(sql, true, 0, InitProvenancesForFunctionCall(fcinfo));
 	proc = SPI_processed;
 
 	/* If no qualifying tuples, fall out early */
@@ -648,6 +648,7 @@ crosstab_hash(PG_FUNCTION_ARGS)
 	TupleDesc	tupdesc;
 	MemoryContext per_query_ctx;
 	MemoryContext oldcontext;
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	HTAB	   *crosstab_hash;
 
 	/* check to see if caller supports us returning a tuplestore */
@@ -682,7 +683,7 @@ crosstab_hash(PG_FUNCTION_ARGS)
 
 	/* load up the categories hash table */
 	crosstab_hash = load_categories_hash(cats_sql, per_query_ctx,
-										 InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+										 provenances);
 
 	/* let the caller know we're sending back a tuplestore */
 	rsinfo->returnMode = SFRM_Materialize;
@@ -693,7 +694,7 @@ crosstab_hash(PG_FUNCTION_ARGS)
 								crosstab_hash,
 								tupdesc,
 								rsinfo->allowedModes & SFRM_Materialize_Random,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								provenances);
 
 	/*
 	 * SFRM_Materialize mode expects us to return a NULL Datum. The actual
@@ -1048,7 +1049,7 @@ connectby_text(PG_FUNCTION_ARGS)
 								  per_query_ctx,
 								  rsinfo->allowedModes & SFRM_Materialize_Random,
 								  attinmeta,
-								  InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								  InitProvenancesForFunctionCall(fcinfo));
 	rsinfo->setDesc = tupdesc;
 
 	MemoryContextSwitchTo(oldcontext);
@@ -1128,7 +1129,7 @@ connectby_text_serial(PG_FUNCTION_ARGS)
 								  per_query_ctx,
 								  rsinfo->allowedModes & SFRM_Materialize_Random,
 								  attinmeta,
-								  InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								  InitProvenancesForFunctionCall(fcinfo));
 	rsinfo->setDesc = tupdesc;
 
 	MemoryContextSwitchTo(oldcontext);
