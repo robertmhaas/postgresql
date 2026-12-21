@@ -68,6 +68,13 @@
  * A few of these provenance kinds do not correspond to catalog objects at all.
  * In particular, PROVENANCE_SESSION is for top-level user inputs, and
  * PROVENANCE_FILESYSTEM is for queries read from disk.
+ *
+ * The PROVENANCE_SYSTEM_* kinds are system provenances. They label something
+ * that originates from C code and the trusted computing base, according to
+ * the type of thing it is. They have no object OID, and their role is always
+ * the bootstrap superuser. A system provenance normally descends from some
+ * other provenance, but a few are allowed to be the root of a chain; see
+ * GetSystemProvenances().
  */
 typedef enum ProvenanceKind
 {
@@ -94,6 +101,7 @@ typedef enum ProvenanceKind
 	PROVENANCE_SESSION,			/* direct user input */
 	PROVENANCE_STATISTICS,		/* pg_statistic_ext */
 	PROVENANCE_SUBSCRIPTION,	/* pg_subscription */
+	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
 	PROVENANCE_TYPE,			/* pg_type */
 } ProvenanceKind;
@@ -170,6 +178,13 @@ typedef struct Provenances
 } Provenances;
 
 /*
+ * A shared Provenances object, as returned by GetSystemProvenances(), is
+ * read-only. Use InitProvenances() to get a copy that can be extended.
+ */
+#define ProvenancesAreShared(provenances) \
+	((provenances)->max_length == 0)
+
+/*
  * Constructor functions.
  */
 extern Provenances *InitProvenancesForBootstrap(void);
@@ -181,6 +196,7 @@ extern Provenances *InitProvenancesForCache(ProvenanceKind kind,
 											Oid role_id);
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
+extern Provenances *GetSystemProvenances(ProvenanceKind kind);
 extern ProvenanceIndex GetProvenance(Provenances *provenances,
 									 ProvenanceKind kind, Oid object_id,
 									 Oid role_id,

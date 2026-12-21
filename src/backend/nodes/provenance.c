@@ -50,6 +50,25 @@ static char *DescribeRelationProvenance(ProvenanceKind kind, Oid object_id);
 static char *DescribeObjectProvenance(ProvenanceKind kind, Oid object_id);
 static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
 
+/*
+ * Shared Provenances objects whose root is a system provenance.
+ *
+ * max_length is zero to mark these as read-only; see ProvenancesAreShared.
+ */
+static ProvenanceEntry type_input_entry = {
+	.prov_kind = PROVENANCE_SYSTEM_TYPE_INPUT,
+	.prov_object_id = InvalidOid,
+	.prov_role_id = BOOTSTRAP_SUPERUSERID,
+	.prov_parent_index = 0,
+	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
+};
+static Provenances type_input_provenances = {
+	.type = T_Provenances,
+	.length = 1,
+	.max_length = 0,
+	.entries = &type_input_entry,
+};
+
 
 /*
  * Initialize a Provenances object for use in bootstrap mode.
@@ -223,6 +242,34 @@ InitProvenancesForSubscription(Oid suboid, Oid subowner)
 }
 
 /*
+ * Get the shared Provenances object whose root is the given system provenance.
+ *
+ * Most chains trace back to a session, but in a few cases we knowingly cut
+ * the chain short and start it at a system provenance instead. The main one
+ * is a function called as a type input function: that happens in so many
+ * places that passing down the chain of events that led to each call is not
+ * practical. Instead, the function is told only that it is being used as a
+ * type input function, and anything it calls in turn gets a chain that traces
+ * back to that. (The same function called as an ordinary SQL function gets an
+ * ordinary chain.)
+ *
+ * The result is read-only and must not be freed.
+ */
+Provenances *
+GetSystemProvenances(ProvenanceKind kind)
+{
+	switch (kind)
+	{
+		case PROVENANCE_SYSTEM_TYPE_INPUT:
+			return &type_input_provenances;
+		default:
+			break;
+	}
+
+	elog(ERROR, "provenance kind %d cannot be the root of a chain", (int) kind);
+}
+
+/*
  * Create a new provenance history by extending an existing one with a new
  * entry.
  *
@@ -241,6 +288,7 @@ GetProvenance(Provenances *provenances, ProvenanceKind kind, Oid object_id,
 	Oid			parent_sole_role_id;
 
 	Assert(kind != PROVENANCE_SESSION);
+	Assert(kind != PROVENANCE_SYSTEM_TYPE_INPUT);
 
 	index = GetProvenanceInternal(provenances, kind, object_id, role_id,
 								  parent_index);
@@ -276,6 +324,7 @@ GetProvenanceInternal(Provenances *provenances, ProvenanceKind kind,
 	ProvenanceEntry *pentry;
 	ProvenanceIndex i;
 
+	Assert(!ProvenancesAreShared(provenances));
 	Assert(parent_index >= 0);
 	Assert(parent_index < provenances->length);
 
@@ -382,6 +431,8 @@ AppendProvenances(Provenances *provenances, Provenances *new_provenances,
 	ProvenanceIndex offset = provenances->length;
 	Oid			parent_sole_role_id;
 
+	Assert(!ProvenancesAreShared(provenances));
+
 	if (total_length > provenances->max_length)
 	{
 		int			new_max_length = pg_nextpower2_32(total_length);
@@ -439,6 +490,8 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 			return pstrdup(_("session"));
 		case PROVENANCE_FILESYSTEM:
 			return pstrdup(_("filesystem"));
+		case PROVENANCE_SYSTEM_TYPE_INPUT:
+			return pstrdup(_("type input function"));
 
 		case PROVENANCE_COLUMN:
 		case PROVENANCE_FOREIGN_TABLE:
