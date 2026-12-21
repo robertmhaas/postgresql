@@ -1850,14 +1850,16 @@ ExecRelCheck(ResultRelInfo *resultRelInfo,
 			if (!check[i].ccenforced)
 				continue;
 
+			pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 			pidx = ProvenanceForConstraint(estate->es_provenances,
 										   check[i].ccoid,
-										   rel->rd_rel->relowner, 0);
+										   rel->rd_rel->relowner, pidx);
 			checkconstr = stringToNode(check[i].ccbin, pidx);
 			checkconstr = (Expr *)
 				expand_generated_columns_in_expr((Node *) checkconstr,
 												 rel, 1,
-												 estate->es_provenances);
+												 estate->es_provenances,
+												 pidx);
 			resultRelInfo->ri_CheckConstraintExprs[i] =
 				ExecPrepareExpr(checkconstr, estate);
 		}
@@ -2160,12 +2162,15 @@ ExecRelGenVirtualNotNull(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
 		{
 			int			i = foreach_current_index(attnum);
 			NullTest   *nnulltest;
+			ProvenanceIndex pidx;
 
 			/* "generated_expression IS NOT NULL" check. */
+			pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 			nnulltest = makeNode(NullTest);
 			nnulltest->arg = (Expr *)
 				build_generation_expression(rel, attnum,
-											estate->es_provenances);
+											estate->es_provenances,
+											pidx);
 			nnulltest->nulltesttype = IS_NOT_NULL;
 			nnulltest->argisrow = false;
 			nnulltest->location = -1;

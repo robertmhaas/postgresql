@@ -514,7 +514,8 @@ expand_virtual_generated_columns(PlannerInfo *root, Query *parse,
 				Node	   *defexpr;
 
 				defexpr = build_generation_expression(relation, i + 1,
-													  root->glob->provenances);
+													  root->glob->provenances,
+													  rte->pidx);
 				ChangeVarNodes(defexpr, 1, rt_index, 0);
 
 				tle = makeTargetEntry((Expr *) defexpr, i + 1, 0, false);

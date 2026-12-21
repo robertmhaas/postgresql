@@ -1817,7 +1817,8 @@ BeginCopyFrom(ParseState *pstate,
 			/* Ensure we have a provenances object for defaults. */
 			defexpr = (Expr *) build_column_default(cstate->rel,
 													attnum,
-													cstate->provenances);
+													cstate->provenances,
+													0);
 
 			if (defexpr != NULL)
 			{

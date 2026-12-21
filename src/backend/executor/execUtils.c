@@ -1524,3 +1524,31 @@ ExecGetResultRelCheckAsUser(ResultRelInfo *relInfo, EState *estate)
 
 	return perminfo->checkAsUser ? perminfo->checkAsUser : GetUserId();
 }
+
+/*
+ * ExecGetResultRelProvenance
+ *		Returns the provenance index for whatever brought the passed-in
+ *		result relation into the query
+ *
+ * As for permissions, a child table is there because of its root parent.
+ */
+ProvenanceIndex
+ExecGetResultRelProvenance(ResultRelInfo *relInfo, EState *estate)
+{
+	Index		rti;
+
+	if (relInfo->ri_RootResultRelInfo)
+		rti = relInfo->ri_RootResultRelInfo->ri_RangeTableIndex;
+	else
+		rti = relInfo->ri_RangeTableIndex;
+
+	/*
+	 * PROVENANCE-TODO: With no range table entry, this ResultRelInfo was
+	 * created only for firing triggers.  (See ExecGetTriggerResultRel.) Blame
+	 * the query itself for now.
+	 */
+	if (rti == 0)
+		return 0;
+
+	return exec_rt_fetch(rti, estate)->pidx;
+}

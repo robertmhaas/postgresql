@@ -2319,20 +2319,7 @@ static ProvenanceIndex
 TriggerProvenance(EState *estate, ResultRelInfo *relinfo, Trigger *trigger)
 {
 	Oid			relowner = relinfo->ri_RelationDesc->rd_rel->relowner;
-	ProvenanceIndex pidx = 0;
-
-	/* A partition chosen by tuple routing is there because of its root. */
-	while (relinfo->ri_RangeTableIndex == 0 &&
-		   relinfo->ri_RootResultRelInfo != NULL)
-		relinfo = relinfo->ri_RootResultRelInfo;
-
-	/*
-	 * PROVENANCE-TODO: If we still have no range table entry, the trigger is
-	 * being fired on a relation that the query does not mention, or after the
-	 * query has ended.  Blame the query itself for now.
-	 */
-	if (relinfo->ri_RangeTableIndex != 0)
-		pidx = exec_rt_fetch(relinfo->ri_RangeTableIndex, estate)->pidx;
+	ProvenanceIndex pidx = ExecGetResultRelProvenance(relinfo, estate);
 
 	return ProvenanceForTrigger(estate->es_provenances, trigger->tgoid,
 								relowner, pidx);
@@ -3620,11 +3607,13 @@ TriggerEnabled(EState *estate, ResultRelInfo *relinfo,
 			tgqual = expand_generated_columns_in_expr(tgqual,
 													  relinfo->ri_RelationDesc,
 													  PRS2_OLD_VARNO,
-													  estate->es_provenances);
+													  estate->es_provenances,
+													  pidx);
 			tgqual = expand_generated_columns_in_expr(tgqual,
 													  relinfo->ri_RelationDesc,
 													  PRS2_NEW_VARNO,
-													  estate->es_provenances);
+													  estate->es_provenances,
+													  pidx);
 			/* Change references to OLD and NEW to INNER_VAR and OUTER_VAR */
 			ChangeVarNodes(tgqual, PRS2_OLD_VARNO, INNER_VAR, 0);
 			ChangeVarNodes(tgqual, PRS2_NEW_VARNO, OUTER_VAR, 0);

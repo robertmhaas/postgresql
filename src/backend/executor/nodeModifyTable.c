@@ -495,10 +495,13 @@ ExecInitGenerated(ResultRelInfo *resultRelInfo,
 		if (attgenerated)
 		{
 			Expr	   *expr;
+			ProvenanceIndex pidx;
 
 			/* Fetch the GENERATED AS expression tree */
+			pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 			expr = (Expr *) build_column_default(rel, i + 1,
-												 estate->es_provenances);
+												 estate->es_provenances,
+												 pidx);
 			if (expr == NULL)
 				elog(ERROR, "no generation expression found for column number %d of table \"%s\"",
 					 i + 1, RelationGetRelationName(rel));

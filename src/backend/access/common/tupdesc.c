@@ -1157,10 +1157,14 @@ BuildDescFromLists(const List *names, const List *types, const List *typmods, co
 
 /*
  * Get default expression (or NULL if none) for the given attribute number.
+ *
+ * 'pidx' says why the default is wanted, which is usually whatever brought
+ * the relation into a query.
  */
 Node *
 TupleDescGetDefault(TupleDesc tupdesc, AttrNumber attnum,
-					Provenances *provenances, Oid relowner)
+					Provenances *provenances, Oid relowner,
+					ProvenanceIndex pidx)
 {
 	Node	   *result = NULL;
 
@@ -1172,11 +1176,9 @@ TupleDescGetDefault(TupleDesc tupdesc, AttrNumber attnum,
 		{
 			if (attrdef[i].adnum == attnum)
 			{
-				ProvenanceIndex pidx;
-
 				pidx = ProvenanceForAttrDefault(provenances,
 												attrdef[i].adoid,
-												relowner, 0);
+												relowner, pidx);
 				result = stringToNode(attrdef[i].adbin, pidx);
 				break;
 			}

@@ -342,20 +342,26 @@ RESET SESSION AUTHORIZATION;
 
 --
 -- wonderful's views over fantastic's tables: one over the table with the row
--- security policy, and one that alice inserts into and updates, over a table
--- with a trigger.  The policy and the trigger are there because of the view.
+-- security policy, and others that alice inserts into and updates, over the
+-- tables with a trigger, a column default and a CHECK constraint.  Each of
+-- those is there because of the view.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE VIEW wonderful_rls_view AS SELECT a FROM fantastic_rls;
 CREATE VIEW wonderful_updatable AS
 	SELECT a FROM fantastic_before WHERE evil_f(a) > 0;
-GRANT ALL ON wonderful_rls_view, wonderful_updatable TO PUBLIC;
+CREATE VIEW wonderful_default_view AS SELECT a, b FROM fantastic_default;
+CREATE VIEW wonderful_check_view AS SELECT a FROM fantastic_check;
+GRANT ALL ON wonderful_rls_view, wonderful_updatable, wonderful_default_view,
+	wonderful_check_view TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 SELECT * FROM wonderful_rls_view;
 INSERT INTO wonderful_updatable VALUES (2);
 UPDATE wonderful_updatable SET a = 3;
+INSERT INTO wonderful_default_view (a) VALUES (2);
+INSERT INTO wonderful_check_view VALUES (2);
 RESET SESSION AUTHORIZATION;
 
 --

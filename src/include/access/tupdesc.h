@@ -271,6 +271,7 @@ extern void TupleDescInitEntryCollation(TupleDesc desc,
 extern TupleDesc BuildDescFromLists(const List *names, const List *types, const List *typmods, const List *collations);
 
 extern Node *TupleDescGetDefault(TupleDesc tupdesc, AttrNumber attnum,
-								 Provenances *provenances, Oid relowner);
+								 Provenances *provenances, Oid relowner,
+								 ProvenanceIndex pidx);
 
 #endif							/* TUPDESC_H */

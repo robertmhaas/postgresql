@@ -760,7 +760,8 @@ TransformPubWhereClauses(List *tables, ParseState *pstate, bool pubviaroot)
 
 		whereclause = expand_generated_columns_in_expr(whereclause,
 													   pri->relation, 1,
-													   pstate->p_provenances);
+													   pstate->p_provenances,
+													   0);
 
 		/*
 		 * We allow only simple expressions in row filters. See

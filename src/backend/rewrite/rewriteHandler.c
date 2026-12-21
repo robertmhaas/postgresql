@@ -85,7 +85,8 @@ static List *rewriteTargetListIU(List *targetList,
 								 RangeTblEntry *values_rte,
 								 int values_rte_index,
 								 Bitmapset **unused_values_attrnos,
-								 Provenances *provenances);
+								 Provenances *provenances,
+								 ProvenanceIndex pidx);
 static TargetEntry *process_matched_tle(TargetEntry *src_tle,
 										TargetEntry *prior_tle,
 										const char *attrName);
@@ -94,7 +95,8 @@ static Bitmapset *findDefaultOnlyColumns(RangeTblEntry *rte);
 static bool rewriteValuesRTE(Query *parsetree, RangeTblEntry *rte, int rti,
 							 Relation target_relation,
 							 Bitmapset *unused_cols,
-							 Provenances *provenances);
+							 Provenances *provenances,
+							 ProvenanceIndex pidx);
 static void rewriteValuesRTEToNulls(Query *parsetree, RangeTblEntry *rte);
 static void markQueryForLocking(Query *qry, Node *jtnode,
 								LockClauseStrength strength, LockWaitPolicy waitPolicy,
@@ -107,7 +109,8 @@ static RewriteRule *get_view_rule(Relation view);
 static Bitmapset *adjust_view_column_set(Bitmapset *cols, List *targetlist);
 static List *get_generated_columns(Relation rel, int rt_index,
 								   bool include_stored,
-								   Provenances *provenances);
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 
 
 /*
@@ -667,7 +670,8 @@ rewriteRuleAction(Query *parsetree,
 		 */
 		new_rel = relation_open(new_rte->relid, NoLock);
 		gen_cols = get_generated_columns(new_rel, new_varno, true,
-										 provenances);
+										 provenances,
+										 new_rte->pidx);
 		relation_close(new_rel, NoLock);
 
 		/*
@@ -846,7 +850,8 @@ rewriteTargetListIU(List *targetList,
 					RangeTblEntry *values_rte,
 					int values_rte_index,
 					Bitmapset **unused_values_attrnos,
-					Provenances *provenances)
+					Provenances *provenances,
+					ProvenanceIndex pidx)
 {
 	TargetEntry **new_tles;
 	List	   *new_tlist = NIL;
@@ -1070,7 +1075,8 @@ rewriteTargetListIU(List *targetList,
 			Node	   *new_expr;
 
 			new_expr = build_column_default(target_relation, attrno,
-											provenances);
+											provenances,
+											pidx);
 
 			/*
 			 * If there is no default (ie, default is effectively NULL), we
@@ -1298,11 +1304,12 @@ get_assignment_input(Node *node)
  * If there is no default, return a NULL instead.
  *
  * Caller must provide provenances, to which whatever is needed for the
- * column default will be added. PROVENANCE-TODO: This probably needs a
- * ProvenanceIndex, and the get_typdefault case needs handling.
+ * column default will be added, and the provenance index for whatever
+ * brought the relation into the query.
  */
 Node *
-build_column_default(Relation rel, int attrno, Provenances *provenances)
+build_column_default(Relation rel, int attrno, Provenances *provenances,
+					 ProvenanceIndex pidx)
 {
 	TupleDesc	rd_att = rel->rd_att;
 	Form_pg_attribute att_tup = TupleDescAttr(rd_att, attrno - 1);
@@ -1325,7 +1332,7 @@ build_column_default(Relation rel, int attrno, Provenances *provenances)
 		nve->typeId = att_tup->atttypid;
 
 		relowner = get_rel_owner(identity_relid);
-		ProvenanceForColumn(provenances, identity_relid, relowner, 0);
+		ProvenanceForColumn(provenances, identity_relid, relowner, pidx);
 
 		return (Node *) nve;
 	}
@@ -1336,7 +1343,8 @@ build_column_default(Relation rel, int attrno, Provenances *provenances)
 	if (att_tup->atthasdef)
 	{
 		expr = TupleDescGetDefault(rd_att, attrno, provenances,
-								   rel->rd_rel->relowner);
+								   rel->rd_rel->relowner,
+								   pidx);
 		if (expr == NULL)
 			elog(ERROR, "default expression not found for attribute %d of relation \"%s\"",
 				 attrno, RelationGetRelationName(rel));
@@ -1347,7 +1355,8 @@ build_column_default(Relation rel, int attrno, Provenances *provenances)
 	 * not for generated columns.
 	 */
 	if (expr == NULL && !att_tup->attgenerated)
-		expr = get_typdefault(atttype, provenances);
+		expr = get_typdefault(atttype, provenances,
+							  pidx);
 
 	if (expr == NULL)
 		return NULL;			/* No default anywhere */
@@ -1504,7 +1513,8 @@ static bool
 rewriteValuesRTE(Query *parsetree, RangeTblEntry *rte, int rti,
 				 Relation target_relation,
 				 Bitmapset *unused_cols,
-				 Provenances *provenances)
+				 Provenances *provenances,
+				 ProvenanceIndex pidx)
 {
 	List	   *newValues;
 	ListCell   *lc;
@@ -1640,7 +1650,8 @@ rewriteValuesRTE(Query *parsetree, RangeTblEntry *rte, int rti,
 				{
 					new_expr = build_column_default(target_relation,
 													attrno,
-													provenances);
+													provenances,
+													pidx);
 				}
 				else
 					new_expr = NULL;	/* force a NULL if dropped */
@@ -2484,7 +2495,8 @@ CopyAndAddInvertedQual(Query *parsetree,
 		 */
 		rel = relation_open(rte->relid, NoLock);
 		gen_cols = get_generated_columns(rel, PRS2_NEW_VARNO, true,
-										 provenances);
+										 provenances,
+										 rte->pidx);
 		relation_close(rel, NoLock);
 
 		/*
@@ -2572,6 +2584,7 @@ fireRules(Query *parsetree,
 		RewriteRule *rule_lock = (RewriteRule *) lfirst(l);
 		Node	   *event_qual = rule_lock->qual;
 		List	   *actions = rule_lock->actions;
+		RangeTblEntry *rte;
 		ProvenanceIndex poffset;
 		QuerySource qsrc;
 		ListCell   *r;
@@ -2580,8 +2593,9 @@ fireRules(Query *parsetree,
 		 * Merge the rule's provenance chain into the query's, as a
 		 * continuation of whatever brought the relation into the query.
 		 */
+		rte = rt_fetch(rt_index, parsetree->rtable);
 		poffset = AppendProvenances(provenances, rule_lock->provenances,
-									rt_fetch(rt_index, parsetree->rtable)->pidx);
+									rte->pidx);
 
 		/* Determine correct QuerySource value for actions */
 		if (rule_lock->isInstead)
@@ -4333,12 +4347,14 @@ RewriteQuery(Query *parsetree, List *rewrite_events, int orig_rt_length,
 															values_rte,
 															values_rte_index,
 															&unused_values_attrnos,
-															provenances);
+															provenances,
+															rt_entry->pidx);
 				/* ... and the VALUES expression lists */
 				if (!rewriteValuesRTE(parsetree, values_rte, values_rte_index,
 									  rt_entry_relation,
 									  unused_values_attrnos,
-									  provenances))
+									  provenances,
+									  rt_entry->pidx))
 					defaults_remaining = true;
 			}
 			else
@@ -4350,7 +4366,8 @@ RewriteQuery(Query *parsetree, List *rewrite_events, int orig_rt_length,
 										parsetree->override,
 										rt_entry_relation,
 										NULL, 0, NULL,
-										provenances);
+										provenances,
+										rt_entry->pidx);
 			}
 
 			if (parsetree->onConflict &&
@@ -4362,7 +4379,8 @@ RewriteQuery(Query *parsetree, List *rewrite_events, int orig_rt_length,
 										parsetree->override,
 										rt_entry_relation,
 										NULL, 0, NULL,
-										provenances);
+										provenances,
+										rt_entry->pidx);
 			}
 		}
 		else if (event == CMD_UPDATE)
@@ -4405,7 +4423,8 @@ RewriteQuery(Query *parsetree, List *rewrite_events, int orig_rt_length,
 									parsetree->override,
 									rt_entry_relation,
 									NULL, 0, NULL,
-									provenances);
+									provenances,
+									rt_entry->pidx);
 		}
 		else if (event == CMD_MERGE)
 		{
@@ -4436,7 +4455,8 @@ RewriteQuery(Query *parsetree, List *rewrite_events, int orig_rt_length,
 												action->override,
 												rt_entry_relation,
 												NULL, 0, NULL,
-												provenances);
+												provenances,
+												rt_entry->pidx);
 						break;
 					default:
 						elog(ERROR, "unrecognized commandType: %d", action->commandType);
@@ -4775,11 +4795,13 @@ RewriteQuery(Query *parsetree, List *rewrite_events, int orig_rt_length,
  * the attribute numbers and generation expressions.
  *
  * Caller must provide provenances, to which whatever is needed for the
- * generation expression will be added.
+ * generation expression will be added, and the provenance index for whatever
+ * is making use of the relation's generated columns.
  */
 static List *
 get_generated_columns(Relation rel, int rt_index, bool include_stored,
-					  Provenances *provenances)
+					  Provenances *provenances,
+					  ProvenanceIndex pidx)
 {
 	List	   *gen_cols = NIL;
 	TupleDesc	tupdesc;
@@ -4799,7 +4821,8 @@ get_generated_columns(Relation rel, int rt_index, bool include_stored,
 				Node	   *defexpr;
 				TargetEntry *te;
 
-				defexpr = build_generation_expression(rel, i + 1, provenances);
+				defexpr = build_generation_expression(rel, i + 1, provenances,
+													  pidx);
 				ChangeVarNodes(defexpr, 1, rt_index, 0);
 
 				te = makeTargetEntry((Expr *) defexpr, i + 1, 0, false);
@@ -4818,11 +4841,13 @@ get_generated_columns(Relation rel, int rt_index, bool include_stored,
  * expressions or index predicates.  The rt_index is usually 1.
  *
  * Caller must provide provenances, to which whatever is needed for the
- * generation expression will be added.
+ * generation expression will be added, and the provenance index of the
+ * expression.
  */
 Node *
 expand_generated_columns_in_expr(Node *node, Relation rel, int rt_index,
-								 Provenances *provenances)
+								 Provenances *provenances,
+								 ProvenanceIndex pidx)
 {
 	TupleDesc	tupdesc = RelationGetDescr(rel);
 
@@ -4837,7 +4862,8 @@ expand_generated_columns_in_expr(Node *node, Relation rel, int rt_index,
 		rte->rtekind = RTE_RELATION;
 		rte->relid = RelationGetRelid(rel);
 
-		vcols = get_generated_columns(rel, rt_index, false, provenances);
+		vcols = get_generated_columns(rel, rt_index, false, provenances,
+									  pidx);
 
 		if (vcols)
 		{
@@ -4861,11 +4887,13 @@ expand_generated_columns_in_expr(Node *node, Relation rel, int rt_index,
  * Error out if there is no generation expression found for the given column.
  *
  * Caller must provide provenances, to which whatever is needed for the
- * generation expression will be added.
+ * generation expression will be added, and the provenance index for whatever
+ * is making use of the generated column.
  */
 Node *
 build_generation_expression(Relation rel, int attrno,
-							Provenances *provenances)
+							Provenances *provenances,
+							ProvenanceIndex pidx)
 {
 	TupleDesc	rd_att = RelationGetDescr(rel);
 	Form_pg_attribute att_tup = TupleDescAttr(rd_att, attrno - 1);
@@ -4878,7 +4906,8 @@ build_generation_expression(Relation rel, int attrno,
 	Assert(att_tup->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL ||
 		   att_tup->attgenerated == ATTRIBUTE_GENERATED_STORED);
 
-	defexpr = build_column_default(rel, attrno, provenances);
+	defexpr = build_column_default(rel, attrno, provenances,
+								   pidx);
 	if (defexpr == NULL)
 		elog(ERROR, "no generation expression found for column number %d of table \"%s\"",
 			 attrno, RelationGetRelationName(rel));

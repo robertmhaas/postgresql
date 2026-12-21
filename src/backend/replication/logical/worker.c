@@ -1000,7 +1000,8 @@ slot_fill_defaults(LogicalRepRelMapEntry *rel, EState *estate,
 			continue;
 
 		defexpr = (Expr *) build_column_default(rel->localrel, attnum + 1,
-												estate->es_provenances);
+												estate->es_provenances,
+												0);
 
 		if (defexpr != NULL)
 		{

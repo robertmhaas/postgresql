@@ -1418,7 +1418,8 @@ expandTableLikeClause(RangeVar *heapRel, TableLikeClause *table_like_clause,
 
 				this_default = TupleDescGetDefault(tupleDesc, parent_attno,
 												   provenances,
-												   relation->rd_rel->relowner);
+												   relation->rd_rel->relowner,
+												   0);
 				if (this_default == NULL)
 					elog(ERROR, "default expression not found for attribute %d of relation \"%s\"",
 						 parent_attno, RelationGetRelationName(relation));

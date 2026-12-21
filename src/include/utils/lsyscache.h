@@ -176,7 +176,8 @@ extern void get_type_io_data(Oid typid,
 							 Oid *typioparam,
 							 Oid *func);
 extern char get_typstorage(Oid typid);
-extern Node *get_typdefault(Oid typid, Provenances *provenances);
+extern Node *get_typdefault(Oid typid, Provenances *provenances,
+							ProvenanceIndex pidx);
 extern char get_typtype(Oid typid);
 extern bool type_is_rowtype(Oid typid);
 extern bool type_is_enum(Oid typid);

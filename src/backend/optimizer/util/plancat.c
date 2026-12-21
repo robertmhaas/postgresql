@@ -1539,6 +1539,7 @@ get_relation_constraints(PlannerInfo *root,
 {
 	List	   *result = NIL;
 	Index		varno = rel->relid;
+	RangeTblEntry *rte = planner_rt_fetch(varno, root);
 	Relation	relation;
 	TupleConstr *constr;
 
@@ -1580,7 +1581,8 @@ get_relation_constraints(PlannerInfo *root,
 			/* Deserialize with correct provenance. */
 			pidx = ProvenanceForConstraint(root->glob->provenances,
 										   constr->check[i].ccoid,
-										   relation->rd_rel->relowner, 0);
+										   relation->rd_rel->relowner,
+										   rte->pidx);
 			cexpr = stringToNode(constr->check[i].ccbin, pidx);
 
 			/*
@@ -1666,7 +1668,8 @@ get_relation_constraints(PlannerInfo *root,
 		result = (List *) expand_generated_columns_in_expr((Node *) result,
 														   relation,
 														   varno,
-														   root->glob->provenances);
+														   root->glob->provenances,
+														   rte->pidx);
 
 	table_close(relation, NoLock);
 
@@ -1837,7 +1840,8 @@ get_relation_statistics(PlannerInfo *root, RelOptInfo *rel,
 				exprs = (List *)
 					expand_generated_columns_in_expr((Node *) exprs,
 													 relation, 1,
-													 provenances);
+													 provenances,
+													 0);
 
 				/*
 				 * Modify the copies we obtain from the relcache to have the

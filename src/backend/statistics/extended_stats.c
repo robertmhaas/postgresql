@@ -546,7 +546,8 @@ fetch_statentries_for_relation(Relation pg_statext, Relation rel,
 			/* Expand virtual generated columns in the expressions */
 			exprs = (List *)
 				expand_generated_columns_in_expr((Node *) exprs, rel, 1,
-												 provenances);
+												 provenances,
+												 pidx);
 
 			/*
 			 * Run the expressions through eval_const_expressions. This is not

@@ -24,7 +24,8 @@ extern void AcquireRewriteLocks(Query *parsetree,
 								bool forUpdatePushedDown);
 
 extern Node *build_column_default(Relation rel, int attrno,
-								  Provenances *provenances);
+								  Provenances *provenances,
+								  ProvenanceIndex pidx);
 
 extern Query *get_view_query(Relation view);
 extern bool view_has_instead_trigger(Relation view, CmdType event,
@@ -42,8 +43,10 @@ extern void error_view_not_updatable(Relation view,
 
 extern Node *expand_generated_columns_in_expr(Node *node, Relation rel,
 											  int rt_index,
-											  Provenances *provenances);
+											  Provenances *provenances,
+											  ProvenanceIndex pidx);
 extern Node *build_generation_expression(Relation rel, int attrno,
-										 Provenances *provenances);
+										 Provenances *provenances,
+										 ProvenanceIndex pidx);
 
 #endif							/* REWRITEHANDLER_H */

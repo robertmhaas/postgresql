@@ -2965,7 +2965,8 @@ MergeAttributes(List *columns, const List *supers, char relpersistence,
 				this_default = TupleDescGetDefault(tupleDesc,
 												   parent_attno,
 												   provenances,
-												   relation->rd_rel->relowner);
+												   relation->rd_rel->relowner,
+												   0);
 				if (this_default == NULL)
 					elog(ERROR, "default expression not found for attribute %d of relation \"%s\"",
 						 parent_attno, RelationGetRelationName(relation));
@@ -6396,7 +6397,8 @@ ATRewriteTable(AlteredTableInfo *tab, Oid OIDNewHeap, Provenances *provenances)
 					ExecPrepareExpr((Expr *)
 									expand_generated_columns_in_expr(con->qual,
 																	 oldrel, 1,
-																	 estate->es_provenances),
+																	 estate->es_provenances,
+																	 0),
 									estate);
 				break;
 			case CONSTR_FOREIGN:
@@ -7706,7 +7708,8 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 		else
 			defval = (Expr *) build_column_default(rel,
 												   attribute->attnum,
-												   provenances);
+												   provenances,
+												   0);
 
 		/* Build CoerceToDomain(NULL) expression if needed */
 		has_domain_constraints = DomainHasConstraints(attribute->atttypid, NULL);
@@ -8960,7 +8963,8 @@ ATExecSetExpression(AlteredTableInfo *tab, Relation rel, const char *colName,
 	{
 		/* Prepare for table rewrite */
 		defval = (Expr *) build_column_default(rel, attnum,
-											   provenances);
+											   provenances,
+											   0);
 
 		newval = palloc0_object(NewColumnValue);
 		newval->attnum = attnum;
@@ -12921,7 +12925,8 @@ ATExecAlterCheckConstrEnforceability(List **wqueue, ATAlterConstraint *cmdcon,
 		expr = stringToNode(conbin, pidx);
 		newcon->qual = expand_generated_columns_in_expr(expr,
 														rel, 1,
-														provenances);
+														provenances,
+														pidx);
 
 		/* Find or create work queue entry for this table */
 		tab = ATGetQueueEntry(wqueue, rel);
@@ -13640,7 +13645,8 @@ QueueCheckConstraintValidation(List **wqueue, Relation conrel, Relation rel,
 	conbin = TextDatumGetCString(val);
 	expr = stringToNode(conbin, pidx);
 	newcon->qual = expand_generated_columns_in_expr(expr,
-													rel, 1, provenances);
+													rel, 1, provenances,
+													pidx);
 
 	/* Find or create work queue entry for this table */
 	tab = ATGetQueueEntry(wqueue, rel);
@@ -14979,7 +14985,8 @@ ATPrepAlterColumnType(List **wqueue,
 
 		/* Expand virtual generated columns in the expr. */
 		transform = expand_generated_columns_in_expr(transform, rel, 1,
-													 provenances);
+													 provenances,
+													 0);
 
 		/* Plan the expr now so we can accurately assess the need to rewrite. */
 		transform = (Node *) expression_planner((Expr *) transform,
@@ -15267,7 +15274,8 @@ ATExecAlterColumnType(AlteredTableInfo *tab, Relation rel,
 	{
 		ParseState *pstate;
 
-		defaultexpr = build_column_default(rel, attnum, provenances);
+		defaultexpr = build_column_default(rel, attnum, provenances,
+										   0);
 		Assert(defaultexpr);
 		defaultexpr = strip_implicit_coercions(defaultexpr);
 
@@ -22885,14 +22893,16 @@ createTableConstraints(List **wqueue, AlteredTableInfo *tab,
 				this_default =
 					build_generation_expression(parent_rel,
 												attribute->attnum,
-												provenances);
+												provenances,
+												0);
 			else
 			{
 				this_default =
 					TupleDescGetDefault(tupleDesc,
 										attribute->attnum,
 										provenances,
-										parent_rel->rd_rel->relowner);
+										parent_rel->rd_rel->relowner,
+										0);
 				if (this_default == NULL)
 					elog(ERROR, "default expression not found for attribute %d of relation \"%s\"",
 						 attribute->attnum, RelationGetRelationName(parent_rel));
@@ -22999,7 +23009,8 @@ createTableConstraints(List **wqueue, AlteredTableInfo *tab,
 
 			Assert(ccon->contype == CONSTR_CHECK);
 			qual = expand_generated_columns_in_expr(ccon->expr, newRel, 1,
-													provenances);
+													provenances,
+													0);
 			pull_varattnos(qual, 1, &attnums);
 
 			/*

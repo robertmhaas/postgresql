@@ -742,6 +742,8 @@ extern TupleConversionMap *ExecGetChildToRootMap(ResultRelInfo *resultRelInfo);
 extern TupleConversionMap *ExecGetRootToChildMap(ResultRelInfo *resultRelInfo, EState *estate);
 
 extern Oid	ExecGetResultRelCheckAsUser(ResultRelInfo *relInfo, EState *estate);
+extern ProvenanceIndex ExecGetResultRelProvenance(ResultRelInfo *relInfo,
+												  EState *estate);
 extern Bitmapset *ExecGetInsertedCols(ResultRelInfo *relinfo, EState *estate);
 extern Bitmapset *ExecGetUpdatedCols(ResultRelInfo *relinfo, EState *estate);
 extern Bitmapset *ExecGetExtraUpdatedCols(ResultRelInfo *relinfo, EState *estate);

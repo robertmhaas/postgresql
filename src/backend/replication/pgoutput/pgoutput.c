@@ -1093,7 +1093,8 @@ pgoutput_row_filter_init(PGOutputData *data, List *publications,
 			rfexpr = expand_generated_columns_in_expr(rfexpr,
 													  relation,
 													  1,
-													  provenances);
+													  provenances,
+													  pidx);
 
 			/* Append to the appropriate lists. */
 			for (int idx = 0; idx < NUM_ROWFILTER_PUBACTIONS; idx++)

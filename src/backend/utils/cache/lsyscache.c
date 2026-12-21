@@ -2860,7 +2860,8 @@ get_typstorage(Oid typid)
  * the returned expression tree might produce something of the wrong type.
  */
 Node *
-get_typdefault(Oid typid, Provenances *provenances)
+get_typdefault(Oid typid, Provenances *provenances,
+			   ProvenanceIndex pidx)
 {
 	HeapTuple	typeTuple;
 	Form_pg_type type;
@@ -2886,9 +2887,7 @@ get_typdefault(Oid typid, Provenances *provenances)
 	if (!isNull)
 	{
 		/* We have an expression default */
-		ProvenanceIndex pidx;
-
-		pidx = ProvenanceForType(provenances, typid, type->typowner, 0);
+		pidx = ProvenanceForType(provenances, typid, type->typowner, pidx);
 		expr = stringToNode(TextDatumGetCString(datum), pidx);
 	}
 	else
