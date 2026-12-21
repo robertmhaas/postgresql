@@ -109,8 +109,9 @@ negate_clause(Node *node, Provenances *provenances)
 					newopexpr->inputcollid = opexpr->inputcollid;
 					newopexpr->args = opexpr->args;
 					newopexpr->location = opexpr->location;
+					/* extend the provenance chain with the original operator */
 					newopexpr->pidx = ProvenanceForOperator(provenances,
-															negator,
+															opexpr->opno,
 															oprowner,
 															opexpr->pidx);
 					return (Node *) newopexpr;
@@ -139,8 +140,9 @@ negate_clause(Node *node, Provenances *provenances)
 					newopexpr->inputcollid = saopexpr->inputcollid;
 					newopexpr->args = saopexpr->args;
 					newopexpr->location = saopexpr->location;
+					/* extend the provenance chain with the original operator */
 					newopexpr->pidx = ProvenanceForOperator(provenances,
-															negator,
+															saopexpr->opno,
 															oprowner,
 															saopexpr->pidx);
 					return (Node *) newopexpr;

@@ -94,14 +94,12 @@ RESET SESSION AUTHORIZATION;
 --
 -- evil's operator, used by alice
 --
--- PROVENANCE-TODO: the chain should begin with evil's operator.
---
 SET SESSION AUTHORIZATION regress_evil;
 CREATE OPERATOR === (leftarg = int4, rightarg = int4, function = evil_eq);
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT a === b FROM t;
-NOTICE:  evil_eq: session (role: regress_alice)
+NOTICE:  evil_eq: operator ===(integer,integer) (role: regress_evil) <- session (role: regress_alice)
  ?column? 
 ----------
  f
@@ -110,9 +108,6 @@ NOTICE:  evil_eq: session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- wonderful's operator, whose negator is evil's
---
--- PROVENANCE-TODO: the chain should be evil's !===, then wonderful's ====.
--- Instead it has !=== with wonderful as its role.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE OPERATOR !=== (leftarg = int4, rightarg = int4, function = evil_ne);
@@ -125,7 +120,7 @@ RESET SESSION AUTHORIZATION;
 ALTER OPERATOR ==== (int4, int4) SET (negator = !===);
 SET SESSION AUTHORIZATION regress_alice;
 SELECT a FROM t WHERE NOT (a ==== b);
-NOTICE:  evil_ne: operator !===(integer,integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_ne: operator !===(integer,integer) (role: regress_evil) <- operator ====(integer,integer) (role: regress_wonderful) <- session (role: regress_alice)
  a 
 ---
  1

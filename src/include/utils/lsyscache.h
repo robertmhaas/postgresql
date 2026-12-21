@@ -121,6 +121,7 @@ extern Oid	get_opclass_method(Oid opclass);
 extern Oid	get_opfamily_method(Oid opfid);
 extern char *get_opfamily_name(Oid opfid, bool missing_ok);
 extern RegProcedure get_opcode(Oid opno);
+extern RegProcedure get_opcode_and_owner(Oid opno, Oid *oprowner);
 extern char *get_opname(Oid opno);
 extern Oid	get_op_rettype(Oid opno);
 extern void op_input_types(Oid opno, Oid *lefttype, Oid *righttype);

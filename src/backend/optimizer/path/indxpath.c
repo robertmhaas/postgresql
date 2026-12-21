@@ -3426,6 +3426,7 @@ match_orclause_to_indexcol(PlannerInfo *root,
 				 !contain_volatile_functions(leftop))
 		{
 			Oid			oprowner;
+			Oid			commuted_op = opno;
 
 			opno = get_commutator(opno, &oprowner);
 			if (!OidIsValid(opno))
@@ -3450,7 +3451,7 @@ match_orclause_to_indexcol(PlannerInfo *root,
 			 */
 			if (commuted_pidx == -1)
 				commuted_pidx = ProvenanceForOperator(root->glob->provenances,
-													  opno,
+													  commuted_op,
 													  oprowner,
 													  base_pidx);
 
@@ -4032,9 +4033,11 @@ match_clause_to_ordering_op(IndexOptInfo *index,
 		/* commute it */
 		newclause->opno = expr_op;
 		newclause->opfuncid = InvalidOid;
+		newclause->oprowner = InvalidOid;
 		newclause->args = list_make2(rightop, leftop);
+		/* extend the provenance chain with the original operator */
 		newclause->pidx = ProvenanceForOperator(provenances,
-												expr_op,
+												((OpExpr *) clause)->opno,
 												oprowner,
 												((OpExpr *) clause)->pidx);
 

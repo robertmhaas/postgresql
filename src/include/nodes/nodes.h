@@ -16,6 +16,7 @@
 
 /* to avoid including nodes/provenance.h */
 typedef int ProvenanceIndex;
+typedef Oid ProvenanceOwner;
 
 /*
  * The first field of every node is NodeTag. Each node created (with makeNode)

@@ -874,6 +874,9 @@ typedef struct OpExpr
 	/* arguments to the operator (1 or 2) */
 	List	   *args;
 
+	/* owner of the operator, or InvalidOid if not yet looked up */
+	ProvenanceOwner oprowner pg_node_attr(equal_ignore, query_jumble_ignore);
+
 	/* provenance index for this expression node */
 	ProvenanceIndex pidx pg_node_attr(equal_ignore, query_jumble_ignore);
 
@@ -956,6 +959,9 @@ typedef struct ScalarArrayOpExpr
 
 	/* the scalar and array operands */
 	List	   *args;
+
+	/* owner of the operator, or InvalidOid if not yet looked up */
+	ProvenanceOwner oprowner pg_node_attr(equal_ignore, query_jumble_ignore);
 
 	/* provenance index for this expression node */
 	ProvenanceIndex pidx pg_node_attr(equal_ignore, query_jumble_ignore);

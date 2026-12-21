@@ -2454,6 +2454,7 @@ ProtocolVersion
 Provenance
 ProvenanceEntry
 ProvenanceIndex
+ProvenanceOwner
 ProvenanceKind
 Provenances
 PrsStorage

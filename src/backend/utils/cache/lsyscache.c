@@ -1595,6 +1595,34 @@ get_opcode(Oid opno)
 }
 
 /*
+ * get_opcode_and_owner
+ *
+ *		As get_opcode, but also sets *oprowner to the owner of the operator.
+ */
+RegProcedure
+get_opcode_and_owner(Oid opno, Oid *oprowner)
+{
+	HeapTuple	tp;
+
+	tp = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
+	if (HeapTupleIsValid(tp))
+	{
+		Form_pg_operator optup = (Form_pg_operator) GETSTRUCT(tp);
+		RegProcedure result;
+
+		result = optup->oprcode;
+		*oprowner = optup->oprowner;
+		ReleaseSysCache(tp);
+		return result;
+	}
+	else
+	{
+		*oprowner = InvalidOid;
+		return (RegProcedure) InvalidOid;
+	}
+}
+
+/*
  * get_opname
  *	  returns the name of the operator with the given opno
  *

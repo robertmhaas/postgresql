@@ -794,6 +794,7 @@ make_op(ParseState *pstate, List *opname, Node *ltree, Node *rtree,
 	result = makeNode(OpExpr);
 	result->opno = oprid(tup);
 	result->opfuncid = opform->oprcode;
+	result->oprowner = opform->oprowner;
 	result->opresulttype = rettype;
 	result->opretset = get_func_retset(opform->oprcode);
 	/* opcollid and inputcollid will be set by parse_collate.c */
@@ -932,6 +933,7 @@ make_scalar_array_op(ParseState *pstate, List *opname,
 	result = makeNode(ScalarArrayOpExpr);
 	result->opno = oprid(tup);
 	result->opfuncid = opform->oprcode;
+	result->oprowner = opform->oprowner;
 	result->hashfuncid = InvalidOid;
 	result->negfuncid = InvalidOid;
 	result->useOr = useOr;

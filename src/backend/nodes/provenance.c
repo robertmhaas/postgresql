@@ -409,6 +409,33 @@ ProvenanceForCast(Provenances *provenances, Oid object_id, Oid source_owner,
 }
 
 /*
+ * Get the provenance index for a call to the function that implements an
+ * operator.
+ *
+ * 'pidx' says why the operator's expression node is there.  The function is
+ * called because of the operator, so its chain is that one extended by the
+ * operator itself.
+ */
+ProvenanceIndex
+ProvenanceForOperatorFunction(Provenances *provenances, Oid opno,
+							  Oid oprowner, ProvenanceIndex pidx)
+{
+	/*
+	 * PROVENANCE-TODO: None of these should happen.  For now, leave the index
+	 * alone and let fmgr_info report the first two.
+	 */
+	if (provenances == NULL || pidx < 0 || pidx >= provenances->length)
+		return pidx;
+	if (!OidIsValid(oprowner))
+	{
+		elog(DEBUG1, "operator %u has no owner on its expression node", opno);
+		return pidx;
+	}
+
+	return ProvenanceForOperator(provenances, opno, oprowner, pidx);
+}
+
+/*
  * Graft one provenance chain onto the end of another.
  *
  * new_provenances is the chain to be grafted, and all of its entries are

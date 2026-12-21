@@ -339,7 +339,8 @@ make_sub_restrictinfos(PlannerInfo *root,
  * Given a RestrictInfo containing a binary opclause, produce a RestrictInfo
  * representing the commutation of that clause.  The caller must pass the
  * OID of the commutator operator (which it's presumably looked up, else
- * it would not know this is valid).
+ * it would not know this is valid), and the owner of the clause's own
+ * operator, which get_commutator will have supplied.
  *
  * Beware that the result shares sub-structure with the given RestrictInfo.
  * That's okay for the intended usage with derived index quals, but might
@@ -348,7 +349,7 @@ make_sub_restrictinfos(PlannerInfo *root,
  * btree and hash opclasses as the original op.
  */
 RestrictInfo *
-commute_restrictinfo(RestrictInfo *rinfo, Oid comm_op, Oid comm_op_owner,
+commute_restrictinfo(RestrictInfo *rinfo, Oid comm_op, Oid op_owner,
 					 Provenances *provenances)
 {
 	RestrictInfo *result;
@@ -364,10 +365,12 @@ commute_restrictinfo(RestrictInfo *rinfo, Oid comm_op, Oid comm_op_owner,
 	/* ... and adjust those we need to change to commute it */
 	newclause->opno = comm_op;
 	newclause->opfuncid = InvalidOid;
+	newclause->oprowner = InvalidOid;
 	newclause->args = list_make2(lsecond(clause->args),
 								 linitial(clause->args));
-	newclause->pidx = ProvenanceForOperator(provenances, comm_op,
-											comm_op_owner, clause->pidx);
+	/* extend the provenance chain with the original operator */
+	newclause->pidx = ProvenanceForOperator(provenances, clause->opno,
+											op_owner, clause->pidx);
 
 	/* likewise, flat-copy all the fields of rinfo ... */
 	result = makeNode(RestrictInfo);

@@ -146,6 +146,16 @@
 	else \
 		local_node->fldname = atoi(token)
 
+/* Read a provenance owner field (reset whenever the above is overridden) */
+#define READ_PROVENANCE_OWNER_FIELD(fldname) \
+	token = pg_strtok(&length);		/* skip :fldname */ \
+	token = pg_strtok(&length);		/* get field value */ \
+	if (provenance_index_override >= 0 || \
+		provenance_index_override == PI_NEVER_EXECUTED) \
+		local_node->fldname = InvalidOid; \
+	else \
+		local_node->fldname = atooid(token)
+
 /* Read a Node field */
 #define READ_NODE_FIELD(fldname) \
 	token = pg_strtok(&length);		/* skip :fldname */ \

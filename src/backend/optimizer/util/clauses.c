@@ -2429,14 +2429,16 @@ CommuteOpExpr(OpExpr *clause, Provenances *provenances)
 
 	/*
 	 * modify the clause in-place!
+	 *
+	 * The commutator is here because of the original operator, so that is
+	 * what extends the provenance chain.
 	 */
+	clause->pidx = ProvenanceForOperator(provenances, clause->opno, op_owner,
+										 clause->pidx);
 	clause->opno = opoid;
 	clause->opfuncid = InvalidOid;
+	clause->oprowner = InvalidOid;
 	/* opresulttype, opretset, opcollid, inputcollid need not change */
-	clause->pidx = ProvenanceForOperator(provenances,
-										 clause->opno,
-										 op_owner,
-										 clause->pidx);
 
 	temp = linitial(clause->args);
 	linitial(clause->args) = lsecond(clause->args);

@@ -112,6 +112,15 @@ typedef enum ProvenanceKind
 typedef int ProvenanceIndex;
 
 /*
+ * The owner of an object that an expression node refers to, kept on the node
+ * so that the object can be added to a provenance chain without a catalog
+ * lookup.  InvalidOid means not yet looked up.  When a stored tree is read
+ * back with new provenance indexes, these are reset to InvalidOid, because
+ * the object's owner may have changed since the tree was stored.
+ */
+typedef Oid ProvenanceOwner;
+
+/*
  * Special provenance index that can be used whenever it's believed that
  * the expression tree being constructed will never be executed.
  */
@@ -208,6 +217,9 @@ extern ProvenanceIndex ProvenanceForCast(Provenances *provenances,
 										 Oid object_id, Oid source_owner,
 										 Oid target_owner,
 										 ProvenanceIndex parent_index);
+extern ProvenanceIndex ProvenanceForOperatorFunction(Provenances *provenances,
+													 Oid opno, Oid oprowner,
+													 ProvenanceIndex pidx);
 
 /* Formatting function. */
 extern char *DescribeProvenance(ProvenanceKind kind, Oid object_id);

@@ -87,8 +87,6 @@ RESET SESSION AUTHORIZATION;
 --
 -- evil's operator, used by alice
 --
--- PROVENANCE-TODO: the chain should begin with evil's operator.
---
 SET SESSION AUTHORIZATION regress_evil;
 CREATE OPERATOR === (leftarg = int4, rightarg = int4, function = evil_eq);
 RESET SESSION AUTHORIZATION;
@@ -99,9 +97,6 @@ RESET SESSION AUTHORIZATION;
 
 --
 -- wonderful's operator, whose negator is evil's
---
--- PROVENANCE-TODO: the chain should be evil's !===, then wonderful's ====.
--- Instead it has !=== with wonderful as its role.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE OPERATOR !=== (leftarg = int4, rightarg = int4, function = evil_ne);

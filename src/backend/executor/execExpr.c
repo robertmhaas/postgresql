@@ -1236,16 +1236,13 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 			{
 				OpExpr	   *op = (OpExpr *) node;
 
-				/*
-				 * PROVENANCE-TODO: The function is called because of the
-				 * operator, so the operator belongs at the end of the
-				 * function's chain.  That needs the operator's owner to be on
-				 * the node.  The same goes for DistinctExpr, NullIfExpr and
-				 * ScalarArrayOpExpr below.
-				 */
+				ProvenanceIndex pidx;
+
+				pidx = ProvenanceForOperatorFunction(provenances, op->opno,
+													 op->oprowner, op->pidx);
 				ExecInitFunc(&scratch, node,
 							 op->args, op->opfuncid, op->inputcollid,
-							 state, provenances, op->pidx);
+							 state, provenances, pidx);
 				ExprEvalPushStep(state, &scratch);
 				break;
 			}
@@ -1253,10 +1250,13 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 		case T_DistinctExpr:
 			{
 				DistinctExpr *op = (DistinctExpr *) node;
+				ProvenanceIndex pidx;
 
+				pidx = ProvenanceForOperatorFunction(provenances, op->opno,
+													 op->oprowner, op->pidx);
 				ExecInitFunc(&scratch, node,
 							 op->args, op->opfuncid, op->inputcollid,
-							 state, provenances, op->pidx);
+							 state, provenances, pidx);
 
 				/*
 				 * Change opcode of call instruction to EEOP_DISTINCT.
@@ -1275,10 +1275,13 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 		case T_NullIfExpr:
 			{
 				NullIfExpr *op = (NullIfExpr *) node;
+				ProvenanceIndex pidx;
 
+				pidx = ProvenanceForOperatorFunction(provenances, op->opno,
+													 op->oprowner, op->pidx);
 				ExecInitFunc(&scratch, node,
 							 op->args, op->opfuncid, op->inputcollid,
-							 state, provenances, op->pidx);
+							 state, provenances, pidx);
 
 				/*
 				 * If first argument is of varlena type, we'll need to ensure
@@ -1353,7 +1356,10 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				/* Set up the primary fmgr lookup information */
 				finfo = palloc0_object(FmgrInfo);
 				fcinfo = palloc0(SizeForFunctionCallInfo(2));
-				fmgr_info(cmpfuncid, finfo, provenances, opexpr->pidx);
+				fmgr_info(cmpfuncid, finfo, provenances,
+						  ProvenanceForOperatorFunction(provenances, opexpr->opno,
+														opexpr->oprowner,
+														opexpr->pidx));
 				fmgr_info_set_expr((Node *) node, finfo);
 				InitFunctionCallInfoData(*fcinfo, finfo, 2,
 										 opexpr->inputcollid, NULL, NULL);

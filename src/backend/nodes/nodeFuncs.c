@@ -1880,8 +1880,8 @@ fix_opfuncids_walker(Node *node, void *context)
 
 /*
  * set_opfuncid
- *		Set the opfuncid (procedure OID) in an OpExpr node,
- *		if it hasn't been set already.
+ *		Set the opfuncid (procedure OID) and oprowner in an OpExpr node,
+ *		if they haven't been set already.
  *
  * Because of struct equivalence, this can also be used for
  * DistinctExpr and NullIfExpr nodes.
@@ -1889,8 +1889,9 @@ fix_opfuncids_walker(Node *node, void *context)
 void
 set_opfuncid(OpExpr *opexpr)
 {
-	if (opexpr->opfuncid == InvalidOid)
-		opexpr->opfuncid = get_opcode(opexpr->opno);
+	if (opexpr->opfuncid == InvalidOid || opexpr->oprowner == InvalidOid)
+		opexpr->opfuncid = get_opcode_and_owner(opexpr->opno,
+												&opexpr->oprowner);
 }
 
 /*
@@ -1900,8 +1901,9 @@ set_opfuncid(OpExpr *opexpr)
 void
 set_sa_opfuncid(ScalarArrayOpExpr *opexpr)
 {
-	if (opexpr->opfuncid == InvalidOid)
-		opexpr->opfuncid = get_opcode(opexpr->opno);
+	if (opexpr->opfuncid == InvalidOid || opexpr->oprowner == InvalidOid)
+		opexpr->opfuncid = get_opcode_and_owner(opexpr->opno,
+												&opexpr->oprowner);
 }
 
 
