@@ -223,6 +223,71 @@ fmgr_info_cxt_hard_coded(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
 }
 
 /*
+ * Fill a FmgrInfo struct for a support function that trusted code found in an
+ * operator class or family, when there is no chain to continue.  See
+ * GetSystemProvenances().
+ */
+void
+fmgr_info_opclass_lookup(Oid functionId, FmgrInfo *finfo)
+{
+	fmgr_info_cxt_opclass_lookup(functionId, finfo, CurrentMemoryContext);
+}
+
+/*
+ * As fmgr_info_opclass_lookup, but specifying a memory context.
+ */
+void
+fmgr_info_cxt_opclass_lookup(Oid functionId, FmgrInfo *finfo,
+							 MemoryContext mcxt)
+{
+	Provenances *provenances;
+
+	provenances = GetSystemProvenances(PROVENANCE_SYSTEM_OPCLASS_LOOKUP);
+	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, 0, false);
+}
+
+/*
+ * Likewise for the function of an operator that is a member of the operator
+ * class or family.  Such an operator can belong to anyone, so the chain names
+ * it.
+ *
+ * Returns false if the operator has no function, which is an error unless
+ * missing_ok.
+ */
+bool
+fmgr_info_opclass_member(Oid opno, FmgrInfo *finfo, bool missing_ok)
+{
+	return fmgr_info_cxt_opclass_member(opno, finfo, CurrentMemoryContext,
+										missing_ok);
+}
+
+/*
+ * As fmgr_info_opclass_member, but specifying a memory context.
+ */
+bool
+fmgr_info_cxt_opclass_member(Oid opno, FmgrInfo *finfo, MemoryContext mcxt,
+							 bool missing_ok)
+{
+	Oid			functionId;
+	Oid			oprowner;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+
+	functionId = get_opcode_and_owner(opno, &oprowner);
+	if (!OidIsValid(functionId))
+	{
+		if (!missing_ok)
+			elog(ERROR, "missing function for operator %u", opno);
+		return false;
+	}
+
+	provenances = ProvenancesForOpclassMember(opno, oprowner, &pidx);
+	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, pidx, false);
+
+	return true;
+}
+
+/*
  * PROVENANCE-TODO: Fill a FmgrInfo struct without any provenance.
  */
 void

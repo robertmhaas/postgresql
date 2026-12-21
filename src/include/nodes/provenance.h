@@ -108,6 +108,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_STATISTICS,		/* pg_statistic_ext */
 	PROVENANCE_SUBSCRIPTION,	/* pg_subscription */
 	PROVENANCE_SYSTEM_HARD_CODED,	/* function named in C code */
+	PROVENANCE_SYSTEM_OPCLASS_LOOKUP,	/* found in an operator class */
 	PROVENANCE_SYSTEM_PLANNER,	/* chosen by the planner */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
@@ -221,6 +222,8 @@ extern Provenances *InitProvenancesForFunctionCall(FunctionCallInfo fcinfo);
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
 extern Provenances *InitProvenancesForSystem(ProvenanceKind kind);
+extern Provenances *ProvenancesForOpclassMember(Oid opno, Oid oprowner,
+												ProvenanceIndex *pidx);
 extern Provenances *GetSystemProvenances(ProvenanceKind kind);
 extern ProvenanceKind RegisterSystemProvenance(const char *name);
 extern const char *GetRegisteredProvenanceName(ProvenanceKind kind);

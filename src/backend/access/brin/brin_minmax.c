@@ -284,6 +284,7 @@ minmax_get_strategy_procinfo(BrinDesc *bdesc, uint16 attno, Oid subtype,
 
 	if (opaque->strategy_procinfos[strategynum - 1].fn_oid == InvalidOid)
 	{
+		FmgrInfo   *finfo;
 		Form_pg_attribute attr;
 		HeapTuple	tuple;
 		Oid			opfamily,
@@ -305,9 +306,8 @@ minmax_get_strategy_procinfo(BrinDesc *bdesc, uint16 attno, Oid subtype,
 		ReleaseSysCache(tuple);
 		Assert(RegProcedureIsValid(oprid));
 
-		fmgr_info_cxt_no_provenance(get_opcode(oprid),
-									&opaque->strategy_procinfos[strategynum - 1],
-									bdesc->bd_context);
+		finfo = &opaque->strategy_procinfos[strategynum - 1];
+		fmgr_info_cxt_opclass_member(oprid, finfo, bdesc->bd_context, false);
 	}
 
 	return &opaque->strategy_procinfos[strategynum - 1];

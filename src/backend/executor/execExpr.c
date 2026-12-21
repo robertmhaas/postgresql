@@ -4449,7 +4449,7 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(1));
 
-		fmgr_info_no_provenance(funcid, finfo);
+		fmgr_info_opclass_lookup(funcid, finfo);
 
 		/*
 		 * Build the steps to evaluate the hash function's argument, placing

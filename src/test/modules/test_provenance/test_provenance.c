@@ -38,6 +38,8 @@ PG_FUNCTION_INFO_V1(prov_int4_eq);
 PG_FUNCTION_INFO_V1(prov_int4_ne);
 PG_FUNCTION_INFO_V1(prov_int4_lt);
 PG_FUNCTION_INFO_V1(prov_int4_gt);
+PG_FUNCTION_INFO_V1(prov_int4_cmp);
+PG_FUNCTION_INFO_V1(prov_int4_hash);
 PG_FUNCTION_INFO_V1(prov_int4_in);
 PG_FUNCTION_INFO_V1(prov_int4_out);
 PG_FUNCTION_INFO_V1(prov_int4_pl);
@@ -87,6 +89,26 @@ prov_int4_gt(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	PG_RETURN_BOOL(PG_GETARG_INT32(0) > PG_GETARG_INT32(1));
+}
+
+/*
+ * Comparison and hashing, for use as operator class support functions.
+ */
+Datum
+prov_int4_cmp(PG_FUNCTION_ARGS)
+{
+	int32		a = PG_GETARG_INT32(0);
+	int32		b = PG_GETARG_INT32(1);
+
+	report_provenance(fcinfo);
+	PG_RETURN_INT32((a > b) - (a < b));
+}
+
+Datum
+prov_int4_hash(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_INT32(PG_GETARG_INT32(0));
 }
 
 /*

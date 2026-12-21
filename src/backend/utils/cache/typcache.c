@@ -868,34 +868,31 @@ lookup_type_cache(Oid type_id, int flags)
 		typentry->eq_opr_finfo.fn_oid == InvalidOid &&
 		typentry->eq_opr != InvalidOid)
 	{
-		Oid			eq_opr_func;
-
-		eq_opr_func = get_opcode(typentry->eq_opr);
-		if (eq_opr_func != InvalidOid)
-			fmgr_info_cxt_no_provenance(eq_opr_func, &typentry->eq_opr_finfo,
-										CacheMemoryContext);
+		(void) fmgr_info_cxt_opclass_member(typentry->eq_opr,
+											&typentry->eq_opr_finfo,
+											CacheMemoryContext, true);
 	}
 	if ((flags & TYPECACHE_CMP_PROC_FINFO) &&
 		typentry->cmp_proc_finfo.fn_oid == InvalidOid &&
 		typentry->cmp_proc != InvalidOid)
 	{
-		fmgr_info_cxt_no_provenance(typentry->cmp_proc, &typentry->cmp_proc_finfo,
-									CacheMemoryContext);
+		fmgr_info_cxt_opclass_lookup(typentry->cmp_proc, &typentry->cmp_proc_finfo,
+									 CacheMemoryContext);
 	}
 	if ((flags & TYPECACHE_HASH_PROC_FINFO) &&
 		typentry->hash_proc_finfo.fn_oid == InvalidOid &&
 		typentry->hash_proc != InvalidOid)
 	{
-		fmgr_info_cxt_no_provenance(typentry->hash_proc, &typentry->hash_proc_finfo,
-									CacheMemoryContext);
+		fmgr_info_cxt_opclass_lookup(typentry->hash_proc, &typentry->hash_proc_finfo,
+									 CacheMemoryContext);
 	}
 	if ((flags & TYPECACHE_HASH_EXTENDED_PROC_FINFO) &&
 		typentry->hash_extended_proc_finfo.fn_oid == InvalidOid &&
 		typentry->hash_extended_proc != InvalidOid)
 	{
-		fmgr_info_cxt_no_provenance(typentry->hash_extended_proc,
-									&typentry->hash_extended_proc_finfo,
-									CacheMemoryContext);
+		fmgr_info_cxt_opclass_lookup(typentry->hash_extended_proc,
+									 &typentry->hash_extended_proc_finfo,
+									 CacheMemoryContext);
 	}
 
 	/*
@@ -1039,8 +1036,8 @@ load_rangetype_info(TypeCacheEntry *typentry)
 			 BTORDER_PROC, opcintype, opcintype, opfamilyOid);
 
 	/* set up cached fmgrinfo structs */
-	fmgr_info_cxt_no_provenance(cmpFnOid, &typentry->rng_cmp_proc_finfo,
-								CacheMemoryContext);
+	fmgr_info_cxt_opclass_lookup(cmpFnOid, &typentry->rng_cmp_proc_finfo,
+								 CacheMemoryContext);
 	if (OidIsValid(canonicalOid))
 		fmgr_info_cxt_no_provenance(canonicalOid, &typentry->rng_canonical_finfo,
 									CacheMemoryContext);

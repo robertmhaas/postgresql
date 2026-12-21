@@ -168,6 +168,19 @@ extern void fmgr_info_cxt_hard_coded(Oid functionId, FmgrInfo *finfo,
 									 MemoryContext mcxt);
 
 /*
+ * Same again, for a support function that trusted code found in an operator
+ * class or family, and for the function of an operator found there, where no
+ * provenance is at hand.
+ */
+extern void fmgr_info_opclass_lookup(Oid functionId, FmgrInfo *finfo);
+extern void fmgr_info_cxt_opclass_lookup(Oid functionId, FmgrInfo *finfo,
+										 MemoryContext mcxt);
+extern bool fmgr_info_opclass_member(Oid opno, FmgrInfo *finfo,
+									 bool missing_ok);
+extern bool fmgr_info_cxt_opclass_member(Oid opno, FmgrInfo *finfo,
+										 MemoryContext mcxt, bool missing_ok);
+
+/*
  * PROVENANCE-TODO: These are for callers that have not yet been taught to
  * supply a provenance.  They should go away when there are no such callers.
  */

@@ -4119,8 +4119,8 @@ ri_HashCompareOp(Oid eq_opr, Oid typeid)
 		CoercionPathType pathtype;
 
 		/* We always need to know how to call the equality operator */
-		fmgr_info_cxt_no_provenance(get_opcode(eq_opr), &entry->eq_opr_finfo,
-									TopMemoryContext);
+		fmgr_info_cxt_opclass_member(eq_opr, &entry->eq_opr_finfo,
+									 TopMemoryContext, false);
 
 		/*
 		 * If we chose to use a cast from FK to PK type, we may have to apply

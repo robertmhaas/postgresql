@@ -425,6 +425,48 @@ RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
 
 --
+-- Functions that the system finds in an operator class with nothing in
+-- alice's query to name them: a support function, and the function of an
+-- operator that is a member.  The lookup data is kept in caches that outlive
+-- the query, so the chain starts at a system provenance.  An operator can
+-- belong to anyone, so the chain names it.
+--
+-- The type cache finds evil_int's equality operator and hash function when
+-- arrays are compared and hashed.  Hashed grouping looks up the hash
+-- function again.  A btree index build and a later insertion each compare
+-- with the operator class's comparison function.
+--
+CREATE FUNCTION evil_int_eq(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_hash(evil_int) RETURNS int4
+	AS 'test_provenance', 'prov_int4_hash' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_cmp(int4, int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4_cmp' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int_eq(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_hash(evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_cmp(int4, int4) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR = (leftarg = evil_int, rightarg = evil_int,
+				   function = evil_int_eq);
+RESET SESSION AUTHORIZATION;
+-- only a superuser can create an operator class
+CREATE OPERATOR CLASS evil_int_ops DEFAULT FOR TYPE evil_int USING hash AS
+	OPERATOR 1 =, FUNCTION 1 evil_int_hash(evil_int);
+CREATE OPERATOR CLASS prov_cmp_ops FOR TYPE int4 USING btree AS
+	OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,
+	FUNCTION 1 evil_cmp(int4, int4);
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT ARRAY[v] = ARRAY[v] FROM alice_values;
+SELECT hash_array(ARRAY[v]) FROM alice_values;
+SELECT count(*) FROM (SELECT v FROM alice_values GROUP BY v) s;
+CREATE TABLE alice_sorted (a int4);
+INSERT INTO alice_sorted VALUES (2), (1);
+CREATE INDEX alice_sorted_a ON alice_sorted (a prov_cmp_ops);
+INSERT INTO alice_sorted VALUES (3);
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

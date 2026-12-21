@@ -172,8 +172,7 @@ preparePresortedCols(IncrementalSortState *node)
 	/* Pre-cache comparison functions for each pre-sorted key. */
 	for (int i = 0; i < plannode->nPresortedCols; i++)
 	{
-		Oid			equalityOp,
-					equalityFunc;
+		Oid			equalityOp;
 		PresortedKeyData *key;
 
 		key = &node->presorted_keys[i];
@@ -185,12 +184,8 @@ preparePresortedCols(IncrementalSortState *node)
 			elog(ERROR, "missing equality operator for ordering operator %u",
 				 plannode->sort.sortOperators[i]);
 
-		equalityFunc = get_opcode(equalityOp);
-		if (!OidIsValid(equalityFunc))
-			elog(ERROR, "missing function for operator %u", equalityOp);
-
 		/* Lookup the comparison function */
-		fmgr_info_cxt_no_provenance(equalityFunc, &key->flinfo, CurrentMemoryContext);
+		fmgr_info_opclass_member(equalityOp, &key->flinfo, false);
 
 		/* We can initialize the callinfo just once and re-use it */
 		key->fcinfo = palloc0(SizeForFunctionCallInfo(2));

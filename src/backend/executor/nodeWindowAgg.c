@@ -2841,9 +2841,9 @@ ExecInitWindowAgg(WindowAgg *node, EState *estate, int eflags)
 
 	/* Lookup in_range support functions if needed */
 	if (OidIsValid(node->startInRangeFunc))
-		fmgr_info_no_provenance(node->startInRangeFunc, &winstate->startInRangeFunc);
+		fmgr_info_opclass_lookup(node->startInRangeFunc, &winstate->startInRangeFunc);
 	if (OidIsValid(node->endInRangeFunc))
-		fmgr_info_no_provenance(node->endInRangeFunc, &winstate->endInRangeFunc);
+		fmgr_info_opclass_lookup(node->endInRangeFunc, &winstate->endInRangeFunc);
 	winstate->inRangeColl = node->inRangeColl;
 	winstate->inRangeAsc = node->inRangeAsc;
 	winstate->inRangeNullsFirst = node->inRangeNullsFirst;

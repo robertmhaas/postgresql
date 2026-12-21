@@ -84,6 +84,19 @@ static Provenances hard_coded_provenances = {
 	.max_length = 0,
 	.entries = &hard_coded_entry,
 };
+static ProvenanceEntry opclass_lookup_entry = {
+	.prov_kind = PROVENANCE_SYSTEM_OPCLASS_LOOKUP,
+	.prov_object_id = InvalidOid,
+	.prov_role_id = BOOTSTRAP_SUPERUSERID,
+	.prov_parent_index = 0,
+	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
+};
+static Provenances opclass_lookup_provenances = {
+	.type = T_Provenances,
+	.length = 1,
+	.max_length = 0,
+	.entries = &opclass_lookup_entry,
+};
 static ProvenanceEntry planner_entry = {
 	.prov_kind = PROVENANCE_SYSTEM_PLANNER,
 	.prov_object_id = InvalidOid,
@@ -405,6 +418,29 @@ InitProvenancesForSystem(ProvenanceKind kind)
 }
 
 /*
+ * Get provenances, and the index within them, for the function of an operator
+ * that trusted code found in an operator class or family, when there is no
+ * chain to continue.  The chain is the operator, on top of the system
+ * provenance.
+ *
+ * The object returned lasts as long as the backend, so that function lookup
+ * data in a long-lived cache can point to it.
+ */
+Provenances *
+ProvenancesForOpclassMember(Oid opno, Oid oprowner, ProvenanceIndex *pidx)
+{
+	static Provenances *provenances = NULL;
+	ProvenanceKind kind = PROVENANCE_SYSTEM_OPCLASS_LOOKUP;
+
+	if (provenances == NULL)
+		provenances = InitProvenancesForSystem(kind);
+
+	*pidx = ProvenanceForOperator(provenances, opno, oprowner, 0);
+
+	return provenances;
+}
+
+/*
  * Get the shared Provenances object whose root is the given system provenance.
  *
  * Most chains trace back to a session, but in a few cases we knowingly cut
@@ -438,6 +474,8 @@ GetSystemProvenances(ProvenanceKind kind)
 	{
 		case PROVENANCE_SYSTEM_HARD_CODED:
 			return &hard_coded_provenances;
+		case PROVENANCE_SYSTEM_OPCLASS_LOOKUP:
+			return &opclass_lookup_provenances;
 		case PROVENANCE_SYSTEM_PLANNER:
 			return &planner_provenances;
 		case PROVENANCE_SYSTEM_TYPE_INPUT:
@@ -815,6 +853,8 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 			return pstrdup(_("filesystem"));
 		case PROVENANCE_SYSTEM_HARD_CODED:
 			return pstrdup(_("hard-coded call"));
+		case PROVENANCE_SYSTEM_OPCLASS_LOOKUP:
+			return pstrdup(_("operator class lookup"));
 		case PROVENANCE_SYSTEM_PLANNER:
 			return pstrdup(_("planner"));
 		case PROVENANCE_SYSTEM_TYPE_INPUT:

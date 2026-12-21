@@ -110,7 +110,7 @@ InitializeRelfilenumberMap(void)
 
 	/*
 	 * Only create the RelfilenumberMapHash now, so we don't end up partially
-	 * initialized when fmgr_info_cxt_no_provenance() above ERRORs out with an
+	 * initialized when fmgr_info_cxt_hard_coded() above ERRORs out with an
 	 * out of memory error.
 	 */
 	ctl.keysize = sizeof(RelfilenumberMapKey);

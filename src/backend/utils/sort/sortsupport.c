@@ -73,7 +73,7 @@ PrepareSortSupportComparisonShim(Oid cmpFunc, SortSupport ssup)
 												 SizeForSortShimExtra(2));
 
 	/* Lookup the comparison function */
-	fmgr_info_cxt_no_provenance(cmpFunc, &extra->flinfo, ssup->ssup_cxt);
+	fmgr_info_cxt_opclass_lookup(cmpFunc, &extra->flinfo, ssup->ssup_cxt);
 
 	/* We can initialize the callinfo just once and re-use it */
 	InitFunctionCallInfoData(extra->fcinfo, &extra->flinfo, 2,

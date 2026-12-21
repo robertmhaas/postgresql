@@ -1220,9 +1220,9 @@ CatalogCacheInitializeCache(CatCache *cache)
 		 * Do equality-function lookup (we assume this won't need a catalog
 		 * lookup for any supported type)
 		 */
-		fmgr_info_cxt_no_provenance(eqfunc,
-									&cache->cc_skey[i].sk_func,
-									CacheMemoryContext);
+		fmgr_info_cxt_hard_coded(eqfunc,
+								 &cache->cc_skey[i].sk_func,
+								 CacheMemoryContext);
 
 		/* Initialize sk_attno suitably for HeapKeyTest() and heap scans */
 		cache->cc_skey[i].sk_attno = cache->cc_keyno[i];
