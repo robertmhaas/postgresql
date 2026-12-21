@@ -479,6 +479,7 @@ _readRangeTblEntry(void)
 	READ_BOOL_FIELD(lateral);
 	READ_BOOL_FIELD(inFromCl);
 	READ_NODE_FIELD(securityQuals);
+	READ_PROVENANCE_INDEX_FIELD(pidx);
 
 	READ_DONE();
 }

@@ -1366,6 +1366,8 @@ typedef struct RangeTblEntry
 	bool		inFromCl pg_node_attr(query_jumble_ignore);
 	/* security barrier quals to apply, if any */
 	List	   *securityQuals pg_node_attr(query_jumble_ignore);
+	/* provenance index for whatever brought this RTE into the query */
+	ProvenanceIndex pidx pg_node_attr(equal_ignore, query_jumble_ignore);
 } RangeTblEntry;
 
 /*

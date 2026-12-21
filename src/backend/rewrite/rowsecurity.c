@@ -62,11 +62,13 @@ static void add_security_quals(int rt_index,
 							   List *restrictive_policies,
 							   List **securityQuals,
 							   bool *hasSubLinks,
-							   Provenances *provenances);
+							   Provenances *provenances,
+							   ProvenanceIndex pidx);
 
 static Expr *translate_policy_qual(bool wco_qual, int rt_index,
 								   RowSecurityPolicy *policy,
-								   Provenances *provenances);
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 
 static void add_with_check_options(Relation rel,
 								   int rt_index,
@@ -76,7 +78,8 @@ static void add_with_check_options(Relation rel,
 								   List **withCheckOptions,
 								   bool *hasSubLinks,
 								   bool force_using,
-								   Provenances *provenances);
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 
 static bool check_role_for_policy(ArrayType *policy_roles, Oid user_id);
 
@@ -213,7 +216,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 						   update_restrictive_policies,
 						   securityQuals,
 						   hasSubLinks,
-						   provenances);
+						   provenances, rte->pidx);
 	}
 
 	/*
@@ -234,7 +237,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 						   restrictive_policies,
 						   securityQuals,
 						   hasSubLinks,
-						   provenances);
+						   provenances, rte->pidx);
 
 	/*
 	 * Similar to above, during an UPDATE, DELETE, or MERGE, if SELECT rights
@@ -262,7 +265,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 						   select_restrictive_policies,
 						   securityQuals,
 						   hasSubLinks,
-						   provenances);
+						   provenances, rte->pidx);
 	}
 
 	/*
@@ -284,7 +287,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 							   withCheckOptions,
 							   hasSubLinks,
 							   false,
-							   provenances);
+							   provenances, rte->pidx);
 
 		/*
 		 * Get and add ALL/SELECT policies, if SELECT rights are required for
@@ -309,7 +312,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 								   withCheckOptions,
 								   hasSubLinks,
 								   true,
-								   provenances);
+								   provenances, rte->pidx);
 		}
 
 		/*
@@ -349,7 +352,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 									   withCheckOptions,
 									   hasSubLinks,
 									   true,
-									   provenances);
+									   provenances, rte->pidx);
 			}
 
 			/*
@@ -371,7 +374,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 									   withCheckOptions,
 									   hasSubLinks,
 									   true,
-									   provenances);
+									   provenances, rte->pidx);
 			}
 
 			/*
@@ -388,7 +391,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 									   withCheckOptions,
 									   hasSubLinks,
 									   false,
-									   provenances);
+									   provenances, rte->pidx);
 
 				/*
 				 * Add ALL/SELECT policies as WCO_RLS_UPDATE_CHECK WCOs, to
@@ -404,7 +407,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 										   withCheckOptions,
 										   hasSubLinks,
 										   true,
-										   provenances);
+										   provenances, rte->pidx);
 			}
 		}
 	}
@@ -462,7 +465,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 							   withCheckOptions,
 							   hasSubLinks,
 							   true,
-							   provenances);
+							   provenances, rte->pidx);
 
 		/* Enforce the WITH CHECK clauses of the UPDATE policies */
 		add_with_check_options(rel, rt_index,
@@ -472,7 +475,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 							   withCheckOptions,
 							   hasSubLinks,
 							   false,
-							   provenances);
+							   provenances, rte->pidx);
 
 		/*
 		 * Add ALL/SELECT policies as WCO_RLS_UPDATE_CHECK WCOs, to ensure
@@ -491,7 +494,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 								   withCheckOptions,
 								   hasSubLinks,
 								   true,
-								   provenances);
+								   provenances, rte->pidx);
 		}
 
 		/*
@@ -513,7 +516,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 							   withCheckOptions,
 							   hasSubLinks,
 							   true,
-							   provenances);
+							   provenances, rte->pidx);
 
 		/*
 		 * No special handling is required for INSERT policies. They will be
@@ -531,7 +534,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 							   withCheckOptions,
 							   hasSubLinks,
 							   false,
-							   provenances);
+							   provenances, rte->pidx);
 
 		/*
 		 * Add ALL/SELECT policies as WCO_RLS_INSERT_CHECK WCOs, to ensure
@@ -547,7 +550,7 @@ get_row_security_policies(Query *root, RangeTblEntry *rte, int rt_index,
 								   withCheckOptions,
 								   hasSubLinks,
 								   true,
-								   provenances);
+								   provenances, rte->pidx);
 	}
 
 	table_close(rel, NoLock);
@@ -743,7 +746,8 @@ add_security_quals(int rt_index,
 				   List *restrictive_policies,
 				   List **securityQuals,
 				   bool *hasSubLinks,
-				   Provenances *provenances)
+				   Provenances *provenances,
+				   ProvenanceIndex pidx)
 {
 	ListCell   *item;
 	List	   *permissive_quals = NIL;
@@ -758,7 +762,8 @@ add_security_quals(int rt_index,
 		RowSecurityPolicy *policy = (RowSecurityPolicy *) lfirst(item);
 		Expr	   *qual;
 
-		qual = translate_policy_qual(false, rt_index, policy, provenances);
+		qual = translate_policy_qual(false, rt_index, policy, provenances,
+									 pidx);
 		if (qual != NULL)
 		{
 			permissive_quals = lappend(permissive_quals, qual);
@@ -785,7 +790,8 @@ add_security_quals(int rt_index,
 			RowSecurityPolicy *policy = (RowSecurityPolicy *) lfirst(item);
 			Expr	   *qual;
 
-			qual = translate_policy_qual(false, rt_index, policy, provenances);
+			qual = translate_policy_qual(false, rt_index, policy,
+										 provenances, pidx);
 			if (qual != NULL)
 			{
 				*securityQuals = list_append_unique(*securityQuals, qual);
@@ -841,7 +847,8 @@ add_with_check_options(Relation rel,
 					   List **withCheckOptions,
 					   bool *hasSubLinks,
 					   bool force_using,
-					   Provenances *provenances)
+					   Provenances *provenances,
+					   ProvenanceIndex pidx)
 {
 	ListCell   *item;
 	List	   *permissive_quals = NIL;
@@ -856,7 +863,7 @@ add_with_check_options(Relation rel,
 		Expr	   *qual;
 
 		qual = translate_policy_qual(!force_using, rt_index, policy,
-									 provenances);
+									 provenances, pidx);
 
 		if (qual != NULL)
 		{
@@ -908,7 +915,7 @@ add_with_check_options(Relation rel,
 			Expr	   *qual;
 
 			qual = translate_policy_qual(!force_using, rt_index, policy,
-										 provenances);
+										 provenances, pidx);
 			if (qual != NULL)
 			{
 				wco = makeNode(WithCheckOption);
@@ -951,13 +958,17 @@ add_with_check_options(Relation rel,
 static Expr *
 translate_policy_qual(bool wco_qual, int rt_index,
 					  RowSecurityPolicy *policy,
-					  Provenances *provenances)
+					  Provenances *provenances,
+					  ProvenanceIndex pidx)
 {
 	ProvenanceIndex poffset;
 	Node	   *qual;
 
-	/* Incorporate policy's provenances into caller's provenances. */
-	poffset = AppendProvenances(provenances, policy->provenances, 0);
+	/*
+	 * Incorporate policy's provenances into caller's provenances, as a
+	 * continuation of whatever brought the relation into the query.
+	 */
+	poffset = AppendProvenances(provenances, policy->provenances, pidx);
 
 	/* Select correct qual. */
 	if (wco_qual && policy->with_check_qual != NULL)

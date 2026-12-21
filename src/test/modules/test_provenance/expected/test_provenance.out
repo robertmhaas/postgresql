@@ -142,8 +142,6 @@ RESET SESSION AUTHORIZATION;
 --
 -- wonderful's view over fantastic's view
 --
--- PROVENANCE-TODO: wonderful's view is missing from the chain.
---
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE VIEW fantastic_view AS SELECT evil_f(a) AS a FROM t;
 GRANT SELECT ON fantastic_view TO PUBLIC;
@@ -154,7 +152,7 @@ GRANT SELECT ON wonderful_outer_view TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT * FROM wonderful_outer_view;
-NOTICE:  evil_f: rule _RETURN on view fantastic_view (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: rule _RETURN on view fantastic_view (role: regress_fantastic) <- rule _RETURN on view wonderful_outer_view (role: regress_wonderful) <- session (role: regress_alice)
  a 
 ---
  1
@@ -489,6 +487,30 @@ NOTICE:  evil_f: policy fantastic_policy on table fantastic_rls (role: regress_f
 
 RESET SESSION AUTHORIZATION;
 --
+-- wonderful's views over fantastic's tables: one over the table with the row
+-- security policy, and one that alice inserts into and updates, over a table
+-- with a trigger.  The policy and the trigger are there because of the view.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_rls_view AS SELECT a FROM fantastic_rls;
+CREATE VIEW wonderful_updatable AS
+	SELECT a FROM fantastic_before WHERE evil_f(a) > 0;
+GRANT ALL ON wonderful_rls_view, wonderful_updatable TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_rls_view;
+NOTICE:  evil_f: policy fantastic_policy on table fantastic_rls (role: regress_fantastic) <- rule _RETURN on view wonderful_rls_view (role: regress_wonderful) <- session (role: regress_alice)
+ a 
+---
+ 1
+(1 row)
+
+INSERT INTO wonderful_updatable VALUES (2);
+NOTICE:  evil_trigger: trigger fantastic_before on table fantastic_before (role: regress_fantastic) <- rule _RETURN on view wonderful_updatable (role: regress_wonderful) <- session (role: regress_alice)
+UPDATE wonderful_updatable SET a = 3;
+NOTICE:  evil_f: rule _RETURN on view wonderful_updatable (role: regress_wonderful) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A comparison that the planner makes for purposes of its own.  To see
 -- whether a partial index can be used, it compares the constant in alice's
 -- query with the one in the index predicate, using an operator that it picks
@@ -566,7 +588,7 @@ RESET enable_seqscan;
 RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 46 other objects
+NOTICE:  drop cascades to 48 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -607,6 +629,8 @@ drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
 drop cascades to table alice_values
 drop cascades to table fantastic_rls
+drop cascades to view wonderful_rls_view
+drop cascades to view wonderful_updatable
 drop cascades to operator <<<(integer,integer)
 drop cascades to operator >>>(integer,integer)
 drop cascades to operator <<<=(integer,integer)

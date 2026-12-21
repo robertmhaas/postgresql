@@ -939,7 +939,7 @@ OffsetProvenances(Node *node, ProvenanceIndex offset)
 	(void) query_or_expression_tree_walker(node,
 										   OffsetProvenancesWalker,
 										   &offset,
-										   0);
+										   QTW_EXAMINE_RTES_BEFORE);
 }
 
 /*
@@ -955,7 +955,14 @@ OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset)
 		return query_tree_walker((Query *) node,
 								 OffsetProvenancesWalker,
 								 offset,
-								 0);
+								 QTW_EXAMINE_RTES_BEFORE);
+
+	/* The contents of a range table entry are visited separately. */
+	if (IsA(node, RangeTblEntry))
+	{
+		((RangeTblEntry *) node)->pidx += *offset;
+		return false;
+	}
 
 	if (IsA(node, Aggref))
 		((Aggref *) node)->pidx += *offset;

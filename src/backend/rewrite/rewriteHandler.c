@@ -103,6 +103,7 @@ static List *matchLocks(CmdType event, Relation relation,
 						int varno, Query *parsetree, bool *hasUpdate);
 static Query *fireRIRrules(Query *parsetree, List *activeRIRs,
 						   Provenances *provenances);
+static RewriteRule *get_view_rule(Relation view);
 static Bitmapset *adjust_view_column_set(Bitmapset *cols, List *targetlist);
 static List *get_generated_columns(Relation rel, int rt_index,
 								   bool include_stored,
@@ -1909,10 +1910,12 @@ ApplyRetrieveRule(Query *parsetree,
 	rc = get_parse_rowmark(parsetree, rt_index);
 
 	/*
-	 * Merge the rule's provenance chain into the query's, then make a
-	 * modifiable copy of the view query with adjusted provenance indexes.
+	 * Merge the rule's provenance chain into the query's, as a continuation
+	 * of whatever brought the view into the query, then make a modifiable
+	 * copy of the view query with adjusted provenance indexes.
 	 */
-	poffset = AppendProvenances(provenances, rule->provenances, 0);
+	rte = rt_fetch(rt_index, parsetree->rtable);
+	poffset = AppendProvenances(provenances, rule->provenances, rte->pidx);
 	rule_action = copyObject(linitial(rule->actions));
 	OffsetProvenances((Node *) rule_action, poffset);
 
@@ -2573,8 +2576,12 @@ fireRules(Query *parsetree,
 		QuerySource qsrc;
 		ListCell   *r;
 
-		/* Merge the rule's provenance chain into the query's. */
-		poffset = AppendProvenances(provenances, rule_lock->provenances, 0);
+		/*
+		 * Merge the rule's provenance chain into the query's, as a
+		 * continuation of whatever brought the relation into the query.
+		 */
+		poffset = AppendProvenances(provenances, rule_lock->provenances,
+									rt_fetch(rt_index, parsetree->rtable)->pidx);
 
 		/* Determine correct QuerySource value for actions */
 		if (rule_lock->isInstead)
@@ -2653,6 +2660,18 @@ fireRules(Query *parsetree,
 Query *
 get_view_query(Relation view)
 {
+	return (Query *) linitial(get_view_rule(view)->actions);
+}
+
+/*
+ * get_view_rule - get the ON SELECT rule of a view
+ *
+ * As get_view_query, but returns the whole rule, for a caller that also needs
+ * the provenances that go with the Query.
+ */
+static RewriteRule *
+get_view_rule(Relation view)
+{
 	int			i;
 
 	Assert(view->rd_rel->relkind == RELKIND_VIEW);
@@ -2667,7 +2686,7 @@ get_view_query(Relation view)
 			if (list_length(rule->actions) != 1)
 				elog(ERROR, "invalid _RETURN rule action specification");
 
-			return (Query *) linitial(rule->actions);
+			return rule;
 		}
 	}
 
@@ -3385,7 +3404,9 @@ error_view_not_updatable(Relation view,
 static Query *
 rewriteTargetView(Query *parsetree, Relation view, Provenances *provenances)
 {
+	RewriteRule *rule;
 	Query	   *viewquery;
+	ProvenanceIndex poffset;
 	bool		insert_or_update;
 	const char *auto_update_detail;
 	RangeTblRef *rtr;
@@ -3408,11 +3429,23 @@ rewriteTargetView(Query *parsetree, Relation view, Provenances *provenances)
 	 * copy of it (get_view_query() returns a pointer into the relcache, so we
 	 * have to treat it as read-only).
 	 */
-	viewquery = copyObject(get_view_query(view));
+	rule = get_view_rule(view);
+	viewquery = copyObject(linitial(rule->actions));
 
 	/* Locate RTE and perminfo describing the view in the outer query */
 	view_rte = rt_fetch(parsetree->resultRelation, parsetree->rtable);
 	view_perminfo = getRTEPermissionInfo(parsetree->rteperminfos, view_rte);
+
+	/*
+	 * Merge the rule's provenance chain into the query's, as a continuation
+	 * of whatever brought the view into the query, and adjust the provenance
+	 * indexes in our copy of the view query to match.  Whatever we take from
+	 * the view query, including the RTE for the base relation, is then there
+	 * because of the view.
+	 */
+	poffset = AppendProvenances(provenances, rule->provenances,
+								view_rte->pidx);
+	OffsetProvenances((Node *) viewquery, poffset);
 
 	/*
 	 * Are we doing INSERT/UPDATE, or MERGE containing INSERT/UPDATE?  If so,
