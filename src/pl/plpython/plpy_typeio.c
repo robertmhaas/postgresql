@@ -372,7 +372,7 @@ PLy_output_setup_func(PLyObToDatum *arg, MemoryContext arg_mcxt,
 											 proc->trftypes)))
 	{
 		arg->func = PLyObject_ToTransform;
-		fmgr_info_cxt(trfuncid, &arg->transform.typtransform, arg_mcxt);
+		fmgr_info_cxt_no_provenance(trfuncid, &arg->transform.typtransform, arg_mcxt);
 	}
 	else if (typtype == TYPTYPE_COMPOSITE)
 	{
@@ -401,7 +401,7 @@ PLy_output_setup_func(PLyObToDatum *arg, MemoryContext arg_mcxt,
 			default:
 				arg->func = PLyObject_ToScalar;
 				getTypeInputInfo(typeOid, &typinput, &arg->scalar.typioparam);
-				fmgr_info_cxt(typinput, &arg->scalar.typfunc, arg_mcxt);
+				fmgr_info_cxt_type_input(typinput, &arg->scalar.typfunc, arg_mcxt);
 				break;
 		}
 	}
@@ -487,7 +487,7 @@ PLy_input_setup_func(PLyDatumToOb *arg, MemoryContext arg_mcxt,
 											   proc->trftypes)))
 	{
 		arg->func = PLyObject_FromTransform;
-		fmgr_info_cxt(trfuncid, &arg->transform.typtransform, arg_mcxt);
+		fmgr_info_cxt_no_provenance(trfuncid, &arg->transform.typtransform, arg_mcxt);
 	}
 	else if (typtype == TYPTYPE_COMPOSITE)
 	{
@@ -535,7 +535,7 @@ PLy_input_setup_func(PLyDatumToOb *arg, MemoryContext arg_mcxt,
 			default:
 				arg->func = PLyUnicode_FromScalar;
 				getTypeOutputInfo(typeOid, &typoutput, &typisvarlena);
-				fmgr_info_cxt(typoutput, &arg->scalar.typfunc, arg_mcxt);
+				fmgr_info_cxt_no_provenance(typoutput, &arg->scalar.typfunc, arg_mcxt);
 				break;
 		}
 	}
@@ -1291,7 +1291,7 @@ PLyUnicode_ToComposite(PLyObToDatum *arg, PyObject *string, bool inarray)
 	 * use DirectFunctionCall, because record_in needs a fn_extra field.)
 	 */
 	if (!OidIsValid(arg->tuple.recinfunc.fn_oid))
-		fmgr_info_cxt(F_RECORD_IN, &arg->tuple.recinfunc, arg->mcxt);
+		fmgr_info_cxt_type_input(F_RECORD_IN, &arg->tuple.recinfunc, arg->mcxt);
 
 	str = PLyObject_AsString(string);
 

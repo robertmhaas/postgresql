@@ -205,7 +205,7 @@ ExecInitTableFuncScan(TableFuncScan *node, EState *estate, int eflags)
 
 		getTypeInputInfo(TupleDescAttr(tupdesc, i)->atttypid,
 						 &in_funcid, &scanstate->typioparams[i]);
-		fmgr_info(in_funcid, &scanstate->in_functions[i]);
+		fmgr_info_type_input(in_funcid, &scanstate->in_functions[i]);
 	}
 
 	return scanstate;

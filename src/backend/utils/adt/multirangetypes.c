@@ -458,8 +458,8 @@ get_multirange_io_data(FunctionCallInfo fcinfo, Oid mltrngtypid, IOFuncSelector 
 						 errmsg("no binary output function available for type %s",
 								format_type_be(cache->typcache->rngtype->type_id))));
 		}
-		fmgr_info_cxt(typiofunc, &cache->typioproc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(typiofunc, &cache->typioproc,
+									fcinfo->flinfo->fn_mcxt);
 
 		fcinfo->flinfo->fn_extra = cache;
 	}

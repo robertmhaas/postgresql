@@ -668,7 +668,7 @@ call_pltcl_start_proc(Oid prolang, bool pltrusted)
 	 * statistics collection.
 	 */
 	InvokeFunctionExecuteHook(procOid);
-	fmgr_info(procOid, &finfo);
+	fmgr_info_no_provenance(procOid, &finfo);
 	InitFunctionCallInfoData(*fcinfo, &finfo,
 							 0,
 							 InvalidOid, NULL, NULL);
@@ -1645,9 +1645,9 @@ compile_pltcl_function(Oid fn_oid, Oid tgreloid,
 			}
 
 			prodesc->result_typid = rettype;
-			fmgr_info_cxt(typeStruct->typinput,
-						  &(prodesc->result_in_func),
-						  proc_cxt);
+			fmgr_info_cxt_type_input(typeStruct->typinput,
+									 &(prodesc->result_in_func),
+									 proc_cxt);
 			prodesc->result_typioparam = getTypeIOParam(typeTup);
 
 			prodesc->fn_retisset = procStruct->proretset;
@@ -1690,9 +1690,9 @@ compile_pltcl_function(Oid fn_oid, Oid tgreloid,
 				else
 				{
 					prodesc->arg_is_rowtype[i] = false;
-					fmgr_info_cxt(typeStruct->typoutput,
-								  &(prodesc->arg_out_func[i]),
-								  proc_cxt);
+					fmgr_info_cxt_no_provenance(typeStruct->typoutput,
+												&(prodesc->arg_out_func[i]),
+												proc_cxt);
 					snprintf(buf, sizeof(buf), "%d", i + 1);
 				}
 
@@ -2712,7 +2712,7 @@ pltcl_SPI_prepare(ClientData cdata, Tcl_Interp *interp,
 			getTypeInputInfo(typId, &typInput, &typIOParam);
 
 			qdesc->argtypes[i] = typId;
-			fmgr_info_cxt(typInput, &(qdesc->arginfuncs[i]), plan_cxt);
+			fmgr_info_cxt_type_input(typInput, &(qdesc->arginfuncs[i]), plan_cxt);
 			qdesc->argtypioparams[i] = typIOParam;
 		}
 

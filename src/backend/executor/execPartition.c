@@ -996,7 +996,8 @@ ExecInitPartitionInfo(ModifyTableState *mtstate, EState *estate,
 												  partrelDesc,
 												  econtext,
 												  onconfl->oc_ProjSlot,
-												  &mtstate->ps);
+												  &mtstate->ps,
+												  estate->es_provenances);
 				}
 
 				/*
@@ -1136,7 +1137,8 @@ ExecInitPartitionInfo(ModifyTableState *mtstate, EState *estate,
 												  RelationGetDescr(leaf_part_rri->ri_RelationDesc),
 												  econtext,
 												  leaf_part_rri->ri_newTupleSlot,
-												  NULL);
+												  NULL,
+												  estate->es_provenances);
 					break;
 				case CMD_DELETE:
 				case CMD_NOTHING:
@@ -2489,7 +2491,8 @@ InitPartitionPruneContext(PartitionPruneContext *context,
 					if (planstate == NULL)
 						context->exprstates[stateidx] =
 							ExecInitExprWithParams(expr,
-												   econtext->ecxt_param_list_info);
+												   econtext->ecxt_param_list_info,
+												   econtext->ecxt_estate->es_provenances);
 					else
 						context->exprstates[stateidx] =
 							ExecInitExpr(expr, context->planstate);

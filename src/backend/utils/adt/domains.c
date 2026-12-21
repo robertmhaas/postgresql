@@ -108,7 +108,7 @@ domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt)
 		getTypeInputInfo(baseType,
 						 &my_extra->typiofunc,
 						 &my_extra->typioparam);
-	fmgr_info_cxt(my_extra->typiofunc, &my_extra->proc, mcxt);
+	fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc, mcxt);
 
 	/* Look up constraints for domain */
 	InitDomainConstraintRef(domainType, &my_extra->constraint_ref, mcxt, true);

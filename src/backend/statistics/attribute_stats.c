@@ -330,7 +330,7 @@ attribute_statistics_update(FunctionCallInfo fcinfo)
 		result = false;
 	}
 
-	fmgr_info(F_ARRAY_IN, &array_in_fn);
+	fmgr_info_no_provenance(F_ARRAY_IN, &array_in_fn);
 
 	starel = table_open(StatisticRelationId, RowExclusiveLock);
 

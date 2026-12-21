@@ -1311,7 +1311,7 @@ _sv_to_datum_finfo(Oid typid, FmgrInfo *finfo, Oid *typioparam)
 	/* XXX would be better to cache these lookups */
 	getTypeInputInfo(typid,
 					 &typinput, typioparam);
-	fmgr_info(typinput, finfo);
+	fmgr_info_type_input(typinput, finfo);
 }
 
 /*
@@ -1521,9 +1521,9 @@ plperl_ref_from_pg_array(Datum arg, Oid typid)
 
 	/* Look up transform or output function as appropriate */
 	if (OidIsValid(transform_funcid))
-		fmgr_info(transform_funcid, &info->transform_proc);
+		fmgr_info_no_provenance(transform_funcid, &info->transform_proc);
 	else
-		fmgr_info(typoutputfunc, &info->proc);
+		fmgr_info_no_provenance(typoutputfunc, &info->proc);
 
 	info->elem_is_rowtype = type_is_rowtype(elementtype);
 
@@ -2882,9 +2882,9 @@ compile_plperl_function(Oid fn_oid, bool is_trigger, bool is_event_trigger)
 			prodesc->fn_retistuple = type_is_rowtype(rettype);
 			prodesc->fn_retisarray = IsTrueArrayType(typeStruct);
 
-			fmgr_info_cxt(typeStruct->typinput,
-						  &(prodesc->result_in_func),
-						  proc_cxt);
+			fmgr_info_cxt_type_input(typeStruct->typinput,
+									 &(prodesc->result_in_func),
+									 proc_cxt);
 			prodesc->result_typioparam = getTypeIOParam(typeTup);
 
 			ReleaseSysCache(typeTup);
@@ -2920,9 +2920,9 @@ compile_plperl_function(Oid fn_oid, bool is_trigger, bool is_event_trigger)
 				else
 				{
 					prodesc->arg_is_rowtype[i] = false;
-					fmgr_info_cxt(typeStruct->typoutput,
-								  &(prodesc->arg_out_func[i]),
-								  proc_cxt);
+					fmgr_info_cxt_no_provenance(typeStruct->typoutput,
+												&(prodesc->arg_out_func[i]),
+												proc_cxt);
 				}
 
 				/* Identify array-type arguments */
@@ -3655,7 +3655,7 @@ plperl_spi_prepare(char *query, int argc, SV **argv)
 			getTypeInputInfo(typId, &typInput, &typIOParam);
 
 			qdesc->argtypes[i] = typId;
-			fmgr_info_cxt(typInput, &(qdesc->arginfuncs[i]), plan_cxt);
+			fmgr_info_cxt_type_input(typInput, &(qdesc->arginfuncs[i]), plan_cxt);
 			qdesc->argtypioparams[i] = typIOParam;
 		}
 

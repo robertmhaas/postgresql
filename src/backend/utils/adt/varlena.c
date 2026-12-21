@@ -4003,8 +4003,8 @@ array_to_text_internal(FunctionCallInfo fcinfo, ArrayType *v,
 						 &my_extra->typlen, &my_extra->typbyval,
 						 &my_extra->typalign, &my_extra->typdelim,
 						 &my_extra->typioparam, &my_extra->typiofunc);
-		fmgr_info_cxt(my_extra->typiofunc, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc,
+									fcinfo->flinfo->fn_mcxt);
 		my_extra->element_type = element_type;
 	}
 	typlen = my_extra->typlen;
@@ -4547,7 +4547,7 @@ build_concat_foutcache(FunctionCallInfo fcinfo, int argidx)
 			elog(ERROR, "could not determine data type of concat() input");
 
 		getTypeOutputInfo(valtype, &typOutput, &typIsVarlena);
-		fmgr_info_cxt(typOutput, &foutcache[i], fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(typOutput, &foutcache[i], fcinfo->flinfo->fn_mcxt);
 	}
 
 	fcinfo->flinfo->fn_extra = foutcache;
@@ -4957,7 +4957,7 @@ text_format(PG_FUNCTION_ARGS)
 					bool		typIsVarlena;
 
 					getTypeOutputInfo(typid, &typoutputfunc, &typIsVarlena);
-					fmgr_info(typoutputfunc, &typoutputinfo_width);
+					fmgr_info_no_provenance(typoutputfunc, &typoutputinfo_width);
 					prev_width_type = typid;
 				}
 
@@ -5007,7 +5007,7 @@ text_format(PG_FUNCTION_ARGS)
 			bool		typIsVarlena;
 
 			getTypeOutputInfo(typid, &typoutputfunc, &typIsVarlena);
-			fmgr_info(typoutputfunc, &typoutputfinfo);
+			fmgr_info_no_provenance(typoutputfunc, &typoutputfinfo);
 			prev_type = typid;
 		}
 

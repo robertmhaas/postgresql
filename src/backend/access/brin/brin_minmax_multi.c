@@ -2940,9 +2940,9 @@ minmax_multi_get_strategy_procinfo(BrinDesc *bdesc, uint16 attno, Oid subtype,
 		ReleaseSysCache(tuple);
 		Assert(RegProcedureIsValid(oprid));
 
-		fmgr_info_cxt(get_opcode(oprid),
-					  &opaque->strategy_procinfos[strategynum - 1],
-					  bdesc->bd_context);
+		fmgr_info_cxt_no_provenance(get_opcode(oprid),
+									&opaque->strategy_procinfos[strategynum - 1],
+									bdesc->bd_context);
 	}
 
 	return &opaque->strategy_procinfos[strategynum - 1];
@@ -3016,7 +3016,7 @@ brin_minmax_multi_summary_out(PG_FUNCTION_ARGS)
 
 	/* lookup output func for the type */
 	getTypeOutputInfo(ranges->typid, &outfunc, &isvarlena);
-	fmgr_info(outfunc, &fmgrinfo);
+	fmgr_info_no_provenance(outfunc, &fmgrinfo);
 
 	/* deserialize the range info easy-to-process pieces */
 	ranges_deserialized = brin_range_deserialize(ranges->maxvalues, ranges);

@@ -2805,8 +2805,8 @@ ExecInitWindowAgg(WindowAgg *node, EState *estate, int eflags)
 			init_notnull_info(winobj, perfuncstate);
 
 			/* It's a real window function, so set up to call it. */
-			fmgr_info_cxt(wfunc->winfnoid, &perfuncstate->flinfo,
-						  econtext->ecxt_per_query_memory);
+			fmgr_info_cxt_no_provenance(wfunc->winfnoid, &perfuncstate->flinfo,
+										econtext->ecxt_per_query_memory);
 			fmgr_info_set_expr((Node *) wfunc, &perfuncstate->flinfo);
 		}
 	}
@@ -2840,9 +2840,9 @@ ExecInitWindowAgg(WindowAgg *node, EState *estate, int eflags)
 
 	/* Lookup in_range support functions if needed */
 	if (OidIsValid(node->startInRangeFunc))
-		fmgr_info(node->startInRangeFunc, &winstate->startInRangeFunc);
+		fmgr_info_no_provenance(node->startInRangeFunc, &winstate->startInRangeFunc);
 	if (OidIsValid(node->endInRangeFunc))
-		fmgr_info(node->endInRangeFunc, &winstate->endInRangeFunc);
+		fmgr_info_no_provenance(node->endInRangeFunc, &winstate->endInRangeFunc);
 	winstate->inRangeColl = node->inRangeColl;
 	winstate->inRangeAsc = node->inRangeAsc;
 	winstate->inRangeNullsFirst = node->inRangeNullsFirst;
@@ -3102,12 +3102,12 @@ initialize_peragg(WindowAggState *winstate, WindowFunc *wfunc,
 								 agg_pidx);
 
 	/* set up infrastructure for calling the transfn(s) and finalfn */
-	fmgr_info(transfn_oid, &peraggstate->transfn);
+	fmgr_info_no_provenance(transfn_oid, &peraggstate->transfn);
 	fmgr_info_set_expr((Node *) transfnexpr, &peraggstate->transfn);
 
 	if (OidIsValid(invtransfn_oid))
 	{
-		fmgr_info(invtransfn_oid, &peraggstate->invtransfn);
+		fmgr_info_no_provenance(invtransfn_oid, &peraggstate->invtransfn);
 		fmgr_info_set_expr((Node *) invtransfnexpr, &peraggstate->invtransfn);
 	}
 
@@ -3121,7 +3121,7 @@ initialize_peragg(WindowAggState *winstate, WindowFunc *wfunc,
 									 finalfn_oid,
 									 &finalfnexpr,
 									 agg_pidx);
-		fmgr_info(finalfn_oid, &peraggstate->finalfn);
+		fmgr_info_no_provenance(finalfn_oid, &peraggstate->finalfn);
 		fmgr_info_set_expr((Node *) finalfnexpr, &peraggstate->finalfn);
 	}
 

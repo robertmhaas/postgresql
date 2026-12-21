@@ -4246,7 +4246,7 @@ create_foreign_modify(EState *estate,
 
 		/* First transmittable parameter will be ctid */
 		getTypeOutputInfo(TIDOID, &typefnoid, &isvarlena);
-		fmgr_info(typefnoid, &fmstate->p_flinfo[fmstate->p_nums]);
+		fmgr_info_no_provenance(typefnoid, &fmstate->p_flinfo[fmstate->p_nums]);
 		fmstate->p_nums++;
 	}
 
@@ -4264,7 +4264,7 @@ create_foreign_modify(EState *estate,
 			if (attr->attgenerated)
 				continue;
 			getTypeOutputInfo(attr->atttypid, &typefnoid, &isvarlena);
-			fmgr_info(typefnoid, &fmstate->p_flinfo[fmstate->p_nums]);
+			fmgr_info_no_provenance(typefnoid, &fmstate->p_flinfo[fmstate->p_nums]);
 			fmstate->p_nums++;
 		}
 	}
@@ -5041,7 +5041,7 @@ prepare_query_params(PlanState *node,
 		bool		isvarlena;
 
 		getTypeOutputInfo(exprType(param_expr), &typefnoid, &isvarlena);
-		fmgr_info(typefnoid, &(*param_flinfo)[i]);
+		fmgr_info_no_provenance(typefnoid, &(*param_flinfo)[i]);
 		i++;
 	}
 

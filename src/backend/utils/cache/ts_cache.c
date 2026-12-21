@@ -187,12 +187,12 @@ lookup_ts_parser_cache(Oid prsId)
 
 		ReleaseSysCache(tp);
 
-		fmgr_info_cxt(entry->startOid, &entry->prsstart, CacheMemoryContext);
-		fmgr_info_cxt(entry->tokenOid, &entry->prstoken, CacheMemoryContext);
-		fmgr_info_cxt(entry->endOid, &entry->prsend, CacheMemoryContext);
+		fmgr_info_cxt_no_provenance(entry->startOid, &entry->prsstart, CacheMemoryContext);
+		fmgr_info_cxt_no_provenance(entry->tokenOid, &entry->prstoken, CacheMemoryContext);
+		fmgr_info_cxt_no_provenance(entry->endOid, &entry->prsend, CacheMemoryContext);
 		if (OidIsValid(entry->headlineOid))
-			fmgr_info_cxt(entry->headlineOid, &entry->prsheadline,
-						  CacheMemoryContext);
+			fmgr_info_cxt_no_provenance(entry->headlineOid, &entry->prsheadline,
+										CacheMemoryContext);
 
 		entry->isvalid = true;
 	}
@@ -346,7 +346,7 @@ lookup_ts_dictionary_cache(Oid dictId)
 		ReleaseSysCache(tptmpl);
 		ReleaseSysCache(tpdict);
 
-		fmgr_info_cxt(entry->lexizeOid, &entry->lexize, entry->dictCtx);
+		fmgr_info_cxt_no_provenance(entry->lexizeOid, &entry->lexize, entry->dictCtx);
 
 		entry->isvalid = true;
 	}

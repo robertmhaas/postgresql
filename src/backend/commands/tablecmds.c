@@ -6420,7 +6420,8 @@ ATRewriteTable(AlteredTableInfo *tab, Oid OIDNewHeap, Provenances *provenances)
 		NewColumnValue *ex = lfirst(l);
 
 		/* expr already planned */
-		ex->exprstate = ExecInitExpr(ex->expr, NULL);
+		ex->exprstate = ExecInitExprWithParams(ex->expr, NULL,
+											   estate->es_provenances);
 	}
 
 	notnull_attrs = notnull_virtual_attrs = NIL;
@@ -22726,7 +22727,8 @@ buildExpressionExecutionStates(AlteredTableInfo *tab, Relation newPartRel, EStat
 
 	/* Expression already planned in createTableConstraints */
 	foreach_ptr(NewColumnValue, ex, tab->newvals)
-		ex->exprstate = ExecInitExpr((Expr *) ex->expr, NULL);
+		ex->exprstate = ExecInitExprWithParams((Expr *) ex->expr, NULL,
+											   estate->es_provenances);
 }
 
 /*

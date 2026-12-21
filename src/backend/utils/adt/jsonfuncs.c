@@ -3327,7 +3327,7 @@ prepare_column_cache(ColumnIOData *column,
 		Oid			typioproc;
 
 		getTypeInputInfo(typid, &typioproc, &column->scalar_io.typioparam);
-		fmgr_info_cxt(typioproc, &column->scalar_io.typiofunc, mcxt);
+		fmgr_info_cxt_type_input(typioproc, &column->scalar_io.typiofunc, mcxt);
 	}
 
 	ReleaseSysCache(tup);

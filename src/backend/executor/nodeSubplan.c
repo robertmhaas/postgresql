@@ -1013,7 +1013,7 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 
 			/* Lookup the equality function (potentially cross-type) */
 			cross_eq_funcoids[i - 1] = opexpr->opfuncid;
-			fmgr_info(opexpr->opfuncid, &sstate->cur_eq_funcs[i - 1]);
+			fmgr_info_no_provenance(opexpr->opfuncid, &sstate->cur_eq_funcs[i - 1]);
 			fmgr_info_set_expr((Node *) opexpr, &sstate->cur_eq_funcs[i - 1]);
 
 			/* Look up the equality function for the RHS type */
@@ -1028,8 +1028,8 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 									   &left_hashfn, &right_hashfn))
 				elog(ERROR, "could not find hash function for hash operator %u",
 					 opexpr->opno);
-			fmgr_info(left_hashfn, &lhs_hash_funcs[i - 1]);
-			fmgr_info(right_hashfn, &sstate->tab_hash_funcs[i - 1]);
+			fmgr_info_no_provenance(left_hashfn, &lhs_hash_funcs[i - 1]);
+			fmgr_info_no_provenance(right_hashfn, &sstate->tab_hash_funcs[i - 1]);
 
 			/* Set collation */
 			sstate->tab_collations[i - 1] = opexpr->inputcollid;

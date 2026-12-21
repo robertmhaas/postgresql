@@ -490,7 +490,7 @@ pg_get_catalog_foreign_keys(PG_FUNCTION_ARGS)
 		 * FmgrInfo to use for the call.
 		 */
 		arrayinp = palloc_object(FmgrInfo);
-		fmgr_info(F_ARRAY_IN, arrayinp);
+		fmgr_info_no_provenance(F_ARRAY_IN, arrayinp);
 		funcctx->user_fctx = arrayinp;
 
 		MemoryContextSwitchTo(oldcontext);
@@ -777,8 +777,8 @@ pg_input_is_valid_common(FunctionCallInfo fcinfo,
 			getTypeInputInfo(typoid,
 							 &my_extra->typiofunc,
 							 &my_extra->typioparam);
-			fmgr_info_cxt(my_extra->typiofunc, &my_extra->inputproc,
-						  fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_input(my_extra->typiofunc, &my_extra->inputproc,
+									 fcinfo->flinfo->fn_mcxt);
 			my_extra->typoid = typoid;
 		}
 	}

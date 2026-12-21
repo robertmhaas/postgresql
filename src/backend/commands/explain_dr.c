@@ -79,7 +79,7 @@ serialize_prepare_info(SerializeDestReceiver *receiver,
 			getTypeOutputInfo(attr->atttypid,
 							  &typoutput,
 							  &typisvarlena);
-			fmgr_info(typoutput, finfo);
+			fmgr_info_no_provenance(typoutput, finfo);
 		}
 		else if (receiver->format == 1)
 		{
@@ -87,7 +87,7 @@ serialize_prepare_info(SerializeDestReceiver *receiver,
 			getTypeBinaryOutputInfo(attr->atttypid,
 									&typsend,
 									&typisvarlena);
-			fmgr_info(typsend, finfo);
+			fmgr_info_no_provenance(typsend, finfo);
 		}
 		else
 			ereport(ERROR,

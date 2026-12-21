@@ -273,7 +273,7 @@ CopyToTextLikeOutFunc(CopyToState cstate, Oid atttypid, FmgrInfo *finfo)
 
 	/* Set output function for an attribute */
 	getTypeOutputInfo(atttypid, &func_oid, &is_varlena);
-	fmgr_info(func_oid, finfo);
+	fmgr_info_no_provenance(func_oid, finfo);
 }
 
 /* Implementation of the per-row callback for text format */
@@ -480,7 +480,7 @@ CopyToBinaryOutFunc(CopyToState cstate, Oid atttypid, FmgrInfo *finfo)
 
 	/* Set output function for an attribute */
 	getTypeBinaryOutputInfo(atttypid, &func_oid, &is_varlena);
-	fmgr_info(func_oid, finfo);
+	fmgr_info_no_provenance(func_oid, finfo);
 }
 
 /* Implementation of the per-row callback for binary format */

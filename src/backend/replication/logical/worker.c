@@ -1008,7 +1008,8 @@ slot_fill_defaults(LogicalRepRelMapEntry *rel, EState *estate,
 			defexpr = expression_planner(defexpr, estate->es_provenances);
 
 			/* Initialize executable expression in copycontext */
-			defexprs[num_defaults] = ExecInitExpr(defexpr, NULL);
+			defexprs[num_defaults] =
+				ExecInitExprWithParams(defexpr, NULL, estate->es_provenances);
 			defmap[num_defaults] = attnum;
 			num_defaults++;
 		}

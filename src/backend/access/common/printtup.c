@@ -278,14 +278,14 @@ printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs)
 			getTypeOutputInfo(attr->atttypid,
 							  &thisState->typoutput,
 							  &thisState->typisvarlena);
-			fmgr_info(thisState->typoutput, &thisState->finfo);
+			fmgr_info_no_provenance(thisState->typoutput, &thisState->finfo);
 		}
 		else if (format == 1)
 		{
 			getTypeBinaryOutputInfo(attr->atttypid,
 									&thisState->typsend,
 									&thisState->typisvarlena);
-			fmgr_info(thisState->typsend, &thisState->finfo);
+			fmgr_info_no_provenance(thisState->typsend, &thisState->finfo);
 		}
 		else
 			ereport(ERROR,

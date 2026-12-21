@@ -122,7 +122,7 @@ execTuplesHashPrepare(int numCols,
 		/* We're not supporting cross-type cases here */
 		Assert(left_hash_function == right_hash_function);
 		(*eqFuncOids)[i] = eq_function;
-		fmgr_info(right_hash_function, &(*hashFunctions)[i]);
+		fmgr_info_no_provenance(right_hash_function, &(*hashFunctions)[i]);
 	}
 }
 

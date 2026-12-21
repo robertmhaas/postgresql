@@ -227,8 +227,8 @@ array_in(PG_FUNCTION_ARGS)
 						 &my_extra->typlen, &my_extra->typbyval,
 						 &my_extra->typalign, &my_extra->typdelim,
 						 &my_extra->typioparam, &my_extra->typiofunc);
-		fmgr_info_cxt(my_extra->typiofunc, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_type_input(my_extra->typiofunc, &my_extra->proc,
+								 fcinfo->flinfo->fn_mcxt);
 		my_extra->element_type = element_type;
 	}
 	typlen = my_extra->typlen;
@@ -1074,8 +1074,8 @@ array_out(PG_FUNCTION_ARGS)
 						 &my_extra->typlen, &my_extra->typbyval,
 						 &my_extra->typalign, &my_extra->typdelim,
 						 &my_extra->typioparam, &my_extra->typiofunc);
-		fmgr_info_cxt(my_extra->typiofunc, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc,
+									fcinfo->flinfo->fn_mcxt);
 		my_extra->element_type = element_type;
 	}
 	typlen = my_extra->typlen;
@@ -1381,8 +1381,8 @@ array_recv(PG_FUNCTION_ARGS)
 					(errcode(ERRCODE_UNDEFINED_FUNCTION),
 					 errmsg("no binary input function available for type %s",
 							format_type_be(element_type))));
-		fmgr_info_cxt(my_extra->typiofunc, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc,
+									fcinfo->flinfo->fn_mcxt);
 		my_extra->element_type = element_type;
 	}
 
@@ -1592,8 +1592,8 @@ array_send(PG_FUNCTION_ARGS)
 					(errcode(ERRCODE_UNDEFINED_FUNCTION),
 					 errmsg("no binary output function available for type %s",
 							format_type_be(element_type))));
-		fmgr_info_cxt(my_extra->typiofunc, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc,
+									fcinfo->flinfo->fn_mcxt);
 		my_extra->element_type = element_type;
 	}
 	typlen = my_extra->typlen;
@@ -4227,7 +4227,7 @@ hash_array(PG_FUNCTION_ARGS)
 			record_typentry->typlen = typentry->typlen;
 			record_typentry->typbyval = typentry->typbyval;
 			record_typentry->typalign = typentry->typalign;
-			fmgr_info(F_HASH_RECORD, &record_typentry->hash_proc_finfo);
+			fmgr_info_no_provenance(F_HASH_RECORD, &record_typentry->hash_proc_finfo);
 
 			MemoryContextSwitchTo(oldcontext);
 

@@ -428,7 +428,7 @@ var_eq_const(VariableStatData *vardata, Oid oproid, Oid collation,
 			LOCAL_FCINFO(fcinfo, 2);
 			FmgrInfo	eqproc;
 
-			fmgr_info(opfuncoid, &eqproc);
+			fmgr_info_no_provenance(opfuncoid, &eqproc);
 
 			/*
 			 * Save a few cycles by setting up the fcinfo struct just once.
@@ -745,7 +745,7 @@ scalarineqsel(PlannerInfo *root, Oid operator, bool isgt, bool iseq,
 	}
 	stats = (Form_pg_statistic) GETSTRUCT(vardata->statsTuple);
 
-	fmgr_info(get_opcode(operator), &opproc);
+	fmgr_info_no_provenance(get_opcode(operator), &opproc);
 
 	/*
 	 * If we have most-common-values info, add up the fractions of the MCV
@@ -1024,7 +1024,7 @@ generic_restriction_selectivity(PlannerInfo *root, Oid oproid, Oid collation,
 		double		nullfrac;
 		int			hist_size;
 
-		fmgr_info(get_opcode(oproid), &opproc);
+		fmgr_info_no_provenance(get_opcode(oproid), &opproc);
 
 		/*
 		 * Calculate the selectivity for the column's most common values.
@@ -1981,7 +1981,7 @@ scalararraysel(PlannerInfo *root,
 		oprsel = get_oprrest(operator);
 	if (!oprsel)
 		return (Selectivity) 0.5;
-	fmgr_info(oprsel, &oprselproc);
+	fmgr_info_no_provenance(oprsel, &oprselproc);
 
 	/*
 	 * In the array-containment check above, we must only believe that an
@@ -2473,7 +2473,7 @@ eqjoinsel(PG_FUNCTION_ARGS)
 	/* Prepare info usable by both eqjoinsel_inner and eqjoinsel_semi */
 	if (have_mcvs1 && have_mcvs2)
 	{
-		fmgr_info(opfuncoid, &eqproc);
+		fmgr_info_no_provenance(opfuncoid, &eqproc);
 		hasmatch1 = (bool *) palloc0(sslot1.nvalues * sizeof(bool));
 		hasmatch2 = (bool *) palloc0(sslot2.nvalues * sizeof(bool));
 
@@ -3005,7 +3005,7 @@ eqjoinsel_find_matches(FmgrInfo *eqproc, Oid collation,
 		 * Build the hash table on the smaller array, using the appropriate
 		 * hash function for its data type.
 		 */
-		fmgr_info(op_is_reversed ? hashLeft : hashRight, &hash_proc);
+		fmgr_info_no_provenance(op_is_reversed ? hashLeft : hashRight, &hash_proc);
 		InitFunctionCallInfoData(*hash_fcinfo, &hash_proc, 1, collation,
 								 NULL, NULL);
 		hash_fcinfo->args[0].isnull = false;
@@ -3051,7 +3051,7 @@ eqjoinsel_find_matches(FmgrInfo *eqproc, Oid collation,
 		hashContext.insert_mode = false;
 		if (hashLeft != hashRight)
 		{
-			fmgr_info(op_is_reversed ? hashRight : hashLeft, &hash_proc);
+			fmgr_info_no_provenance(op_is_reversed ? hashRight : hashLeft, &hash_proc);
 			/* Resetting hash_fcinfo is probably unnecessary, but be safe */
 			InitFunctionCallInfoData(*hash_fcinfo, &hash_proc, 1, collation,
 									 NULL, NULL);
@@ -6889,7 +6889,7 @@ get_stats_slot_range(AttStatsSlot *sslot, Oid opfuncoid, FmgrInfo *opproc,
 
 	/* Look up the comparison function, if we didn't already do so */
 	if (opproc->fn_oid != opfuncoid)
-		fmgr_info(opfuncoid, opproc);
+		fmgr_info_no_provenance(opfuncoid, opproc);
 
 	/* Scan all the slot's values */
 	for (int i = 0; i < sslot->nvalues; i++)
@@ -8415,7 +8415,7 @@ gincost_pattern(IndexOptInfo *index, int indexcol,
 	else
 		collation = DEFAULT_COLLATION_OID;
 
-	fmgr_info(extractProcOid, &flinfo);
+	fmgr_info_no_provenance(extractProcOid, &flinfo);
 
 	set_fn_opclass_options(&flinfo, index->opclassoptions[indexcol]);
 

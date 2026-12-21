@@ -167,10 +167,10 @@ PrepareClientEncoding(int encoding)
 													   sizeof(ConvProcInfo));
 		convinfo->s_encoding = current_server_encoding;
 		convinfo->c_encoding = encoding;
-		fmgr_info_cxt(to_server_proc, &convinfo->to_server_info,
-					  TopMemoryContext);
-		fmgr_info_cxt(to_client_proc, &convinfo->to_client_info,
-					  TopMemoryContext);
+		fmgr_info_cxt_no_provenance(to_server_proc, &convinfo->to_server_info,
+									TopMemoryContext);
+		fmgr_info_cxt_no_provenance(to_client_proc, &convinfo->to_client_info,
+									TopMemoryContext);
 
 		/* Attach new info to head of list */
 		oldcontext = MemoryContextSwitchTo(TopMemoryContext);
@@ -330,8 +330,8 @@ InitializeClientEncoding(void)
 
 			finfo = (FmgrInfo *) MemoryContextAlloc(TopMemoryContext,
 													sizeof(FmgrInfo));
-			fmgr_info_cxt(utf8_to_server_proc, finfo,
-						  TopMemoryContext);
+			fmgr_info_cxt_no_provenance(utf8_to_server_proc, finfo,
+										TopMemoryContext);
 			/* Set Utf8ToServerConvProc only after data is fully valid */
 			Utf8ToServerConvProc = finfo;
 		}

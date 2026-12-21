@@ -4314,7 +4314,7 @@ ExecEvalHashedScalarArrayOp(ExprState *state, ExprEvalStep *op, ExprContext *eco
 		op->d.hashedscalararrayop.elements_tab = elements_tab;
 		elements_tab->op = op;
 
-		fmgr_info(saop->hashfuncid, &elements_tab->hash_finfo);
+		fmgr_info_no_provenance(saop->hashfuncid, &elements_tab->hash_finfo);
 		fmgr_info_set_expr((Node *) saop, &elements_tab->hash_finfo);
 
 		InitFunctionCallInfoData(elements_tab->hash_fcinfo_data,

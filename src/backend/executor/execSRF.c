@@ -723,7 +723,7 @@ init_sexpr(Oid foid, Oid input_collation, Expr *node,
 							   FUNC_MAX_ARGS)));
 
 	/* Set up the primary fmgr lookup information */
-	fmgr_info_cxt(foid, &(sexpr->func), sexprCxt);
+	fmgr_info_cxt_no_provenance(foid, &(sexpr->func), sexprCxt);
 	fmgr_info_set_expr((Node *) sexpr->expr, &(sexpr->func));
 
 	/* Initialize the function call parameter struct as well */

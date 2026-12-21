@@ -27,6 +27,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/miscnodes.h"
 #include "nodes/nodeFuncs.h"
+#include "nodes/provenance.h"
 #include "pgstat.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
@@ -59,6 +60,8 @@ static HTAB *CFuncHash = NULL;
 
 
 static void fmgr_info_cxt_security(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
+								   Provenances *provenances,
+								   ProvenanceIndex pidx,
 								   bool ignore_security);
 static void fmgr_info_C_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple);
 static void fmgr_info_other_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple);
@@ -115,7 +118,11 @@ fmgr_lookupByName(const char *name)
 
 /*
  * This routine fills a FmgrInfo struct, given the OID
- * of the function to be called.
+ * of the function to be called, and the provenance of the call.
+ *
+ * The provenance is the chain within 'provenances' that begins at 'pidx'.
+ * We don't copy it, so the caller must ensure that 'provenances' is at least
+ * as long-lived as the info struct itself.
  *
  * The caller's CurrentMemoryContext is used as the fn_mcxt of the info
  * struct; this means that any subsidiary data attached to the info struct
@@ -127,9 +134,10 @@ fmgr_lookupByName(const char *name)
  * struct in a long-lived table, it's better to use fmgr_info_cxt.
  */
 void
-fmgr_info(Oid functionId, FmgrInfo *finfo)
+fmgr_info(Oid functionId, FmgrInfo *finfo,
+		  Provenances *provenances, ProvenanceIndex pidx)
 {
-	fmgr_info_cxt_security(functionId, finfo, CurrentMemoryContext, false);
+	fmgr_info_cxt(functionId, finfo, CurrentMemoryContext, provenances, pidx);
 }
 
 /*
@@ -137,9 +145,74 @@ fmgr_info(Oid functionId, FmgrInfo *finfo)
  * subsidiary data should go.
  */
 void
-fmgr_info_cxt(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
+fmgr_info_cxt(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
+			  Provenances *provenances, ProvenanceIndex pidx)
 {
-	fmgr_info_cxt_security(functionId, finfo, mcxt, false);
+	/*
+	 * PROVENANCE-TODO: This should be an assertion, but for now we want to
+	 * find out about all such cases rather than die at the first one.  Run
+	 * the tests with log_min_messages = debug1 to see them.
+	 */
+	if (provenances == NULL)
+	{
+		elog(DEBUG1, "function %u called with no provenances", functionId);
+		pidx = 0;
+	}
+	else if (pidx < 0 || pidx >= provenances->length)
+	{
+		elog(DEBUG1, "function %u has provenance index %d, but length is %d",
+			 functionId, pidx, provenances->length);
+		provenances = NULL;
+		pidx = 0;
+	}
+
+	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, pidx, false);
+}
+
+/*
+ * Fill a FmgrInfo struct for a function that will be called as a type input
+ * function.
+ *
+ * Such a call does not get the provenance of whatever caused the input
+ * conversion.  See GetSystemProvenances().
+ */
+void
+fmgr_info_type_input(Oid functionId, FmgrInfo *finfo)
+{
+	fmgr_info_cxt_type_input(functionId, finfo, CurrentMemoryContext);
+}
+
+/*
+ * As fmgr_info_type_input, but specifying a memory context.
+ */
+void
+fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
+{
+	Provenances *provenances;
+
+	provenances = GetSystemProvenances(PROVENANCE_SYSTEM_TYPE_INPUT);
+	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, 0, false);
+}
+
+/*
+ * PROVENANCE-TODO: Fill a FmgrInfo struct without any provenance.
+ */
+void
+fmgr_info_no_provenance(Oid functionId, FmgrInfo *finfo)
+{
+	fmgr_info_cxt_security(functionId, finfo, CurrentMemoryContext, NULL, 0,
+						   false);
+}
+
+/*
+ * PROVENANCE-TODO: As fmgr_info_no_provenance, but specifying a memory
+ * context.
+ */
+void
+fmgr_info_cxt_no_provenance(Oid functionId, FmgrInfo *finfo,
+							MemoryContext mcxt)
+{
+	fmgr_info_cxt_security(functionId, finfo, mcxt, NULL, 0, false);
 }
 
 /*
@@ -148,6 +221,7 @@ fmgr_info_cxt(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
  */
 static void
 fmgr_info_cxt_security(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
+					   Provenances *provenances, ProvenanceIndex pidx,
 					   bool ignore_security)
 {
 	const FmgrBuiltin *fbp;
@@ -165,6 +239,8 @@ fmgr_info_cxt_security(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
 	finfo->fn_extra = NULL;
 	finfo->fn_mcxt = mcxt;
 	finfo->fn_expr = NULL;		/* caller may set this later */
+	finfo->fn_provenances = provenances;
+	finfo->fn_pidx = pidx;
 
 	if ((fbp = fmgr_isbuiltin(functionId)) != NULL)
 	{
@@ -439,7 +515,7 @@ fmgr_info_other_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple)
 	 * to get back a bare pointer to the actual C-language function.
 	 */
 	fmgr_info_cxt_security(languageStruct->lanplcallfoid, &plfinfo,
-						   CurrentMemoryContext, true);
+						   CurrentMemoryContext, NULL, 0, true);
 	finfo->fn_addr = plfinfo.fn_addr;
 
 	ReleaseSysCache(languageTuple);
@@ -580,6 +656,9 @@ record_C_func(HeapTuple procedureTuple,
  * This is inherently somewhat bogus since we can't reliably duplicate
  * language-dependent subsidiary info.  We cheat by zeroing fn_extra,
  * instead, meaning that subsidiary info will have to be recomputed.
+ *
+ * The copy points to the same Provenances object as the original, so that
+ * object must live at least as long as the copy does.
  */
 void
 fmgr_info_copy(FmgrInfo *dstinfo, FmgrInfo *srcinfo,
@@ -658,8 +737,11 @@ fmgr_security_definer(PG_FUNCTION_ARGS)
 		fcache = MemoryContextAllocZero(fcinfo->flinfo->fn_mcxt,
 										sizeof(*fcache));
 
+		/* The real function is called for the same reason that we were. */
 		fmgr_info_cxt_security(fcinfo->flinfo->fn_oid, &fcache->flinfo,
-							   fcinfo->flinfo->fn_mcxt, true);
+							   fcinfo->flinfo->fn_mcxt,
+							   fcinfo->flinfo->fn_provenances,
+							   fcinfo->flinfo->fn_pidx, true);
 		fcache->flinfo.fn_expr = fcinfo->flinfo->fn_expr;
 
 		tuple = SearchSysCache1(PROCOID,
@@ -1401,13 +1483,15 @@ FunctionCall9Coll(FmgrInfo *flinfo, Oid collation, Datum arg1, Datum arg2,
  * are allowed to be NULL.  These are essentially fmgr_info() followed
  * by FunctionCallN().  If the same function is to be invoked repeatedly,
  * do the fmgr_info() once and then use FunctionCallN().
+ *
+ * PROVENANCE-TODO: These need to be told the provenance of the call.
  */
 Datum
 OidFunctionCall0Coll(Oid functionId, Oid collation)
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall0Coll(&flinfo, collation);
 }
@@ -1417,7 +1501,7 @@ OidFunctionCall1Coll(Oid functionId, Oid collation, Datum arg1)
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall1Coll(&flinfo, collation, arg1);
 }
@@ -1427,7 +1511,7 @@ OidFunctionCall2Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2)
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall2Coll(&flinfo, collation, arg1, arg2);
 }
@@ -1438,7 +1522,7 @@ OidFunctionCall3Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall3Coll(&flinfo, collation, arg1, arg2, arg3);
 }
@@ -1449,7 +1533,7 @@ OidFunctionCall4Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall4Coll(&flinfo, collation, arg1, arg2, arg3, arg4);
 }
@@ -1460,7 +1544,7 @@ OidFunctionCall5Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall5Coll(&flinfo, collation, arg1, arg2, arg3, arg4, arg5);
 }
@@ -1472,7 +1556,7 @@ OidFunctionCall6Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall6Coll(&flinfo, collation, arg1, arg2, arg3, arg4, arg5,
 							 arg6);
@@ -1485,7 +1569,7 @@ OidFunctionCall7Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall7Coll(&flinfo, collation, arg1, arg2, arg3, arg4, arg5,
 							 arg6, arg7);
@@ -1498,7 +1582,7 @@ OidFunctionCall8Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall8Coll(&flinfo, collation, arg1, arg2, arg3, arg4, arg5,
 							 arg6, arg7, arg8);
@@ -1512,7 +1596,7 @@ OidFunctionCall9Coll(Oid functionId, Oid collation, Datum arg1, Datum arg2,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 
 	return FunctionCall9Coll(&flinfo, collation, arg1, arg2, arg3, arg4, arg5,
 							 arg6, arg7, arg8, arg9);
@@ -1753,13 +1837,16 @@ SendFunctionCall(FmgrInfo *flinfo, Datum val)
 /*
  * As above, for I/O functions identified by OID.  These are only to be used
  * in seldom-executed code paths.  They are not only slow but leak memory.
+ *
+ * PROVENANCE-TODO: All but OidInputFunctionCall need to be told the
+ * provenance of the call.
  */
 Datum
 OidInputFunctionCall(Oid functionId, char *str, Oid typioparam, int32 typmod)
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_type_input(functionId, &flinfo);
 	return InputFunctionCall(&flinfo, str, typioparam, typmod);
 }
 
@@ -1768,7 +1855,7 @@ OidOutputFunctionCall(Oid functionId, Datum val)
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 	return OutputFunctionCall(&flinfo, val);
 }
 
@@ -1778,7 +1865,7 @@ OidReceiveFunctionCall(Oid functionId, StringInfo buf,
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 	return ReceiveFunctionCall(&flinfo, buf, typioparam, typmod);
 }
 
@@ -1787,7 +1874,7 @@ OidSendFunctionCall(Oid functionId, Datum val)
 {
 	FmgrInfo	flinfo;
 
-	fmgr_info(functionId, &flinfo);
+	fmgr_info_no_provenance(functionId, &flinfo);
 	return SendFunctionCall(&flinfo, val);
 }
 

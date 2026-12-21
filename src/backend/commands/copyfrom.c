@@ -210,7 +210,7 @@ CopyFromTextLikeInFunc(CopyFromState cstate, Oid atttypid, FmgrInfo *finfo,
 	Oid			func_oid;
 
 	getTypeInputInfo(atttypid, &func_oid, typioparam);
-	fmgr_info(func_oid, finfo);
+	fmgr_info_type_input(func_oid, finfo);
 }
 
 /* Implementation of the end callback for text and CSV formats */
@@ -239,7 +239,7 @@ CopyFromBinaryInFunc(CopyFromState cstate, Oid atttypid,
 	Oid			func_oid;
 
 	getTypeBinaryInputInfo(atttypid, &func_oid, typioparam);
-	fmgr_info(func_oid, finfo);
+	fmgr_info_no_provenance(func_oid, finfo);
 }
 
 /* Implementation of the end callback for binary format */
@@ -1826,7 +1826,8 @@ BeginCopyFrom(ParseState *pstate,
 											 cstate->provenances);
 
 				/* Initialize executable expression in copycontext */
-				defexprs[attnum - 1] = ExecInitExpr(defexpr, NULL);
+				defexprs[attnum - 1] =
+					ExecInitExprWithParams(defexpr, NULL, cstate->provenances);
 
 				/* if NOT copied from input */
 				/* use default value if one exists */

@@ -924,7 +924,7 @@ index_getprocinfo(Relation irel,
 			elog(ERROR, "missing support function %d for attribute %d of index \"%s\"",
 				 procnum, attnum, RelationGetRelationName(irel));
 
-		fmgr_info_cxt(procId, locinfo, irel->rd_indexcxt);
+		fmgr_info_cxt_no_provenance(procId, locinfo, irel->rd_indexcxt);
 
 		if (procnum != optsproc)
 		{

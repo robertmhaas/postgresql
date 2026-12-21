@@ -760,8 +760,8 @@ array_agg_serialize(PG_FUNCTION_ARGS)
 								   sizeof(SerialIOData));
 			getTypeBinaryOutputInfo(state->element_type, &typsend,
 									&typisvarlena);
-			fmgr_info_cxt(typsend, &iodata->typsend,
-						  fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_no_provenance(typsend, &iodata->typsend,
+										fcinfo->flinfo->fn_mcxt);
 			fcinfo->flinfo->fn_extra = iodata;
 		}
 
@@ -851,8 +851,8 @@ array_agg_deserialize(PG_FUNCTION_ARGS)
 								   sizeof(DeserialIOData));
 			getTypeBinaryInputInfo(element_type, &typreceive,
 								   &iodata->typioparam);
-			fmgr_info_cxt(typreceive, &iodata->typreceive,
-						  fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_no_provenance(typreceive, &iodata->typreceive,
+										fcinfo->flinfo->fn_mcxt);
 			fcinfo->flinfo->fn_extra = iodata;
 		}
 
@@ -1420,8 +1420,8 @@ array_position_common(FunctionCallInfo fcinfo)
 							format_type_be(element_type))));
 
 		my_extra->element_type = element_type;
-		fmgr_info_cxt(typentry->eq_opr_finfo.fn_oid, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(typentry->eq_opr_finfo.fn_oid, &my_extra->proc,
+									fcinfo->flinfo->fn_mcxt);
 	}
 
 	/* Examine each array element until we find a match. */
@@ -1563,8 +1563,8 @@ array_positions(PG_FUNCTION_ARGS)
 							format_type_be(element_type))));
 
 		my_extra->element_type = element_type;
-		fmgr_info_cxt(typentry->eq_opr_finfo.fn_oid, &my_extra->proc,
-					  fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_no_provenance(typentry->eq_opr_finfo.fn_oid, &my_extra->proc,
+									fcinfo->flinfo->fn_mcxt);
 	}
 
 	/*

@@ -145,7 +145,7 @@ networksel(PG_FUNCTION_ARGS)
 	 * to the result selectivity.  Also add up the total fraction represented
 	 * by MCV entries.
 	 */
-	fmgr_info(get_opcode(operator), &proc);
+	fmgr_info_no_provenance(get_opcode(operator), &proc);
 	mcv_selec = mcv_selectivity(&vardata, &proc, InvalidOid,
 								constvalue, varonleft,
 								&sumcommon);
@@ -472,7 +472,7 @@ networkjoinsel_semi(Oid operator, int opr_codenum,
 		memset(&hist2_slot, 0, sizeof(hist2_slot));
 	}
 
-	fmgr_info(get_opcode(operator), &proc);
+	fmgr_info_no_provenance(get_opcode(operator), &proc);
 
 	/* Estimate number of input rows represented by RHS histogram. */
 	if (hist2_exists && vardata2->rel)
@@ -695,7 +695,7 @@ inet_mcv_join_sel(Datum *mcv1_values, float4 *mcv1_numbers, int mcv1_nvalues,
 	int			i,
 				j;
 
-	fmgr_info(get_opcode(operator), &proc);
+	fmgr_info_no_provenance(get_opcode(operator), &proc);
 
 	for (i = 0; i < mcv1_nvalues; i++)
 	{

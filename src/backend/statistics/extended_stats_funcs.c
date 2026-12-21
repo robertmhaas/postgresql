@@ -1609,7 +1609,7 @@ import_expressions(Relation pgsd, int numexprs,
 		goto exprs_error;
 	}
 
-	fmgr_info(F_ARRAY_IN, &array_in_fn);
+	fmgr_info_no_provenance(F_ARRAY_IN, &array_in_fn);
 
 	/*
 	 * Iterate over each expected expression object in the array.  Some of

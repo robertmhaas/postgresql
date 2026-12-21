@@ -2392,7 +2392,7 @@ TupleDescGetAttInMetadata(TupleDesc tupdesc)
 		{
 			atttypeid = att->atttypid;
 			getTypeInputInfo(atttypeid, &attinfuncid, &attioparams[i]);
-			fmgr_info(attinfuncid, &attinfuncinfo[i]);
+			fmgr_info_type_input(attinfuncid, &attinfuncinfo[i]);
 			atttypmods[i] = att->atttypmod;
 		}
 	}

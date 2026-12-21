@@ -46,7 +46,7 @@ ScanKeyEntryInitialize(ScanKey entry,
 	entry->sk_argument = argument;
 	if (RegProcedureIsValid(procedure))
 	{
-		fmgr_info(procedure, &entry->sk_func);
+		fmgr_info_no_provenance(procedure, &entry->sk_func);
 	}
 	else
 	{
@@ -85,7 +85,7 @@ ScanKeyInit(ScanKey entry,
 	entry->sk_subtype = InvalidOid;
 	entry->sk_collation = C_COLLATION_OID;
 	entry->sk_argument = argument;
-	fmgr_info(procedure, &entry->sk_func);
+	fmgr_info_no_provenance(procedure, &entry->sk_func);
 }
 
 /*

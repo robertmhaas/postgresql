@@ -22,6 +22,10 @@
 typedef struct Node Node;
 typedef struct Aggref Aggref;
 
+/* Likewise, avoid including provenance.h here */
+typedef struct Provenances Provenances;
+typedef int ProvenanceIndex;
+
 /* Likewise, avoid including execnodes.h here */
 typedef void (*ExprContextCallbackFunction) (Datum arg);
 
@@ -50,6 +54,15 @@ typedef Datum (*PGFunction) (FunctionCallInfo fcinfo);
  * store it here rather than in FunctionCallInfoBaseData, where it might more
  * logically belong.
  *
+ * fn_provenances and fn_pidx say why the function is being called: the chain
+ * is the one that begins at fn_pidx, and it does not include the function
+ * itself.  The object belongs to whoever filled in the struct, who must make
+ * sure that it lives at least as long as the struct does.  A function that
+ * causes something else to be executed should use InitProvenances() to get
+ * a copy that it can extend, usually beginning with ProvenanceForFmgrInfo().
+ * fn_provenances is NULL only where the caller has not yet been taught to
+ * supply it.
+ *
  * fn_extra is available for use by the called function; all other fields
  * should be treated as read-only after the struct is created.
  */
@@ -65,6 +78,8 @@ typedef struct FmgrInfo
 	void	   *fn_extra;		/* extra space for use by handler */
 	MemoryContext fn_mcxt;		/* memory context to store fn_extra in */
 	Node	   *fn_expr;		/* expression parse tree for call, or NULL */
+	Provenances *fn_provenances;	/* why the function is being called */
+	ProvenanceIndex fn_pidx;	/* index into the above */
 } FmgrInfo;
 
 /*
@@ -120,9 +135,12 @@ typedef struct FunctionCallInfoBaseData
 
 /*
  * This routine fills a FmgrInfo struct, given the OID
- * of the function to be called.
+ * of the function to be called, and the provenance of the call: that is,
+ * the chain within 'provenances' that begins at 'pidx'.  'provenances' is
+ * not copied, so it must live at least as long as the FmgrInfo.
  */
-extern void fmgr_info(Oid functionId, FmgrInfo *finfo);
+extern void fmgr_info(Oid functionId, FmgrInfo *finfo,
+					  Provenances *provenances, ProvenanceIndex pidx);
 
 /*
  * Same, when the FmgrInfo struct is in a memory context longer-lived than
@@ -130,7 +148,24 @@ extern void fmgr_info(Oid functionId, FmgrInfo *finfo);
  * and used to hold all subsidiary data of finfo.
  */
 extern void fmgr_info_cxt(Oid functionId, FmgrInfo *finfo,
-						  MemoryContext mcxt);
+						  MemoryContext mcxt,
+						  Provenances *provenances, ProvenanceIndex pidx);
+
+/*
+ * Same as the above two, for a function that will be called as a type input
+ * function, using InputFunctionCall() or similar.
+ */
+extern void fmgr_info_type_input(Oid functionId, FmgrInfo *finfo);
+extern void fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo,
+									 MemoryContext mcxt);
+
+/*
+ * PROVENANCE-TODO: These are for callers that have not yet been taught to
+ * supply a provenance.  They should go away when there are no such callers.
+ */
+extern void fmgr_info_no_provenance(Oid functionId, FmgrInfo *finfo);
+extern void fmgr_info_cxt_no_provenance(Oid functionId, FmgrInfo *finfo,
+										MemoryContext mcxt);
 
 /* Convenience macro for setting the fn_expr field */
 #define fmgr_info_set_expr(expr, finfo) \

@@ -3925,7 +3925,7 @@ ExecInitAgg(Agg *node, EState *estate, int eflags)
 										 finalfn_oid,
 										 &finalfnexpr,
 										 agg_pidx);
-			fmgr_info(finalfn_oid, &peragg->finalfn);
+			fmgr_info_no_provenance(finalfn_oid, &peragg->finalfn);
 			fmgr_info_set_expr((Node *) finalfnexpr, &peragg->finalfn);
 		}
 
@@ -4196,7 +4196,7 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 								 NULL,
 								 agg_pidx);
 
-	fmgr_info(transfn_oid, &pertrans->transfn);
+	fmgr_info_no_provenance(transfn_oid, &pertrans->transfn);
 	fmgr_info_set_expr((Node *) transfnexpr, &pertrans->transfn);
 
 	pertrans->transfn_fcinfo =
@@ -4217,7 +4217,7 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 		build_aggregate_serialfn_expr(aggserialfn,
 									  &serialfnexpr,
 									  agg_pidx);
-		fmgr_info(aggserialfn, &pertrans->serialfn);
+		fmgr_info_no_provenance(aggserialfn, &pertrans->serialfn);
 		fmgr_info_set_expr((Node *) serialfnexpr, &pertrans->serialfn);
 
 		pertrans->serialfn_fcinfo =
@@ -4234,7 +4234,7 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 		build_aggregate_deserialfn_expr(aggdeserialfn,
 										&deserialfnexpr,
 										agg_pidx);
-		fmgr_info(aggdeserialfn, &pertrans->deserialfn);
+		fmgr_info_no_provenance(aggdeserialfn, &pertrans->deserialfn);
 		fmgr_info_set_expr((Node *) deserialfnexpr, &pertrans->deserialfn);
 
 		pertrans->deserialfn_fcinfo =
@@ -4373,7 +4373,7 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 
 		/* lookup / build the necessary comparators */
 		if (numDistinctCols == 1)
-			fmgr_info(get_opcode(ops[0]), &pertrans->equalfnOne);
+			fmgr_info_no_provenance(get_opcode(ops[0]), &pertrans->equalfnOne);
 		else
 			pertrans->equalfnMulti =
 				execTuplesMatchPrepare(pertrans->sortdesc,

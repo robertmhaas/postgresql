@@ -3554,8 +3554,8 @@ perform_pruning_base_step(PartitionPruneContext *context,
 								   &context->partsupfunc[keyno],
 								   context->ppccontext);
 				else
-					fmgr_info_cxt(cmpfn, &context->stepcmpfuncs[stateidx],
-								  context->ppccontext);
+					fmgr_info_cxt_no_provenance(cmpfn, &context->stepcmpfuncs[stateidx],
+												context->ppccontext);
 			}
 
 			values[keyno] = datum;

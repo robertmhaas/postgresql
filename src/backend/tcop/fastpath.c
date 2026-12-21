@@ -160,7 +160,7 @@ fetch_fp_info(Oid func_id, struct fp_info *fip)
 
 	ReleaseSysCache(func_htp);
 
-	fmgr_info(func_id, &fip->flinfo);
+	fmgr_info_no_provenance(func_id, &fip->flinfo);
 
 	/*
 	 * This must be last!

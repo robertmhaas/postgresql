@@ -204,7 +204,7 @@ brin_page_items(PG_FUNCTION_ARGS)
 		for (i = 0; i < opcinfo->oi_nstored; i++)
 		{
 			getTypeOutputInfo(opcinfo->oi_typcache[i]->type_id, &output, &isVarlena);
-			fmgr_info(output, &column->outputFn[i]);
+			fmgr_info_no_provenance(output, &column->outputFn[i]);
 		}
 
 		columns[attno - 1] = column;

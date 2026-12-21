@@ -1186,7 +1186,7 @@ _bt_saoparray_shrink(IndexScanDesc scan, ScanKey arraysk, ScanKey skey,
 
 		/* We have all we need to determine redundancy/contradictoriness */
 		orderprocp = &crosstypeproc;
-		fmgr_info(cmp_proc, orderprocp);
+		fmgr_info_no_provenance(cmp_proc, orderprocp);
 	}
 
 	matchelem = _bt_binsrch_array_skey(orderprocp, false,
@@ -1457,7 +1457,7 @@ _bt_skiparray_strat_decrement(IndexScanDesc scan, ScanKey arraysk,
 	if (RegProcedureIsValid(cmp_proc))
 	{
 		/* Transform < high_compare key into <= key */
-		fmgr_info(cmp_proc, &high_compare->sk_func);
+		fmgr_info_no_provenance(cmp_proc, &high_compare->sk_func);
 		high_compare->sk_argument = new_sk_argument;
 		high_compare->sk_strategy = BTLessEqualStrategyNumber;
 	}
@@ -1515,7 +1515,7 @@ _bt_skiparray_strat_increment(IndexScanDesc scan, ScanKey arraysk,
 	if (RegProcedureIsValid(cmp_proc))
 	{
 		/* Transform > low_compare key into >= key */
-		fmgr_info(cmp_proc, &low_compare->sk_func);
+		fmgr_info_no_provenance(cmp_proc, &low_compare->sk_func);
 		low_compare->sk_argument = new_sk_argument;
 		low_compare->sk_strategy = BTGreaterEqualStrategyNumber;
 	}
@@ -2609,7 +2609,7 @@ _bt_find_extreme_element(IndexScanDesc scan, ScanKey skey, Oid elemtype,
 	if (!RegProcedureIsValid(cmp_proc))
 		elog(ERROR, "missing oprcode for operator %u", cmp_op);
 
-	fmgr_info(cmp_proc, &flinfo);
+	fmgr_info_no_provenance(cmp_proc, &flinfo);
 
 	Assert(nelems > 0);
 	result = elems[0];
@@ -2693,7 +2693,7 @@ _bt_setup_array_cmp(IndexScanDesc scan, ScanKey skey, Oid elemtype,
 			 RelationGetRelationName(rel));
 
 	/* Set cross-type ORDER proc for caller */
-	fmgr_info_cxt(cmp_proc, orderproc, so->arrayContext);
+	fmgr_info_cxt_no_provenance(cmp_proc, orderproc, so->arrayContext);
 
 	/* Done if caller doesn't actually have an array they'll need to sort */
 	if (!sortprocp)
@@ -2715,7 +2715,7 @@ _bt_setup_array_cmp(IndexScanDesc scan, ScanKey skey, Oid elemtype,
 			 skey->sk_attno, RelationGetRelationName(rel));
 
 	/* Set same-type ORDER proc for caller */
-	fmgr_info_cxt(cmp_proc, *sortprocp, so->arrayContext);
+	fmgr_info_cxt_no_provenance(cmp_proc, *sortprocp, so->arrayContext);
 }
 
 /*
@@ -2807,7 +2807,7 @@ _bt_merge_arrays(IndexScanDesc scan, ScanKey skey, FmgrInfo *sortproc,
 
 		/* We have all we need to determine redundancy/contradictoriness */
 		mergeproc = &crosstypeproc;
-		fmgr_info_cxt(cmp_proc, mergeproc, so->arrayContext);
+		fmgr_info_cxt_no_provenance(cmp_proc, mergeproc, so->arrayContext);
 	}
 
 	cxt.sortproc = mergeproc;

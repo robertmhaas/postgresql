@@ -652,9 +652,9 @@ inclusion_get_strategy_procinfo(BrinDesc *bdesc, uint16 attno, Oid subtype,
 		ReleaseSysCache(tuple);
 		Assert(RegProcedureIsValid(oprid));
 
-		fmgr_info_cxt(get_opcode(oprid),
-					  &opaque->strategy_procinfos[strategynum - 1],
-					  bdesc->bd_context);
+		fmgr_info_cxt_no_provenance(get_opcode(oprid),
+									&opaque->strategy_procinfos[strategynum - 1],
+									bdesc->bd_context);
 	}
 
 	return &opaque->strategy_procinfos[strategynum - 1];

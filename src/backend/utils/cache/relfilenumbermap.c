@@ -97,9 +97,9 @@ InitializeRelfilenumberMap(void)
 
 	for (i = 0; i < 2; i++)
 	{
-		fmgr_info_cxt(F_OIDEQ,
-					  &relfilenumber_skey[i].sk_func,
-					  CacheMemoryContext);
+		fmgr_info_cxt_no_provenance(F_OIDEQ,
+									&relfilenumber_skey[i].sk_func,
+									CacheMemoryContext);
 		relfilenumber_skey[i].sk_strategy = BTEqualStrategyNumber;
 		relfilenumber_skey[i].sk_subtype = InvalidOid;
 		relfilenumber_skey[i].sk_collation = InvalidOid;
@@ -110,8 +110,8 @@ InitializeRelfilenumberMap(void)
 
 	/*
 	 * Only create the RelfilenumberMapHash now, so we don't end up partially
-	 * initialized when fmgr_info_cxt() above ERRORs out with an out of memory
-	 * error.
+	 * initialized when fmgr_info_cxt_no_provenance() above ERRORs out with an
+	 * out of memory error.
 	 */
 	ctl.keysize = sizeof(RelfilenumberMapKey);
 	ctl.entrysize = sizeof(RelfilenumberMapEntry);

@@ -6277,7 +6277,8 @@ exec_eval_simple_expr(PLpgSQL_execstate *estate,
 		oldcontext = MemoryContextSwitchTo(estate->simple_eval_estate->es_query_cxt);
 		expr->expr_simple_state =
 			ExecInitExprWithParams(expr->expr_simple_expr,
-								   econtext->ecxt_param_list_info);
+								   econtext->ecxt_param_list_info,
+								   expr->expr_simple_provenances);
 		expr->expr_simple_in_use = false;
 		expr->expr_simple_lxid = curlxid;
 		MemoryContextSwitchTo(oldcontext);
@@ -8057,13 +8058,12 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 	 * PROVENANCE-TODO: cast_expr_hash is a session-lifetime cache, which
 	 * holds Expr trees, and estate->cast_hash stores the corresponding
 	 * ExprState trees for a particular estate. But provenances are stored in
-	 * the estate. We can use InitProvenancesForCache() to set up a
-	 * provenance chain for the cache entries, but at execution time, we
-	 * need to use the full provenance chain back to the session, which
-	 * appears to mean translating the tree to new provenance indexes,
-	 * which flies in the face of this code's goal of sharing the
-	 * same Expr tree across multiple ExprState trees. I don't know how to
-	 * sort this out yet...
+	 * the estate. We can use InitProvenancesForCache() to set up a provenance
+	 * chain for the cache entries, but at execution time, we need to use the
+	 * full provenance chain back to the session, which appears to mean
+	 * translating the tree to new provenance indexes, which flies in the face
+	 * of this code's goal of sharing the same Expr tree across multiple
+	 * ExprState trees. I don't know how to sort this out yet...
 	 */
 
 	/* Look for existing entry */
@@ -8119,8 +8119,8 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 		/*
 		 * dummy parse state to carry provenances
 		 *
-		 * PROVENANCE-TODO: I don't think this is the right thing to pass;
-		 * see the comment at the top of this function.
+		 * PROVENANCE-TODO: I don't think this is the right thing to pass; see
+		 * the comment at the top of this function.
 		 */
 		pstate = make_parsestate(NULL);
 		pstate->p_provenances = estate->provenances;
@@ -8235,7 +8235,9 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 	if (cast_entry->cast_lxid != curlxid || cast_entry->cast_in_use)
 	{
 		oldcontext = MemoryContextSwitchTo(estate->simple_eval_estate->es_query_cxt);
-		cast_entry->cast_exprstate = ExecInitExpr(expr_entry->cast_expr, NULL);
+		cast_entry->cast_exprstate =
+			ExecInitExprWithParams(expr_entry->cast_expr, NULL,
+								   estate->provenances);
 		cast_entry->cast_in_use = false;
 		cast_entry->cast_lxid = curlxid;
 		MemoryContextSwitchTo(oldcontext);
@@ -8465,6 +8467,7 @@ exec_save_simple_expr(PLpgSQL_expr *expr, CachedPlan *cplan)
 	 * current transaction".
 	 */
 	expr->expr_simple_expr = tle_expr;
+	expr->expr_simple_provenances = stmt->provenances;
 	expr->expr_simple_state = NULL;
 	expr->expr_simple_in_use = false;
 	expr->expr_simple_lxid = InvalidLocalTransactionId;

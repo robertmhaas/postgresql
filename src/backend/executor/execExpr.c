@@ -68,17 +68,27 @@ typedef struct ExprSetupInfo
 	List	   *multiexpr_subplans;
 } ExprSetupInfo;
 
+static ExprState *ExecInitExprInternal(Expr *node, PlanState *parent,
+									   ParamListInfo ext_params,
+									   Provenances *provenances);
+static ExprState *ExecInitQualInternal(List *qual, PlanState *parent,
+									   Provenances *provenances);
 static void ExecReadyExpr(ExprState *state);
 static void ExecInitExprRec(Expr *node, ExprState *state,
+							Provenances *provenances,
 							Datum *resv, bool *resnull);
 static void ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args,
 						 Oid funcid, Oid inputcollid,
-						 ExprState *state);
+						 ExprState *state,
+						 Provenances *provenances, ProvenanceIndex pidx);
 static void ExecInitSubPlanExpr(SubPlan *subplan,
 								ExprState *state,
+								Provenances *provenances,
 								Datum *resv, bool *resnull);
-static void ExecCreateExprSetupSteps(ExprState *state, Node *node);
-static void ExecPushExprSetupSteps(ExprState *state, ExprSetupInfo *info);
+static void ExecCreateExprSetupSteps(ExprState *state, Node *node,
+									 Provenances *provenances);
+static void ExecPushExprSetupSteps(ExprState *state, ExprSetupInfo *info,
+								   Provenances *provenances);
 static bool expr_setup_walker(Node *node, ExprSetupInfo *info);
 static bool ExecComputeSlotInfo(ExprState *state, ExprEvalStep *op);
 static void ExecInitWholeRowVar(ExprEvalStep *scratch, Var *variable,
@@ -86,10 +96,12 @@ static void ExecInitWholeRowVar(ExprEvalStep *scratch, Var *variable,
 static void ExecInitSubscriptingRef(ExprEvalStep *scratch,
 									SubscriptingRef *sbsref,
 									ExprState *state,
+									Provenances *provenances,
 									Datum *resv, bool *resnull);
 static bool isAssignmentIndirectionExpr(Expr *expr);
 static void ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 								   ExprState *state,
+								   Provenances *provenances,
 								   Datum *resv, bool *resnull);
 static void ExecBuildAggTransCall(ExprState *state, AggState *aggstate,
 								  ExprEvalStep *scratch,
@@ -97,6 +109,7 @@ static void ExecBuildAggTransCall(ExprState *state, AggState *aggstate,
 								  int transno, int setno, int setoff, bool ishash,
 								  bool nullcheck);
 static void ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
+							 Provenances *provenances,
 							 Datum *resv, bool *resnull,
 							 ExprEvalStep *scratch);
 static void ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
@@ -130,11 +143,10 @@ static void ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
  *	'node' is the root of the expression tree to compile.
  *	'parent' is the PlanState node that owns the expression.
  *
- * 'parent' may be NULL if we are preparing an expression that is not
- * associated with a plan tree.  (If so, it can't have aggs or subplans.)
- * Such cases should usually come through ExecPrepareExpr, not directly here.
+ * To prepare an expression that is not associated with a plan tree, use
+ * ExecPrepareExpr or ExecInitExprWithParams.
  *
- * Also, if 'node' is NULL, we just return NULL.  This is convenient for some
+ * If 'node' is NULL, we just return NULL.  This is convenient for some
  * callers that may or may not have an expression that needs to be compiled.
  * Note that a NULL ExprState pointer *cannot* be handed to ExecEvalExpr,
  * although ExecQual and ExecCheck will accept one (and treat it as "true").
@@ -142,61 +154,56 @@ static void ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
 ExprState *
 ExecInitExpr(Expr *node, PlanState *parent)
 {
-	ExprState  *state;
-	ExprEvalStep scratch = {0};
-
 	/* Special case: NULL expression produces a NULL ExprState pointer */
 	if (node == NULL)
 		return NULL;
 
-	/* Initialize ExprState with empty step list */
-	state = makeNode(ExprState);
-	state->expr = node;
-	state->parent = parent;
-	state->ext_params = NULL;
+	Assert(parent != NULL);
 
-	/* Insert setup steps as needed */
-	ExecCreateExprSetupSteps(state, (Node *) node);
-
-	/* Compile the expression proper */
-	ExecInitExprRec(node, state, &state->resvalue, &state->resnull);
-
-	/* Finally, append a DONE step */
-	scratch.opcode = EEOP_DONE_RETURN;
-	ExprEvalPushStep(state, &scratch);
-
-	ExecReadyExpr(state);
-
-	return state;
+	return ExecInitExprInternal(node, parent, NULL,
+								parent->state->es_provenances);
 }
 
 /*
  * ExecInitExprWithParams: prepare a standalone expression tree for execution
  *
- * This is the same as ExecInitExpr, except that there is no parent PlanState,
- * and instead we may have a ParamListInfo describing PARAM_EXTERN Params.
+ * This is the same as ExecInitExpr, except that there is no parent PlanState.
+ * (So the expression can't have aggs or subplans.)  Instead, we may have a
+ * ParamListInfo describing PARAM_EXTERN Params, and the caller must supply
+ * the Provenances object to which the expression's provenance indexes refer.
  */
 ExprState *
-ExecInitExprWithParams(Expr *node, ParamListInfo ext_params)
+ExecInitExprWithParams(Expr *node, ParamListInfo ext_params,
+					   Provenances *provenances)
 {
-	ExprState  *state;
-	ExprEvalStep scratch = {0};
-
 	/* Special case: NULL expression produces a NULL ExprState pointer */
 	if (node == NULL)
 		return NULL;
 
+	return ExecInitExprInternal(node, NULL, ext_params, provenances);
+}
+
+/*
+ * Guts of ExecInitExpr and ExecInitExprWithParams.
+ */
+static ExprState *
+ExecInitExprInternal(Expr *node, PlanState *parent, ParamListInfo ext_params,
+					 Provenances *provenances)
+{
+	ExprState  *state;
+	ExprEvalStep scratch = {0};
+
 	/* Initialize ExprState with empty step list */
 	state = makeNode(ExprState);
 	state->expr = node;
-	state->parent = NULL;
+	state->parent = parent;
 	state->ext_params = ext_params;
 
 	/* Insert setup steps as needed */
-	ExecCreateExprSetupSteps(state, (Node *) node);
+	ExecCreateExprSetupSteps(state, (Node *) node, provenances);
 
 	/* Compile the expression proper */
-	ExecInitExprRec(node, state, &state->resvalue, &state->resnull);
+	ExecInitExprRec(node, state, provenances, &state->resvalue, &state->resnull);
 
 	/* Finally, append a DONE step */
 	scratch.opcode = EEOP_DONE_RETURN;
@@ -228,6 +235,21 @@ ExecInitExprWithParams(Expr *node, ParamListInfo ext_params)
 ExprState *
 ExecInitQual(List *qual, PlanState *parent)
 {
+	/* short-circuit (here and in ExecQual) for empty restriction list */
+	if (qual == NIL)
+		return NULL;
+
+	Assert(parent != NULL);
+
+	return ExecInitQualInternal(qual, parent, parent->state->es_provenances);
+}
+
+/*
+ * Guts of ExecInitQual, also used when there is no parent PlanState.
+ */
+static ExprState *
+ExecInitQualInternal(List *qual, PlanState *parent, Provenances *provenances)
+{
 	ExprState  *state;
 	ExprEvalStep scratch = {0};
 	List	   *adjust_jumps = NIL;
@@ -247,7 +269,7 @@ ExecInitQual(List *qual, PlanState *parent)
 	state->flags = EEO_FLAG_IS_QUAL;
 
 	/* Insert setup steps as needed */
-	ExecCreateExprSetupSteps(state, (Node *) qual);
+	ExecCreateExprSetupSteps(state, (Node *) qual, provenances);
 
 	/*
 	 * ExecQual() needs to return false for an expression returning NULL. That
@@ -267,7 +289,7 @@ ExecInitQual(List *qual, PlanState *parent)
 	foreach_ptr(Expr, node, qual)
 	{
 		/* first evaluate expression */
-		ExecInitExprRec(node, state, &state->resvalue, &state->resnull);
+		ExecInitExprRec(node, state, provenances, &state->resvalue, &state->resnull);
 
 		/* then emit EEOP_QUAL to detect if it's false (or null) */
 		scratch.d.qualexpr.jumpdone = -1;
@@ -374,6 +396,7 @@ ExecBuildProjectionInfo(List *targetList,
 						TupleDesc inputDesc)
 {
 	ProjectionInfo *projInfo = makeNode(ProjectionInfo);
+	Provenances *provenances = parent->state->es_provenances;
 	ExprState  *state;
 	ExprEvalStep scratch = {0};
 	ListCell   *lc;
@@ -389,7 +412,7 @@ ExecBuildProjectionInfo(List *targetList,
 	state->resultslot = slot;
 
 	/* Insert setup steps as needed */
-	ExecCreateExprSetupSteps(state, (Node *) targetList);
+	ExecCreateExprSetupSteps(state, (Node *) targetList, provenances);
 
 	/* Now compile each tlist column */
 	foreach(lc, targetList)
@@ -487,7 +510,7 @@ ExecBuildProjectionInfo(List *targetList,
 			 * matter) can change between executions.  We instead evaluate
 			 * into the ExprState's resvalue/resnull and then move.
 			 */
-			ExecInitExprRec(tle->expr, state,
+			ExecInitExprRec(tle->expr, state, provenances,
 							&state->resvalue, &state->resnull);
 
 			/*
@@ -550,7 +573,8 @@ ExecBuildUpdateProjection(List *targetList,
 						  TupleDesc relDesc,
 						  ExprContext *econtext,
 						  TupleTableSlot *slot,
-						  PlanState *parent)
+						  PlanState *parent,
+						  Provenances *provenances)
 {
 	ProjectionInfo *projInfo = makeNode(ProjectionInfo);
 	ExprState  *state;
@@ -640,7 +664,7 @@ ExecBuildUpdateProjection(List *targetList,
 	else
 		deform.last_outer = nAssignableCols;
 
-	ExecPushExprSetupSteps(state, &deform);
+	ExecPushExprSetupSteps(state, &deform, provenances);
 
 	/*
 	 * Now generate code to evaluate the tlist's assignable expressions or
@@ -692,7 +716,7 @@ ExecBuildUpdateProjection(List *targetList,
 			 * ExecBuildProjectionInfo does; this is a relatively less-used
 			 * path and it doesn't seem worth expending code for that.
 			 */
-			ExecInitExprRec(tle->expr, state,
+			ExecInitExprRec(tle->expr, state, provenances,
 							&state->resvalue, &state->resnull);
 			/* Needn't worry about read-only-ness here, either. */
 			scratch.opcode = EEOP_ASSIGN_TMP;
@@ -771,7 +795,7 @@ ExecPrepareExpr(Expr *node, EState *estate)
 
 	node = expression_planner(node, estate->es_provenances);
 
-	result = ExecInitExpr(node, NULL);
+	result = ExecInitExprWithParams(node, NULL, estate->es_provenances);
 
 	MemoryContextSwitchTo(oldcontext);
 
@@ -799,7 +823,7 @@ ExecPrepareQual(List *qual, EState *estate)
 
 	qual = (List *) expression_planner((Expr *) qual, estate->es_provenances);
 
-	result = ExecInitQual(qual, NULL);
+	result = ExecInitQualInternal(qual, NULL, estate->es_provenances);
 
 	MemoryContextSwitchTo(oldcontext);
 
@@ -822,7 +846,12 @@ ExecPrepareCheck(List *qual, EState *estate)
 
 	qual = (List *) expression_planner((Expr *) qual, estate->es_provenances);
 
-	result = ExecInitCheck(qual, NULL);
+	/* As ExecInitCheck, but with no parent PlanState */
+	if (qual == NIL)
+		result = NULL;
+	else
+		result = ExecInitExprWithParams(make_ands_explicit(qual), NULL,
+										estate->es_provenances);
 
 	MemoryContextSwitchTo(oldcontext);
 
@@ -918,7 +947,7 @@ ExecReadyExpr(ExprState *state)
  * resv / resnull - where to store the result of the node into
  */
 static void
-ExecInitExprRec(Expr *node, ExprState *state,
+ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				Datum *resv, bool *resnull)
 {
 	ExprEvalStep scratch = {0};
@@ -1187,7 +1216,8 @@ ExecInitExprRec(Expr *node, ExprState *state,
 			{
 				SubscriptingRef *sbsref = (SubscriptingRef *) node;
 
-				ExecInitSubscriptingRef(&scratch, sbsref, state, resv, resnull);
+				ExecInitSubscriptingRef(&scratch, sbsref, state, provenances,
+										resv, resnull);
 				break;
 			}
 
@@ -1197,7 +1227,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				ExecInitFunc(&scratch, node,
 							 func->args, func->funcid, func->inputcollid,
-							 state);
+							 state, provenances, func->pidx);
 				ExprEvalPushStep(state, &scratch);
 				break;
 			}
@@ -1206,9 +1236,16 @@ ExecInitExprRec(Expr *node, ExprState *state,
 			{
 				OpExpr	   *op = (OpExpr *) node;
 
+				/*
+				 * PROVENANCE-TODO: The function is called because of the
+				 * operator, so the operator belongs at the end of the
+				 * function's chain.  That needs the operator's owner to be on
+				 * the node.  The same goes for DistinctExpr, NullIfExpr and
+				 * ScalarArrayOpExpr below.
+				 */
 				ExecInitFunc(&scratch, node,
 							 op->args, op->opfuncid, op->inputcollid,
-							 state);
+							 state, provenances, op->pidx);
 				ExprEvalPushStep(state, &scratch);
 				break;
 			}
@@ -1219,7 +1256,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				ExecInitFunc(&scratch, node,
 							 op->args, op->opfuncid, op->inputcollid,
-							 state);
+							 state, provenances, op->pidx);
 
 				/*
 				 * Change opcode of call instruction to EEOP_DISTINCT.
@@ -1241,7 +1278,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				ExecInitFunc(&scratch, node,
 							 op->args, op->opfuncid, op->inputcollid,
-							 state);
+							 state, provenances, op->pidx);
 
 				/*
 				 * If first argument is of varlena type, we'll need to ensure
@@ -1316,7 +1353,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				/* Set up the primary fmgr lookup information */
 				finfo = palloc0_object(FmgrInfo);
 				fcinfo = palloc0(SizeForFunctionCallInfo(2));
-				fmgr_info(cmpfuncid, finfo);
+				fmgr_info(cmpfuncid, finfo, provenances, opexpr->pidx);
 				fmgr_info_set_expr((Node *) node, finfo);
 				InitFunctionCallInfoData(*fcinfo, finfo, 2,
 										 opexpr->inputcollid, NULL, NULL);
@@ -1331,7 +1368,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				if (OidIsValid(opexpr->hashfuncid))
 				{
 					/* Evaluate scalar directly into left function argument */
-					ExecInitExprRec(scalararg, state,
+					ExecInitExprRec(scalararg, state, provenances,
 									&fcinfo->args[0].value, &fcinfo->args[0].isnull);
 
 					/*
@@ -1341,7 +1378,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					 * EEOP_HASHED_SCALARARRAYOP, and will not be passed to
 					 * any other expression.
 					 */
-					ExecInitExprRec(arrayarg, state, resv, resnull);
+					ExecInitExprRec(arrayarg, state, provenances, resv, resnull);
 
 					/* And perform the operation */
 					scratch.opcode = EEOP_HASHED_SCALARARRAYOP;
@@ -1356,7 +1393,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				else
 				{
 					/* Evaluate scalar directly into left function argument */
-					ExecInitExprRec(scalararg, state,
+					ExecInitExprRec(scalararg, state, provenances,
 									&fcinfo->args[0].value,
 									&fcinfo->args[0].isnull);
 
@@ -1366,7 +1403,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					 * guaranteed to be overwritten by EEOP_SCALARARRAYOP, and
 					 * will not be passed to any other expression.
 					 */
-					ExecInitExprRec(arrayarg, state, resv, resnull);
+					ExecInitExprRec(arrayarg, state, provenances, resv, resnull);
 
 					/* And perform the operation */
 					scratch.opcode = EEOP_SCALARARRAYOP;
@@ -1411,7 +1448,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					Expr	   *arg = (Expr *) lfirst(lc);
 
 					/* Evaluate argument into our output variable */
-					ExecInitExprRec(arg, state, resv, resnull);
+					ExecInitExprRec(arg, state, provenances, resv, resnull);
 
 					/* Perform the appropriate step type */
 					switch (boolexpr->boolop)
@@ -1485,7 +1522,8 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					break;
 				}
 
-				ExecInitSubPlanExpr(subplan, state, resv, resnull);
+				ExecInitSubPlanExpr(subplan, state, provenances,
+									resv, resnull);
 				break;
 			}
 
@@ -1494,7 +1532,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				FieldSelect *fselect = (FieldSelect *) node;
 
 				/* evaluate row/record argument into result area */
-				ExecInitExprRec(fselect->arg, state, resv, resnull);
+				ExecInitExprRec(fselect->arg, state, provenances, resv, resnull);
 
 				/* and extract field */
 				scratch.opcode = EEOP_FIELDSELECT;
@@ -1531,7 +1569,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				rowcachep->cacheptr = NULL;
 
 				/* emit code to evaluate the composite input value */
-				ExecInitExprRec(fstore->arg, state, resv, resnull);
+				ExecInitExprRec(fstore->arg, state, provenances, resv, resnull);
 
 				/* next, deform the input tuple into our workspace */
 				scratch.opcode = EEOP_FIELDSTORE_DEFORM;
@@ -1583,7 +1621,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					state->innermost_caseval = &values[fieldnum - 1];
 					state->innermost_casenull = &nulls[fieldnum - 1];
 
-					ExecInitExprRec(e, state,
+					ExecInitExprRec(e, state, provenances,
 									&values[fieldnum - 1],
 									&nulls[fieldnum - 1]);
 
@@ -1607,7 +1645,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				/* relabel doesn't need to do anything at runtime */
 				RelabelType *relabel = (RelabelType *) node;
 
-				ExecInitExprRec(relabel->arg, state, resv, resnull);
+				ExecInitExprRec(relabel->arg, state, provenances, resv, resnull);
 				break;
 			}
 
@@ -1620,7 +1658,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				FunctionCallInfo fcinfo_in;
 
 				/* evaluate argument into step's result area */
-				ExecInitExprRec(iocoerce->arg, state, resv, resnull);
+				ExecInitExprRec(iocoerce->arg, state, provenances, resv, resnull);
 
 				/*
 				 * Prepare both output and input function calls, to be
@@ -1641,7 +1679,8 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				getTypeOutputInfo(exprType((Node *) iocoerce->arg),
 								  &iofunc, &typisvarlena);
-				fmgr_info(iofunc, scratch.d.iocoerce.finfo_out);
+				fmgr_info(iofunc, scratch.d.iocoerce.finfo_out,
+						  provenances, iocoerce->pidx);
 				fmgr_info_set_expr((Node *) node, scratch.d.iocoerce.finfo_out);
 				InitFunctionCallInfoData(*scratch.d.iocoerce.fcinfo_data_out,
 										 scratch.d.iocoerce.finfo_out,
@@ -1653,7 +1692,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				getTypeInputInfo(iocoerce->resulttype,
 								 &iofunc, &typioparam);
-				fmgr_info(iofunc, scratch.d.iocoerce.finfo_in);
+				fmgr_info_type_input(iofunc, scratch.d.iocoerce.finfo_in);
 				fmgr_info_set_expr((Node *) node, scratch.d.iocoerce.finfo_in);
 				InitFunctionCallInfoData(*scratch.d.iocoerce.fcinfo_data_in,
 										 scratch.d.iocoerce.finfo_in,
@@ -1682,7 +1721,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				ExprState  *elemstate;
 
 				/* evaluate argument into step's result area */
-				ExecInitExprRec(acoerce->arg, state, resv, resnull);
+				ExecInitExprRec(acoerce->arg, state, provenances, resv, resnull);
 
 				resultelemtype = get_element_type(acoerce->resulttype);
 				if (!OidIsValid(resultelemtype))
@@ -1704,7 +1743,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				elemstate->innermost_caseval = palloc_object(Datum);
 				elemstate->innermost_casenull = palloc_object(bool);
 
-				ExecInitExprRec(acoerce->elemexpr, elemstate,
+				ExecInitExprRec(acoerce->elemexpr, elemstate, provenances,
 								&elemstate->resvalue, &elemstate->resnull);
 
 				if (elemstate->steps_len == 1 &&
@@ -1752,7 +1791,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				rowcachep[1].cacheptr = NULL;
 
 				/* evaluate argument into step's result area */
-				ExecInitExprRec(convert->arg, state, resv, resnull);
+				ExecInitExprRec(convert->arg, state, provenances, resv, resnull);
 
 				/* and push conversion step */
 				scratch.opcode = EEOP_CONVERT_ROWTYPE;
@@ -1787,7 +1826,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					caseval = palloc_object(Datum);
 					casenull = palloc_object(bool);
 
-					ExecInitExprRec(caseExpr->arg, state,
+					ExecInitExprRec(caseExpr->arg, state, provenances,
 									caseval, casenull);
 
 					/*
@@ -1838,7 +1877,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					state->innermost_casenull = casenull;
 
 					/* evaluate condition into CASE's result variables */
-					ExecInitExprRec(when->expr, state, resv, resnull);
+					ExecInitExprRec(when->expr, state, provenances, resv, resnull);
 
 					state->innermost_caseval = save_innermost_caseval;
 					state->innermost_casenull = save_innermost_casenull;
@@ -1853,7 +1892,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					 * If WHEN result is true, evaluate THEN result, storing
 					 * it into the CASE's result variables.
 					 */
-					ExecInitExprRec(when->result, state, resv, resnull);
+					ExecInitExprRec(when->result, state, provenances, resv, resnull);
 
 					/* Emit JUMP step to jump to end of CASE's code */
 					scratch.opcode = EEOP_JUMP;
@@ -1878,7 +1917,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				Assert(caseExpr->defresult);
 
 				/* evaluate ELSE expr into CASE's result variables */
-				ExecInitExprRec(caseExpr->defresult, state,
+				ExecInitExprRec(caseExpr->defresult, state, provenances,
 								resv, resnull);
 
 				/* adjust jump targets */
@@ -1952,7 +1991,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				{
 					Expr	   *e = (Expr *) lfirst(lc);
 
-					ExecInitExprRec(e, state,
+					ExecInitExprRec(e, state, provenances,
 									&scratch.d.arrayexpr.elemvalues[elemoff],
 									&scratch.d.arrayexpr.elemnulls[elemoff]);
 					elemoff++;
@@ -2046,7 +2085,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					}
 
 					/* Evaluate column expr into appropriate workspace slot */
-					ExecInitExprRec(e, state,
+					ExecInitExprRec(e, state, provenances,
 									&scratch.d.row.elemvalues[i],
 									&scratch.d.row.elemnulls[i]);
 					i++;
@@ -2112,7 +2151,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					/* Set up the primary fmgr lookup information */
 					finfo = palloc0_object(FmgrInfo);
 					fcinfo = palloc0(SizeForFunctionCallInfo(2));
-					fmgr_info(proc, finfo);
+					fmgr_info_no_provenance(proc, finfo);
 					fmgr_info_set_expr((Node *) node, finfo);
 					InitFunctionCallInfoData(*fcinfo, finfo, 2,
 											 inputcollid, NULL, NULL);
@@ -2125,9 +2164,9 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					 */
 
 					/* evaluate left and right args directly into fcinfo */
-					ExecInitExprRec(left_expr, state,
+					ExecInitExprRec(left_expr, state, provenances,
 									&fcinfo->args[0].value, &fcinfo->args[0].isnull);
-					ExecInitExprRec(right_expr, state,
+					ExecInitExprRec(right_expr, state, provenances,
 									&fcinfo->args[1].value, &fcinfo->args[1].isnull);
 
 					scratch.opcode = EEOP_ROWCOMPARE_STEP;
@@ -2196,7 +2235,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					Expr	   *e = (Expr *) lfirst(lc);
 
 					/* evaluate argument, directly into result datum */
-					ExecInitExprRec(e, state, resv, resnull);
+					ExecInitExprRec(e, state, provenances, resv, resnull);
 
 					/* if it's not null, skip to end of COALESCE expr */
 					scratch.opcode = EEOP_JUMP_IF_NOT_NULL;
@@ -2255,7 +2294,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				/* Perform function lookup */
 				finfo = palloc0_object(FmgrInfo);
 				fcinfo = palloc0(SizeForFunctionCallInfo(2));
-				fmgr_info(typentry->cmp_proc, finfo);
+				fmgr_info_no_provenance(typentry->cmp_proc, finfo);
 				fmgr_info_set_expr((Node *) node, finfo);
 				InitFunctionCallInfoData(*fcinfo, finfo, 2,
 										 minmaxexpr->inputcollid, NULL, NULL);
@@ -2276,7 +2315,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				{
 					Expr	   *e = (Expr *) lfirst(lc);
 
-					ExecInitExprRec(e, state,
+					ExecInitExprRec(e, state, provenances,
 									&scratch.d.minmax.values[off],
 									&scratch.d.minmax.nulls[off]);
 					off++;
@@ -2338,7 +2377,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				{
 					Expr	   *e = (Expr *) lfirst(arg);
 
-					ExecInitExprRec(e, state,
+					ExecInitExprRec(e, state, provenances,
 									&scratch.d.xmlexpr.named_argvalue[off],
 									&scratch.d.xmlexpr.named_argnull[off]);
 					off++;
@@ -2349,7 +2388,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				{
 					Expr	   *e = (Expr *) lfirst(arg);
 
-					ExecInitExprRec(e, state,
+					ExecInitExprRec(e, state, provenances,
 									&scratch.d.xmlexpr.argvalue[off],
 									&scratch.d.xmlexpr.argnull[off]);
 					off++;
@@ -2365,9 +2404,9 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				JsonValueExpr *jve = (JsonValueExpr *) node;
 
 				Assert(jve->raw_expr != NULL);
-				ExecInitExprRec(jve->raw_expr, state, resv, resnull);
+				ExecInitExprRec(jve->raw_expr, state, provenances, resv, resnull);
 				Assert(jve->formatted_expr != NULL);
-				ExecInitExprRec(jve->formatted_expr, state, resv, resnull);
+				ExecInitExprRec(jve->formatted_expr, state, provenances, resv, resnull);
 				break;
 			}
 
@@ -2381,13 +2420,13 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				if (ctor->func)
 				{
-					ExecInitExprRec(ctor->func, state, resv, resnull);
+					ExecInitExprRec(ctor->func, state, provenances, resv, resnull);
 				}
 				else if ((ctor->type == JSCTOR_JSON_PARSE && !ctor->unique) ||
 						 ctor->type == JSCTOR_JSON_SERIALIZE)
 				{
 					/* Use the value of the first argument as result */
-					ExecInitExprRec(linitial(args), state, resv, resnull);
+					ExecInitExprRec(linitial(args), state, provenances, resv, resnull);
 				}
 				else
 				{
@@ -2420,7 +2459,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 						}
 						else
 						{
-							ExecInitExprRec(arg, state,
+							ExecInitExprRec(arg, state, provenances,
 											&jcstate->arg_values[argno],
 											&jcstate->arg_nulls[argno]);
 						}
@@ -2461,7 +2500,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					state->innermost_caseval = resv;
 					state->innermost_casenull = resnull;
 
-					ExecInitExprRec(ctor->coercion, state, resv, resnull);
+					ExecInitExprRec(ctor->coercion, state, provenances, resv, resnull);
 
 					state->innermost_caseval = innermost_caseval;
 					state->innermost_casenull = innermost_isnull;
@@ -2473,7 +2512,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 			{
 				JsonIsPredicate *pred = (JsonIsPredicate *) node;
 
-				ExecInitExprRec((Expr *) pred->expr, state, resv, resnull);
+				ExecInitExprRec((Expr *) pred->expr, state, provenances, resv, resnull);
 
 				scratch.opcode = EEOP_IS_JSON;
 				scratch.d.is_json.pred = pred;
@@ -2492,10 +2531,11 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				 * is only interested in the value of formatted_expr.
 				 */
 				if (jsexpr->op == JSON_TABLE_OP)
-					ExecInitExprRec((Expr *) jsexpr->formatted_expr, state,
+					ExecInitExprRec((Expr *) jsexpr->formatted_expr, state, provenances,
 									resv, resnull);
 				else
-					ExecInitJsonExpr(jsexpr, state, resv, resnull, &scratch);
+					ExecInitJsonExpr(jsexpr, state, provenances,
+									 resv, resnull, &scratch);
 				break;
 			}
 
@@ -2526,7 +2566,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				scratch.d.nulltest_row.rowcache.cacheptr = NULL;
 
 				/* first evaluate argument into result variable */
-				ExecInitExprRec(ntest->arg, state,
+				ExecInitExprRec(ntest->arg, state, provenances,
 								resv, resnull);
 
 				/* then push the test of that argument */
@@ -2544,7 +2584,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				 * and will get overwritten by the below EEOP_BOOLTEST_IS_*
 				 * step.
 				 */
-				ExecInitExprRec(btest->arg, state, resv, resnull);
+				ExecInitExprRec(btest->arg, state, provenances, resv, resnull);
 
 				switch (btest->booltesttype)
 				{
@@ -2581,7 +2621,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 			{
 				CoerceToDomain *ctest = (CoerceToDomain *) node;
 
-				ExecInitCoerceToDomain(&scratch, ctest, state,
+				ExecInitCoerceToDomain(&scratch, ctest, state, provenances,
 									   resv, resnull);
 				break;
 			}
@@ -2642,7 +2682,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				retstep = state->steps_len - 1;
 
 				/* Steps to evaluate expression to return */
-				ExecInitExprRec(rexpr->retexpr, state, resv, resnull);
+				ExecInitExprRec(rexpr->retexpr, state, provenances, resv, resnull);
 
 				/* Jump target used if OLD/NEW row doesn't exist */
 				state->steps[retstep].d.returningexpr.jumpdone = state->steps_len;
@@ -2697,7 +2737,8 @@ ExprEvalPushStep(ExprState *es, const ExprEvalStep *s)
  */
 static void
 ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
-			 Oid inputcollid, ExprState *state)
+			 Oid inputcollid, ExprState *state,
+			 Provenances *provenances, ProvenanceIndex pidx)
 {
 	int			nargs = list_length(args);
 	AclResult	aclresult;
@@ -2733,7 +2774,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
 	fcinfo = scratch->d.func.fcinfo_data;
 
 	/* Set up the primary fmgr lookup information */
-	fmgr_info(funcid, flinfo);
+	fmgr_info(funcid, flinfo, provenances, pidx);
 	fmgr_info_set_expr((Node *) node, flinfo);
 
 	/* Initialize function call parameter structure too */
@@ -2772,7 +2813,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
 		}
 		else
 		{
-			ExecInitExprRec(arg, state,
+			ExecInitExprRec(arg, state, provenances,
 							&fcinfo->args[argno].value,
 							&fcinfo->args[argno].isnull);
 		}
@@ -2815,6 +2856,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
 static void
 ExecInitSubPlanExpr(SubPlan *subplan,
 					ExprState *state,
+					Provenances *provenances,
 					Datum *resv, bool *resnull)
 {
 	ExprEvalStep scratch = {0};
@@ -2845,7 +2887,7 @@ ExecInitSubPlanExpr(SubPlan *subplan,
 		int			paramid = lfirst_int(l);
 		Expr	   *arg = (Expr *) lfirst(pvar);
 
-		ExecInitExprRec(arg, state, resv, resnull);
+		ExecInitExprRec(arg, state, provenances, resv, resnull);
 
 		scratch.opcode = EEOP_PARAM_SET;
 		scratch.resvalue = resv;
@@ -2875,7 +2917,8 @@ ExecInitSubPlanExpr(SubPlan *subplan,
  * main execution of the expression.
  */
 static void
-ExecCreateExprSetupSteps(ExprState *state, Node *node)
+ExecCreateExprSetupSteps(ExprState *state, Node *node,
+						 Provenances *provenances)
 {
 	ExprSetupInfo info = {0, 0, 0, 0, 0, NIL};
 
@@ -2883,7 +2926,7 @@ ExecCreateExprSetupSteps(ExprState *state, Node *node)
 	expr_setup_walker(node, &info);
 
 	/* And generate those steps. */
-	ExecPushExprSetupSteps(state, &info);
+	ExecPushExprSetupSteps(state, &info, provenances);
 }
 
 /*
@@ -2891,7 +2934,8 @@ ExecCreateExprSetupSteps(ExprState *state, Node *node)
  * This is useful when building an ExprState covering more than one expression.
  */
 static void
-ExecPushExprSetupSteps(ExprState *state, ExprSetupInfo *info)
+ExecPushExprSetupSteps(ExprState *state, ExprSetupInfo *info,
+					   Provenances *provenances)
 {
 	ExprEvalStep scratch = {0};
 	ListCell   *lc;
@@ -2968,7 +3012,7 @@ ExecPushExprSetupSteps(ExprState *state, ExprSetupInfo *info)
 		Assert(subplan->subLinkType == MULTIEXPR_SUBLINK);
 
 		/* The result can be ignored, but we better put it somewhere */
-		ExecInitSubPlanExpr(subplan, state,
+		ExecInitSubPlanExpr(subplan, state, provenances,
 							&state->resvalue, &state->resnull);
 	}
 }
@@ -3238,7 +3282,8 @@ ExecInitWholeRowVar(ExprEvalStep *scratch, Var *variable, ExprState *state)
  */
 static void
 ExecInitSubscriptingRef(ExprEvalStep *scratch, SubscriptingRef *sbsref,
-						ExprState *state, Datum *resv, bool *resnull)
+						ExprState *state, Provenances *provenances,
+						Datum *resv, bool *resnull)
 {
 	bool		isAssignment = (sbsref->refassgnexpr != NULL);
 	int			nupper = list_length(sbsref->refupperindexpr);
@@ -3301,7 +3346,7 @@ ExecInitSubscriptingRef(ExprEvalStep *scratch, SubscriptingRef *sbsref,
 	 * be overwritten by the final EEOP_SBSREF_FETCH/ASSIGN step, which is
 	 * pushed last.
 	 */
-	ExecInitExprRec(sbsref->refexpr, state, resv, resnull);
+	ExecInitExprRec(sbsref->refexpr, state, provenances, resv, resnull);
 
 	/*
 	 * If refexpr yields NULL, and the operation should be strict, then result
@@ -3333,7 +3378,7 @@ ExecInitSubscriptingRef(ExprEvalStep *scratch, SubscriptingRef *sbsref,
 		{
 			sbsrefstate->upperprovided[i] = true;
 			/* Each subscript is evaluated into appropriate array entry */
-			ExecInitExprRec(e, state,
+			ExecInitExprRec(e, state, provenances,
 							&sbsrefstate->upperindex[i],
 							&sbsrefstate->upperindexnull[i]);
 		}
@@ -3356,7 +3401,7 @@ ExecInitSubscriptingRef(ExprEvalStep *scratch, SubscriptingRef *sbsref,
 		{
 			sbsrefstate->lowerprovided[i] = true;
 			/* Each subscript is evaluated into appropriate array entry */
-			ExecInitExprRec(e, state,
+			ExecInitExprRec(e, state, provenances,
 							&sbsrefstate->lowerindex[i],
 							&sbsrefstate->lowerindexnull[i]);
 		}
@@ -3421,7 +3466,7 @@ ExecInitSubscriptingRef(ExprEvalStep *scratch, SubscriptingRef *sbsref,
 		state->innermost_casenull = &sbsrefstate->prevnull;
 
 		/* evaluate replacement value into replacevalue/replacenull */
-		ExecInitExprRec(sbsref->refassgnexpr, state,
+		ExecInitExprRec(sbsref->refassgnexpr, state, provenances,
 						&sbsrefstate->replacevalue, &sbsrefstate->replacenull);
 
 		state->innermost_caseval = save_innermost_caseval;
@@ -3517,7 +3562,8 @@ isAssignmentIndirectionExpr(Expr *expr)
  */
 static void
 ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
-					   ExprState *state, Datum *resv, bool *resnull)
+					   ExprState *state, Provenances *provenances,
+					   Datum *resv, bool *resnull)
 {
 	DomainConstraintRef *constraint_ref;
 	Datum	   *domainval = NULL;
@@ -3535,7 +3581,7 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 	 * if there's constraint failures there'll be errors, otherwise it's what
 	 * needs to be returned.
 	 */
-	ExecInitExprRec(ctest->arg, state, resv, resnull);
+	ExecInitExprRec(ctest->arg, state, provenances, resv, resnull);
 
 	/*
 	 * Note: if the argument is of varlena type, it could be a R/W expanded
@@ -3635,7 +3681,7 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 				state->innermost_domainnull = domainnull;
 
 				/* evaluate check expression value */
-				ExecInitExprRec(con->check_expr, state,
+				ExecInitExprRec(con->check_expr, state, provenances,
 								scratch->d.domaincheck.checkvalue,
 								scratch->d.domaincheck.checknull);
 
@@ -3675,6 +3721,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 {
 	ExprState  *state = makeNode(ExprState);
 	PlanState  *parent = &aggstate->ss.ps;
+	Provenances *provenances = parent->state->es_provenances;
 	ExprEvalStep scratch = {0};
 	bool		isCombine = DO_AGGSPLIT_COMBINE(aggstate->aggsplit);
 	ExprSetupInfo deform = {0, 0, 0, 0, 0, NIL};
@@ -3704,7 +3751,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 		expr_setup_walker((Node *) pertrans->aggref->aggfilter,
 						  &deform);
 	}
-	ExecPushExprSetupSteps(state, &deform);
+	ExecPushExprSetupSteps(state, &deform, provenances);
 
 	/*
 	 * Emit instructions for each transition value / grouping set combination.
@@ -3728,7 +3775,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 		if (pertrans->aggref->aggfilter && !isCombine)
 		{
 			/* evaluate filter expression */
-			ExecInitExprRec(pertrans->aggref->aggfilter, state,
+			ExecInitExprRec(pertrans->aggref->aggfilter, state, provenances,
 							&state->resvalue, &state->resnull);
 			/* and jump out if false */
 			scratch.opcode = EEOP_JUMP_IF_NOT_TRUE;
@@ -3767,7 +3814,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 				 * Start from 1, since the 0th arg will be the transition
 				 * value
 				 */
-				ExecInitExprRec(source_tle->expr, state,
+				ExecInitExprRec(source_tle->expr, state, provenances,
 								&trans_fcinfo->args[argno + 1].value,
 								&trans_fcinfo->args[argno + 1].isnull);
 			}
@@ -3776,7 +3823,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 				FunctionCallInfo ds_fcinfo = pertrans->deserialfn_fcinfo;
 
 				/* evaluate argument */
-				ExecInitExprRec(source_tle->expr, state,
+				ExecInitExprRec(source_tle->expr, state, provenances,
 								&ds_fcinfo->args[0].value,
 								&ds_fcinfo->args[0].isnull);
 
@@ -3838,7 +3885,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 				 * Start from 1, since the 0th arg will be the transition
 				 * value
 				 */
-				ExecInitExprRec(source_tle->expr, state,
+				ExecInitExprRec(source_tle->expr, state, provenances,
 								&trans_fcinfo->args[argno + 1].value,
 								&trans_fcinfo->args[argno + 1].isnull);
 				argno++;
@@ -3856,7 +3903,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 
 			Assert(list_length(pertrans->aggref->args) == 1);
 
-			ExecInitExprRec(source_tle->expr, state,
+			ExecInitExprRec(source_tle->expr, state, provenances,
 							&state->resvalue,
 							&state->resnull);
 			strictnulls = &state->resnull;
@@ -3880,7 +3927,7 @@ ExecBuildAggTrans(AggState *aggstate, AggStatePerPhase phase,
 			{
 				TargetEntry *source_tle = (TargetEntry *) lfirst(arg);
 
-				ExecInitExprRec(source_tle->expr, state,
+				ExecInitExprRec(source_tle->expr, state, provenances,
 								&values[argno], &nulls[argno]);
 				argno++;
 			}
@@ -4301,6 +4348,7 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
 					PlanState *parent, uint32 init_value)
 {
 	ExprState  *state = makeNode(ExprState);
+	Provenances *provenances = parent->state->es_provenances;
 	ExprEvalStep scratch = {0};
 	NullableDatum *iresult = NULL;
 	List	   *adjust_jumps = NIL;
@@ -4315,7 +4363,7 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
 	state->parent = parent;
 
 	/* Insert setup steps as needed. */
-	ExecCreateExprSetupSteps(state, (Node *) hash_exprs);
+	ExecCreateExprSetupSteps(state, (Node *) hash_exprs, provenances);
 
 	/*
 	 * Make a place to store intermediate hash values between subsequent
@@ -4372,14 +4420,14 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(1));
 
-		fmgr_info(funcid, finfo);
+		fmgr_info_no_provenance(funcid, finfo);
 
 		/*
 		 * Build the steps to evaluate the hash function's argument, placing
 		 * the value in the 0th argument of the hash func.
 		 */
 		ExecInitExprRec(expr,
-						state,
+						state, provenances,
 						&fcinfo->args[0].value,
 						&fcinfo->args[0].isnull);
 
@@ -4540,7 +4588,7 @@ ExecBuildGroupingEqual(TupleDesc ldesc, TupleDesc rdesc,
 		/* Set up the primary fmgr lookup information */
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(2));
-		fmgr_info(foid, finfo);
+		fmgr_info_no_provenance(foid, finfo);
 		fmgr_info_set_expr(NULL, finfo);
 		InitFunctionCallInfoData(*fcinfo, finfo, 2,
 								 collid, NULL, NULL);
@@ -4676,7 +4724,7 @@ ExecBuildParamSetEqual(TupleDesc desc,
 		/* Set up the primary fmgr lookup information */
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(2));
-		fmgr_info(foid, finfo);
+		fmgr_info_no_provenance(foid, finfo);
 		fmgr_info_set_expr(NULL, finfo);
 		InitFunctionCallInfoData(*fcinfo, finfo, 2,
 								 collid, NULL, NULL);
@@ -4744,6 +4792,7 @@ ExecBuildParamSetEqual(TupleDesc desc,
  */
 static void
 ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
+				 Provenances *provenances,
 				 Datum *resv, bool *resnull,
 				 ExprEvalStep *scratch)
 {
@@ -4765,7 +4814,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 	 * Evaluate formatted_expr storing the result into
 	 * jsestate->formatted_expr.
 	 */
-	ExecInitExprRec((Expr *) jsexpr->formatted_expr, state,
+	ExecInitExprRec((Expr *) jsexpr->formatted_expr, state, provenances,
 					&jsestate->formatted_expr.value,
 					&jsestate->formatted_expr.isnull);
 
@@ -4780,7 +4829,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 	 * Evaluate pathspec expression storing the result into
 	 * jsestate->pathspec.
 	 */
-	ExecInitExprRec((Expr *) jsexpr->path_spec, state,
+	ExecInitExprRec((Expr *) jsexpr->path_spec, state, provenances,
 					&jsestate->pathspec.value,
 					&jsestate->pathspec.isnull);
 
@@ -4805,7 +4854,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		var->typid = exprType((Node *) argexpr);
 		var->typmod = exprTypmod((Node *) argexpr);
 
-		ExecInitExprRec(argexpr, state, &var->value, &var->isnull);
+		ExecInitExprRec(argexpr, state, provenances, &var->value, &var->isnull);
 
 		jsestate->args = lappend(jsestate->args, var);
 	}
@@ -4874,7 +4923,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		getTypeInputInfo(jsexpr->returning->typid, &typinput, &typioparam);
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(3));
-		fmgr_info(typinput, finfo);
+		fmgr_info_type_input(typinput, finfo);
 		fmgr_info_set_expr((Node *) jsexpr->returning, finfo);
 		InitFunctionCallInfoData(*fcinfo, finfo, 3, InvalidOid, NULL, NULL);
 
@@ -4941,7 +4990,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		saved_escontext = state->escontext;
 		state->escontext = escontext;
 		ExecInitExprRec((Expr *) jsexpr->on_error->expr,
-						state, resv, resnull);
+						state, provenances, resv, resnull);
 		state->escontext = saved_escontext;
 
 		/* Step to coerce the ON ERROR expression if needed */
@@ -5004,7 +5053,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		saved_escontext = state->escontext;
 		state->escontext = escontext;
 		ExecInitExprRec((Expr *) jsexpr->on_empty->expr,
-						state, resv, resnull);
+						state, provenances, resv, resnull);
 		state->escontext = saved_escontext;
 
 		/* Step to coerce the ON EMPTY expression if needed */

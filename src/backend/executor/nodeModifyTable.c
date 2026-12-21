@@ -778,7 +778,8 @@ ExecInitUpdateProjection(ModifyTableState *mtstate,
 								  relDesc,
 								  mtstate->ps.ps_ExprContext,
 								  resultRelInfo->ri_newTupleSlot,
-								  &mtstate->ps);
+								  &mtstate->ps,
+								  estate->es_provenances);
 
 	resultRelInfo->ri_projectNewInfoValid = true;
 }
@@ -1480,7 +1481,7 @@ ExecForPortionOfLeftovers(ModifyTableContext *context,
 	 * other types may have more.
 	 */
 
-	fmgr_info(forPortionOf->withoutPortionProc, &flinfo);
+	fmgr_info_no_provenance(forPortionOf->withoutPortionProc, &flinfo);
 	rsi.type = T_ReturnSetInfo;
 	rsi.econtext = mtstate->ps.ps_ExprContext;
 	rsi.expectedDesc = NULL;
@@ -4282,7 +4283,8 @@ ExecInitMerge(ModifyTableState *mtstate, EState *estate)
 												  relationDesc,
 												  econtext,
 												  resultRelInfo->ri_newTupleSlot,
-												  &mtstate->ps);
+												  &mtstate->ps,
+												  estate->es_provenances);
 					mtstate->mt_merge_subcommands |= MERGE_UPDATE;
 					break;
 				case CMD_DELETE:
@@ -5550,7 +5552,8 @@ ExecInitModifyTable(ModifyTable *node, EState *estate, int eflags)
 										  relationDesc,
 										  econtext,
 										  onconfl->oc_ProjSlot,
-										  &mtstate->ps);
+										  &mtstate->ps,
+										  estate->es_provenances);
 		}
 
 		/* initialize state to evaluate the WHERE clause, if any */

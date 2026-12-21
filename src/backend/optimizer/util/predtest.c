@@ -2003,7 +2003,8 @@ operator_predicate_proof(Expr *predicate, Node *clause,
 	fix_opfuncids((Node *) test_expr);
 
 	/* Prepare it for execution */
-	test_exprstate = ExecInitExpr(test_expr, NULL);
+	test_exprstate = ExecInitExprWithParams(test_expr, NULL,
+											estate->es_provenances);
 
 	/* And execute it. */
 	test_result = ExecEvalExprSwitchContext(test_exprstate,

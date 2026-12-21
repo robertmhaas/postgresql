@@ -475,7 +475,7 @@ match_pattern_prefix(Node *leftop,
 	 */
 	if (!op_in_opfamily(ltopr, opfamily))
 		return result;
-	fmgr_info(get_opcode(ltopr), &ltproc);
+	fmgr_info_no_provenance(get_opcode(ltopr), &ltproc);
 	greaterstr = make_greater_string(prefix, &ltproc, indexcollation);
 	if (greaterstr)
 	{
@@ -692,7 +692,7 @@ patternsel_common(PlannerInfo *root,
 		/* Try to use the histogram entries to get selectivity */
 		if (!OidIsValid(opfuncid))
 			opfuncid = get_opcode(oprid);
-		fmgr_info(opfuncid, &opproc);
+		fmgr_info_no_provenance(opfuncid, &opproc);
 
 		selec = histogram_selectivity(&vardata, &opproc, collation,
 									  constval, true,
@@ -1331,7 +1331,7 @@ prefix_selectivity(PlannerInfo *root, VariableStatData *vardata,
 	Selectivity eq_sel;
 
 	/* Estimate the selectivity of "x >= prefix" */
-	fmgr_info(get_opcode(geopr), &opproc);
+	fmgr_info_no_provenance(get_opcode(geopr), &opproc);
 
 	prefixsel = ineq_histogram_selectivity(root, vardata,
 										   geopr, &opproc, true, true,
@@ -1348,7 +1348,7 @@ prefix_selectivity(PlannerInfo *root, VariableStatData *vardata,
 	/*
 	 * If we can create a string larger than the prefix, say "x < greaterstr".
 	 */
-	fmgr_info(get_opcode(ltopr), &opproc);
+	fmgr_info_no_provenance(get_opcode(ltopr), &opproc);
 	greaterstrcon = make_greater_string(prefixcon, &opproc, collation);
 	if (greaterstrcon)
 	{

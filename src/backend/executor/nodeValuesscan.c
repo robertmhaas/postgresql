@@ -125,7 +125,14 @@ ValuesNext(ValuesScanState *node)
 			 * of the expressions, which is a win, because they're only going
 			 * to be used once under normal circumstances.
 			 */
-			exprstatelist = ExecInitExprList(exprlist, NULL);
+			foreach_ptr(Expr, expr, exprlist)
+			{
+				ExprState  *exprstate;
+
+				exprstate = ExecInitExprWithParams(expr, NULL,
+												   estate->es_provenances);
+				exprstatelist = lappend(exprstatelist, exprstate);
+			}
 		}
 
 		/* parser should have checked all sublists are the same length */
