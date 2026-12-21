@@ -30,6 +30,15 @@ CREATE FUNCTION evil_gt(int4, int4) RETURNS bool
 	AS 'test_provenance', 'prov_int4_gt' LANGUAGE C STRICT IMMUTABLE;
 CREATE FUNCTION evil_trigger() RETURNS trigger
 	AS 'test_provenance', 'prov_trigger' LANGUAGE C;
+CREATE FUNCTION evil_pl(int4, int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4_pl' LANGUAGE C STRICT;
+CREATE FUNCTION evil_srf(int4) RETURNS SETOF int4
+	AS 'test_provenance', 'prov_int4_srf' LANGUAGE C STRICT;
+CREATE PROCEDURE evil_procedure(int4)
+	AS 'test_provenance', 'prov_int4' LANGUAGE C;
+ALTER FUNCTION evil_pl(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_srf(int4) OWNER TO regress_evil;
+ALTER PROCEDURE evil_procedure(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_f(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_immutable(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_eq(int4, int4) OWNER TO regress_evil;
@@ -56,6 +65,61 @@ NOTICE:  evil_f: session (role: regress_alice)
  evil_f 
 --------
       1
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
+-- Other calls that alice wrote: a function in FROM, a set-returning function
+-- in FROM and in the select list, and a procedure
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM evil_f(1);
+NOTICE:  evil_f: session (role: regress_alice)
+ evil_f 
+--------
+      1
+(1 row)
+
+SELECT * FROM evil_srf(1);
+NOTICE:  evil_srf: session (role: regress_alice)
+ evil_srf 
+----------
+        1
+(1 row)
+
+SELECT evil_srf(a) FROM t;
+NOTICE:  evil_srf: session (role: regress_alice)
+ evil_srf 
+----------
+        1
+(1 row)
+
+CALL evil_procedure(1);
+NOTICE:  evil_procedure: session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- wonderful's aggregate, whose transition and final functions are evil's,
+-- used as an aggregate and as a window function
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE AGGREGATE wonderful_sum(int4) (sfunc = evil_pl, stype = int4,
+									  finalfunc = evil_f, initcond = '0');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_sum(a) FROM t;
+NOTICE:  evil_pl: function wonderful_sum(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_sum(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_sum 
+---------------
+             1
+(1 row)
+
+SELECT wonderful_sum(a) OVER () FROM t;
+NOTICE:  evil_pl: function wonderful_sum(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_sum(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_sum 
+---------------
+             1
 (1 row)
 
 RESET SESSION AUTHORIZATION;
@@ -461,7 +525,7 @@ NOTICE:  evil_ne: operator !===(integer,integer) (role: regress_evil) <- operato
 
 RESET SESSION AUTHORIZATION;
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 42 other objects
+NOTICE:  drop cascades to 46 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -469,8 +533,12 @@ drop cascades to function evil_ne(integer,integer)
 drop cascades to function evil_lt(integer,integer)
 drop cascades to function evil_gt(integer,integer)
 drop cascades to function evil_trigger()
+drop cascades to function evil_pl(integer,integer)
+drop cascades to function evil_srf(integer)
+drop cascades to function evil_procedure(integer)
 drop cascades to function wonderful_eq(integer,integer)
 drop cascades to table t
+drop cascades to function wonderful_sum(integer)
 drop cascades to view wonderful_view
 drop cascades to view fantastic_view
 drop cascades to view wonderful_outer_view

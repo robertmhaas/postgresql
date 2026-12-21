@@ -22,11 +22,13 @@
 #include "catalog/pg_authid_d.h"
 #include "commands/trigger.h"
 #include "fmgr.h"
+#include "funcapi.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "nodes/provenance.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
+#include "utils/tuplestore.h"
 
 PG_MODULE_MAGIC;
 
@@ -37,6 +39,8 @@ PG_FUNCTION_INFO_V1(prov_int4_lt);
 PG_FUNCTION_INFO_V1(prov_int4_gt);
 PG_FUNCTION_INFO_V1(prov_int4_in);
 PG_FUNCTION_INFO_V1(prov_int4_out);
+PG_FUNCTION_INFO_V1(prov_int4_pl);
+PG_FUNCTION_INFO_V1(prov_int4_srf);
 PG_FUNCTION_INFO_V1(prov_trigger);
 
 static void report_provenance(FunctionCallInfo fcinfo);
@@ -98,6 +102,34 @@ prov_int4_out(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	return DirectFunctionCall1(int4out, PG_GETARG_DATUM(0));
+}
+
+/*
+ * Addition, for use as an aggregate's transition function.
+ */
+Datum
+prov_int4_pl(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_INT32(PG_GETARG_INT32(0) + PG_GETARG_INT32(1));
+}
+
+/*
+ * Return the argument as a set of one row.
+ */
+Datum
+prov_int4_srf(PG_FUNCTION_ARGS)
+{
+	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
+	Datum		value = PG_GETARG_DATUM(0);
+	bool		isnull = false;
+
+	report_provenance(fcinfo);
+
+	InitMaterializedSRF(fcinfo, MAT_SRF_USE_EXPECTED_DESC);
+	tuplestore_putvalues(rsinfo->setResult, rsinfo->setDesc, &value, &isnull);
+
+	return (Datum) 0;
 }
 
 /*

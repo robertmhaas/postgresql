@@ -2805,8 +2805,9 @@ ExecInitWindowAgg(WindowAgg *node, EState *estate, int eflags)
 			init_notnull_info(winobj, perfuncstate);
 
 			/* It's a real window function, so set up to call it. */
-			fmgr_info_cxt_no_provenance(wfunc->winfnoid, &perfuncstate->flinfo,
-										econtext->ecxt_per_query_memory);
+			fmgr_info_cxt(wfunc->winfnoid, &perfuncstate->flinfo,
+						  econtext->ecxt_per_query_memory,
+						  estate->es_provenances, wfunc->pidx);
 			fmgr_info_set_expr((Node *) wfunc, &perfuncstate->flinfo);
 		}
 	}
@@ -2958,6 +2959,7 @@ initialize_peragg(WindowAggState *winstate, WindowFunc *wfunc,
 	int			i;
 	ListCell   *lc;
 	Oid			aggOwner = get_func_owner(wfunc->winfnoid);
+	Provenances *provenances = winstate->ss.ps.state->es_provenances;
 	ProvenanceIndex agg_pidx;
 
 	numArguments = list_length(wfunc->args);
@@ -3073,7 +3075,7 @@ initialize_peragg(WindowAggState *winstate, WindowFunc *wfunc,
 						format_procedure(wfunc->winfnoid))));
 
 	/* Extend provenance chain for aggregate's pg_proc entry. */
-	agg_pidx = ProvenanceForFunction(winstate->ss.ps.state->es_provenances,
+	agg_pidx = ProvenanceForFunction(provenances,
 									 wfunc->winfnoid, aggOwner, wfunc->pidx);
 
 	/* Detect how many arguments to pass to the finalfn */
@@ -3102,12 +3104,13 @@ initialize_peragg(WindowAggState *winstate, WindowFunc *wfunc,
 								 agg_pidx);
 
 	/* set up infrastructure for calling the transfn(s) and finalfn */
-	fmgr_info_no_provenance(transfn_oid, &peraggstate->transfn);
+	fmgr_info(transfn_oid, &peraggstate->transfn, provenances, agg_pidx);
 	fmgr_info_set_expr((Node *) transfnexpr, &peraggstate->transfn);
 
 	if (OidIsValid(invtransfn_oid))
 	{
-		fmgr_info_no_provenance(invtransfn_oid, &peraggstate->invtransfn);
+		fmgr_info(invtransfn_oid, &peraggstate->invtransfn,
+				  provenances, agg_pidx);
 		fmgr_info_set_expr((Node *) invtransfnexpr, &peraggstate->invtransfn);
 	}
 
@@ -3121,7 +3124,7 @@ initialize_peragg(WindowAggState *winstate, WindowFunc *wfunc,
 									 finalfn_oid,
 									 &finalfnexpr,
 									 agg_pidx);
-		fmgr_info_no_provenance(finalfn_oid, &peraggstate->finalfn);
+		fmgr_info(finalfn_oid, &peraggstate->finalfn, provenances, agg_pidx);
 		fmgr_info_set_expr((Node *) finalfnexpr, &peraggstate->finalfn);
 	}
 

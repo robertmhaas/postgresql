@@ -35,7 +35,8 @@
 
 
 /* static function decls */
-static void init_sexpr(Oid foid, Oid input_collation, Expr *node,
+static void init_sexpr(Oid foid, Oid input_collation, ProvenanceIndex pidx,
+					   Expr *node,
 					   SetExprState *sexpr, PlanState *parent,
 					   MemoryContext sexprCxt, bool allowSRF, bool needDescForSRF);
 static void ShutdownSetExpr(Datum arg);
@@ -79,8 +80,9 @@ ExecInitTableFunctionResult(Expr *expr,
 		state->funcReturnsSet = func->funcretset;
 		state->args = ExecInitExprList(func->args, parent);
 
-		init_sexpr(func->funcid, func->inputcollid, expr, state, parent,
-				   econtext->ecxt_per_query_memory, func->funcretset, false);
+		init_sexpr(func->funcid, func->inputcollid, func->pidx, expr, state,
+				   parent, econtext->ecxt_per_query_memory, func->funcretset,
+				   false);
 	}
 	else
 	{
@@ -461,15 +463,19 @@ ExecInitFunctionResultSet(Expr *expr,
 		FuncExpr   *func = (FuncExpr *) expr;
 
 		state->args = ExecInitExprList(func->args, parent);
-		init_sexpr(func->funcid, func->inputcollid, expr, state, parent,
-				   econtext->ecxt_per_query_memory, true, true);
+		init_sexpr(func->funcid, func->inputcollid, func->pidx, expr, state,
+				   parent, econtext->ecxt_per_query_memory, true, true);
 	}
 	else if (IsA(expr, OpExpr))
 	{
 		OpExpr	   *op = (OpExpr *) expr;
+		Provenances *provenances = parent->state->es_provenances;
+		ProvenanceIndex pidx;
 
 		state->args = ExecInitExprList(op->args, parent);
-		init_sexpr(op->opfuncid, op->inputcollid, expr, state, parent,
+		pidx = ProvenanceForOperatorFunction(provenances, op->opno,
+											 op->oprowner, op->pidx);
+		init_sexpr(op->opfuncid, op->inputcollid, pidx, expr, state, parent,
 				   econtext->ecxt_per_query_memory, true, true);
 	}
 	else
@@ -695,7 +701,7 @@ restart:
  * init_sexpr - initialize a SetExprState node during first use
  */
 static void
-init_sexpr(Oid foid, Oid input_collation, Expr *node,
+init_sexpr(Oid foid, Oid input_collation, ProvenanceIndex pidx, Expr *node,
 		   SetExprState *sexpr, PlanState *parent,
 		   MemoryContext sexprCxt, bool allowSRF, bool needDescForSRF)
 {
@@ -723,7 +729,8 @@ init_sexpr(Oid foid, Oid input_collation, Expr *node,
 							   FUNC_MAX_ARGS)));
 
 	/* Set up the primary fmgr lookup information */
-	fmgr_info_cxt_no_provenance(foid, &(sexpr->func), sexprCxt);
+	fmgr_info_cxt(foid, &(sexpr->func), sexprCxt,
+				  parent->state->es_provenances, pidx);
 	fmgr_info_set_expr((Node *) sexpr->expr, &(sexpr->func));
 
 	/* Initialize the function call parameter struct as well */

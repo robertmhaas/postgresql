@@ -116,7 +116,7 @@ SendFunctionResult(Datum retval, bool isnull, Oid rettype, int16 format)
  * function 'func_id'.
  */
 static void
-fetch_fp_info(Oid func_id, struct fp_info *fip)
+fetch_fp_info(Oid func_id, struct fp_info *fip, Provenances *provenances)
 {
 	HeapTuple	func_htp;
 	Form_pg_proc pp;
@@ -160,7 +160,7 @@ fetch_fp_info(Oid func_id, struct fp_info *fip)
 
 	ReleaseSysCache(func_htp);
 
-	fmgr_info_no_provenance(func_id, &fip->flinfo);
+	fmgr_info(func_id, &fip->flinfo, provenances, 0);
 
 	/*
 	 * This must be last!
@@ -224,7 +224,7 @@ HandleFunctionRequest(StringInfo msgBuf)
 	 * just do the lookups on every call.
 	 */
 	fip = &my_fp;
-	fetch_fp_info(fid, fip);
+	fetch_fp_info(fid, fip, InitProvenancesForSession());
 
 	/* Log as soon as we have the function OID and name */
 	if (log_statement == LOGSTMT_ALL)

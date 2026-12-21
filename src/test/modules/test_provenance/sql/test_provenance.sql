@@ -33,6 +33,15 @@ CREATE FUNCTION evil_gt(int4, int4) RETURNS bool
 	AS 'test_provenance', 'prov_int4_gt' LANGUAGE C STRICT IMMUTABLE;
 CREATE FUNCTION evil_trigger() RETURNS trigger
 	AS 'test_provenance', 'prov_trigger' LANGUAGE C;
+CREATE FUNCTION evil_pl(int4, int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4_pl' LANGUAGE C STRICT;
+CREATE FUNCTION evil_srf(int4) RETURNS SETOF int4
+	AS 'test_provenance', 'prov_int4_srf' LANGUAGE C STRICT;
+CREATE PROCEDURE evil_procedure(int4)
+	AS 'test_provenance', 'prov_int4' LANGUAGE C;
+ALTER FUNCTION evil_pl(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_srf(int4) OWNER TO regress_evil;
+ALTER PROCEDURE evil_procedure(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_f(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_immutable(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_eq(int4, int4) OWNER TO regress_evil;
@@ -58,6 +67,31 @@ RESET SESSION AUTHORIZATION;
 --
 SET SESSION AUTHORIZATION regress_alice;
 SELECT evil_f(a) FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
+-- Other calls that alice wrote: a function in FROM, a set-returning function
+-- in FROM and in the select list, and a procedure
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM evil_f(1);
+SELECT * FROM evil_srf(1);
+SELECT evil_srf(a) FROM t;
+CALL evil_procedure(1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- wonderful's aggregate, whose transition and final functions are evil's,
+-- used as an aggregate and as a window function
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE AGGREGATE wonderful_sum(int4) (sfunc = evil_pl, stype = int4,
+									  finalfunc = evil_f, initcond = '0');
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_sum(a) FROM t;
+SELECT wonderful_sum(a) OVER () FROM t;
 RESET SESSION AUTHORIZATION;
 
 --
