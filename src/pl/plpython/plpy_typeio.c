@@ -408,6 +408,29 @@ PLy_output_setup_func(PLyObToDatum *arg, MemoryContext arg_mcxt,
 }
 
 /*
+ * Get the Provenances object for the type output functions that we call.
+ *
+ * We keep the function lookup data for longer than any one call, so those
+ * functions can't be given the provenance of whatever called us.  Instead,
+ * their provenance starts with a system provenance of our own.
+ */
+static Provenances *
+PLy_output_provenances(void)
+{
+	static Provenances *provenances = NULL;
+
+	if (provenances == NULL)
+	{
+		ProvenanceKind kind;
+
+		kind = RegisterSystemProvenance("PL/Python output function");
+		provenances = InitProvenancesForSystem(kind);
+	}
+
+	return provenances;
+}
+
+/*
  * Recursively initialize the PLyDatumToOb structure(s) needed to construct
  * a Python value from a SQL value of the specified typeOid/typmod.
  * (But note that at this point we may have RECORDOID/-1, ie, an indeterminate
@@ -424,6 +447,9 @@ PLy_input_setup_func(PLyDatumToOb *arg, MemoryContext arg_mcxt,
 	Oid			trfuncid;
 	Oid			typoutput;
 	bool		typisvarlena;
+	Oid			typowner;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	/* Since this is recursive, it could theoretically be driven to overflow */
 	check_stack_depth();
@@ -534,8 +560,13 @@ PLy_input_setup_func(PLyDatumToOb *arg, MemoryContext arg_mcxt,
 				break;
 			default:
 				arg->func = PLyUnicode_FromScalar;
-				getTypeOutputInfo(typeOid, &typoutput, &typisvarlena);
-				fmgr_info_cxt_no_provenance(typoutput, &arg->scalar.typfunc, arg_mcxt);
+				getTypeOutputInfoAndOwner(typeOid, &typoutput, &typisvarlena,
+										  &typowner);
+				provenances = PLy_output_provenances();
+				pidx = ProvenanceForOutputFunction(provenances, typeOid,
+												   typowner, 0);
+				fmgr_info_cxt(typoutput, &arg->scalar.typfunc, arg_mcxt,
+							  provenances, pidx);
 				break;
 		}
 	}

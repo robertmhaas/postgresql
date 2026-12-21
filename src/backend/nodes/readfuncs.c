@@ -623,8 +623,13 @@ _readProvenances(void)
 		if (token == NULL || length != 1 || token[0] != '(')
 			elog(ERROR, "expected ( at start of ProvenanceEntry");
 
+		/* A registered kind was written as its name. */
 		token = pg_strtok(&length);
-		pentry->prov_kind = (ProvenanceKind) atoi(token);
+		if (isdigit((unsigned char) token[0]))
+			pentry->prov_kind = atoi(token);
+		else
+			pentry->prov_kind =
+				RegisterSystemProvenance(debackslash(token, length));
 		token = pg_strtok(&length);
 		pentry->prov_object_id = atooid(token);
 		token = pg_strtok(&length);

@@ -747,8 +747,19 @@ _outProvenances(StringInfo str, const Provenances *node)
 		 * Putting parentheses around each group makes this look nicer when
 		 * pretty-printed without adding much bulk.
 		 */
-		appendStringInfo(str, " (%d %u %u %d %u)",
-						 (int) pentry->prov_kind,
+		appendStringInfoString(str, " (");
+
+		/*
+		 * The number of a registered kind is only meaningful in this backend,
+		 * so write its name instead.  outToken ensures that a name can't be
+		 * mistaken for a number.
+		 */
+		if (pentry->prov_kind >= PROVENANCE_FIRST_REGISTERED)
+			outToken(str, GetRegisteredProvenanceName(pentry->prov_kind));
+		else
+			appendStringInfo(str, "%d", pentry->prov_kind);
+
+		appendStringInfo(str, " %u %u %d %u)",
 						 pentry->prov_object_id,
 						 pentry->prov_role_id,
 						 pentry->prov_parent_index,

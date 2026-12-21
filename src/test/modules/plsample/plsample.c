@@ -86,6 +86,29 @@ plsample_call_handler(PG_FUNCTION_ARGS)
 }
 
 /*
+ * Get the Provenances object for the type output functions that we call.
+ *
+ * We keep the function lookup data for longer than any one call, so those
+ * functions can't be given the provenance of whatever called us.  Instead,
+ * their provenance starts with a system provenance of our own.
+ */
+static Provenances *
+plsample_output_provenances(void)
+{
+	static Provenances *provenances = NULL;
+
+	if (provenances == NULL)
+	{
+		ProvenanceKind kind;
+
+		kind = RegisterSystemProvenance("PL/Sample output function");
+		provenances = InitProvenancesForSystem(kind);
+	}
+
+	return provenances;
+}
+
+/*
  * plsample_func_handler
  *
  * Function called by the call handler for function execution.
@@ -152,6 +175,8 @@ plsample_func_handler(PG_FUNCTION_ARGS)
 	for (int i = 0; i < numargs; i++)
 	{
 		Oid			argtype = pl_struct->proargtypes.values[i];
+		Provenances *provenances = plsample_output_provenances();
+		ProvenanceIndex pidx;
 		char	   *value;
 
 		type_tuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(argtype));
@@ -159,7 +184,10 @@ plsample_func_handler(PG_FUNCTION_ARGS)
 			elog(ERROR, "cache lookup failed for type %u", argtype);
 
 		type_struct = (Form_pg_type) GETSTRUCT(type_tuple);
-		fmgr_info_cxt_no_provenance(type_struct->typoutput, &(arg_out_func[i]), proc_cxt);
+		pidx = ProvenanceForOutputFunction(provenances, argtype,
+										   type_struct->typowner, 0);
+		fmgr_info_cxt(type_struct->typoutput, &(arg_out_func[i]), proc_cxt,
+					  provenances, pidx);
 		ReleaseSysCache(type_tuple);
 
 		value = OutputFunctionCall(&arg_out_func[i], fcinfo->args[i].value);

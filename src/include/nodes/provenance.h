@@ -76,8 +76,13 @@
  * the bootstrap superuser. A system provenance normally descends from some
  * other provenance, but a few are allowed to be the root of a chain; see
  * GetSystemProvenances().
+ *
+ * These are the built-in kinds.  A loadable module can add system provenances
+ * of its own with RegisterSystemProvenance(), so a ProvenanceKind is an
+ * integer that can hold either one of these or a registered kind, all of
+ * which are numbered from PROVENANCE_FIRST_REGISTERED.
  */
-typedef enum ProvenanceKind
+typedef enum BuiltinProvenanceKind
 {
 	PROVENANCE_ATTRDEFAULT,		/* pg_attrdef */
 	PROVENANCE_CAST,			/* pg_cast */
@@ -107,7 +112,10 @@ typedef enum ProvenanceKind
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
 	PROVENANCE_TYPE,			/* pg_type */
-} ProvenanceKind;
+	PROVENANCE_FIRST_REGISTERED,
+} BuiltinProvenanceKind;
+
+typedef int ProvenanceKind;
 
 /*
  * An index into a Provenances object.
@@ -212,7 +220,10 @@ extern Provenances *InitProvenancesForCache(ProvenanceKind kind,
 extern Provenances *InitProvenancesForFunctionCall(FunctionCallInfo fcinfo);
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
+extern Provenances *InitProvenancesForSystem(ProvenanceKind kind);
 extern Provenances *GetSystemProvenances(ProvenanceKind kind);
+extern ProvenanceKind RegisterSystemProvenance(const char *name);
+extern const char *GetRegisteredProvenanceName(ProvenanceKind kind);
 extern ProvenanceIndex GetProvenance(Provenances *provenances,
 									 ProvenanceKind kind, Oid object_id,
 									 Oid role_id,

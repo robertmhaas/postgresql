@@ -38,6 +38,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/syscache.h"
 
 #define		INITIAL_NUM_PROVENANCE_ENTRIES		8
@@ -55,6 +56,21 @@ static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
  *
  * max_length is zero to mark these as read-only; see ProvenancesAreShared.
  */
+/*
+ * A system provenance registered by a loadable module, with the shared
+ * Provenances object whose root it is.
+ */
+typedef struct RegisteredProvenance
+{
+	char	   *name;
+	ProvenanceEntry entry;
+	Provenances provenances;
+} RegisteredProvenance;
+
+static RegisteredProvenance **registered_provenances = NULL;
+static int	num_registered_provenances = 0;
+static int	max_registered_provenances = 0;
+
 static ProvenanceEntry hard_coded_entry = {
 	.prov_kind = PROVENANCE_SYSTEM_HARD_CODED,
 	.prov_object_id = InvalidOid,
@@ -370,6 +386,25 @@ InitProvenancesForSubscription(Oid suboid, Oid subowner)
 }
 
 /*
+ * Initialize a Provenances object whose root is the given system provenance.
+ *
+ * Unlike what GetSystemProvenances returns, this can be extended.  It lasts
+ * for the life of the backend, since it is meant for function lookup data
+ * that outlives any one query.
+ */
+Provenances *
+InitProvenancesForSystem(ProvenanceKind kind)
+{
+	MemoryContext oldcontext = MemoryContextSwitchTo(TopMemoryContext);
+	Provenances *provenances;
+
+	provenances = InitProvenances(GetSystemProvenances(kind), 0);
+	MemoryContextSwitchTo(oldcontext);
+
+	return provenances;
+}
+
+/*
  * Get the shared Provenances object whose root is the given system provenance.
  *
  * Most chains trace back to a session, but in a few cases we knowingly cut
@@ -390,11 +425,15 @@ InitProvenancesForSubscription(Oid suboid, Oid subowner)
  * the choice and no chain is at hand, such as the comparison function in a
  * scan key for a system catalog.
  *
+ * Any system provenance that a loadable module has registered can be a root.
+ *
  * The result is read-only and must not be freed.
  */
 Provenances *
 GetSystemProvenances(ProvenanceKind kind)
 {
+	int			n = kind - PROVENANCE_FIRST_REGISTERED;
+
 	switch (kind)
 	{
 		case PROVENANCE_SYSTEM_HARD_CODED:
@@ -407,7 +446,91 @@ GetSystemProvenances(ProvenanceKind kind)
 			break;
 	}
 
-	elog(ERROR, "provenance kind %d cannot be the root of a chain", (int) kind);
+	if (n >= 0 && n < num_registered_provenances)
+		return &registered_provenances[n]->provenances;
+
+	elog(ERROR, "provenance kind %d cannot be the root of a chain", kind);
+}
+
+/*
+ * Register a system provenance on behalf of a loadable module.
+ *
+ * This is for code outside core that is part of the trusted computing base
+ * in the same way that the planner is: a procedural language's handler, for
+ * example.  'name' identifies the provenance and is also how it is described
+ * to the user.  Registering the same name again returns the same kind, but
+ * the number is only meaningful within this backend.
+ */
+ProvenanceKind
+RegisterSystemProvenance(const char *name)
+{
+	RegisteredProvenance *registered;
+	ProvenanceKind kind;
+
+	if (name[0] == '\0')
+		elog(ERROR, "system provenance name must not be empty");
+
+	for (int i = 0; i < num_registered_provenances; i++)
+	{
+		if (strcmp(registered_provenances[i]->name, name) == 0)
+			return PROVENANCE_FIRST_REGISTERED + i;
+	}
+
+	if (num_registered_provenances >= max_registered_provenances)
+	{
+		if (max_registered_provenances == 0)
+		{
+			max_registered_provenances = 8;
+			registered_provenances =
+				MemoryContextAlloc(TopMemoryContext,
+								   max_registered_provenances *
+								   sizeof(RegisteredProvenance *));
+		}
+		else
+		{
+			max_registered_provenances *= 2;
+			registered_provenances =
+				repalloc_array(registered_provenances,
+							   RegisteredProvenance *,
+							   max_registered_provenances);
+		}
+	}
+
+	kind = PROVENANCE_FIRST_REGISTERED + num_registered_provenances;
+
+	registered = MemoryContextAllocZero(TopMemoryContext,
+										sizeof(RegisteredProvenance));
+	registered->name = MemoryContextStrdup(TopMemoryContext, name);
+	registered->entry.prov_kind = kind;
+	registered->entry.prov_object_id = InvalidOid;
+	registered->entry.prov_role_id = BOOTSTRAP_SUPERUSERID;
+	registered->entry.prov_parent_index = 0;
+	registered->entry.prov_sole_role_id = BOOTSTRAP_SUPERUSERID;
+	registered->provenances.type = T_Provenances;
+	registered->provenances.length = 1;
+	registered->provenances.max_length = 0;
+	registered->provenances.entries = &registered->entry;
+
+	registered_provenances[num_registered_provenances++] = registered;
+
+	return kind;
+}
+
+/*
+ * Get the name under which a system provenance was registered.
+ *
+ * When a Provenances object is written out, a registered kind is identified
+ * by this, since its number might mean something else to the reader.
+ */
+const char *
+GetRegisteredProvenanceName(ProvenanceKind kind)
+{
+	int			n = kind - PROVENANCE_FIRST_REGISTERED;
+
+	if (n < 0 || n >= num_registered_provenances)
+		elog(ERROR, "unexpected provenance kind: %d", kind);
+
+	return registered_provenances[n]->name;
 }
 
 /*
@@ -681,7 +804,10 @@ AppendProvenances(Provenances *provenances, Provenances *new_provenances,
 char *
 DescribeProvenance(ProvenanceKind kind, Oid object_id)
 {
-	switch (kind)
+	if (kind >= PROVENANCE_FIRST_REGISTERED)
+		return pstrdup(GetRegisteredProvenanceName(kind));
+
+	switch ((BuiltinProvenanceKind) kind)
 	{
 		case PROVENANCE_SESSION:
 			return pstrdup(_("session"));
@@ -720,6 +846,9 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_TRIGGER:
 		case PROVENANCE_TYPE:
 			return DescribeObjectProvenance(kind, object_id);
+
+		case PROVENANCE_FIRST_REGISTERED:
+			break;
 	}
 
 	elog(ERROR, "unexpected provenance kind: %d", (int) kind);

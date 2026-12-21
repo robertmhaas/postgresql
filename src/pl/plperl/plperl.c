@@ -1479,6 +1479,29 @@ plperl_sv_to_literal(SV *sv, char *fqtypename)
 }
 
 /*
+ * Get the Provenances object for the type output functions that we call.
+ *
+ * We keep the function lookup data for longer than any one call, so those
+ * functions can't be given the provenance of whatever called us.  Instead,
+ * their provenance starts with a system provenance of our own.
+ */
+static Provenances *
+plperl_output_provenances(void)
+{
+	static Provenances *provenances = NULL;
+
+	if (provenances == NULL)
+	{
+		ProvenanceKind kind;
+
+		kind = RegisterSystemProvenance("PL/Perl output function");
+		provenances = InitProvenancesForSystem(kind);
+	}
+
+	return provenances;
+}
+
+/*
  * Convert PostgreSQL array datum to a perl array reference.
  *
  * typid is arg's OID, which must be an array type.
@@ -1523,7 +1546,14 @@ plperl_ref_from_pg_array(Datum arg, Oid typid)
 	if (OidIsValid(transform_funcid))
 		fmgr_info_no_provenance(transform_funcid, &info->transform_proc);
 	else
-		fmgr_info_no_provenance(typoutputfunc, &info->proc);
+	{
+		Provenances *provenances = plperl_output_provenances();
+		ProvenanceIndex pidx;
+
+		pidx = ProvenanceForOutputFunction(provenances, elementtype,
+										   get_typowner(elementtype), 0);
+		fmgr_info(typoutputfunc, &info->proc, provenances, pidx);
+	}
 
 	info->elem_is_rowtype = type_is_rowtype(elementtype);
 
@@ -2919,10 +2949,16 @@ compile_plperl_function(Oid fn_oid, bool is_trigger, bool is_event_trigger)
 					prodesc->arg_is_rowtype[i] = true;
 				else
 				{
+					Provenances *provenances = plperl_output_provenances();
+					ProvenanceIndex pidx;
+
 					prodesc->arg_is_rowtype[i] = false;
-					fmgr_info_cxt_no_provenance(typeStruct->typoutput,
-												&(prodesc->arg_out_func[i]),
-												proc_cxt);
+					pidx = ProvenanceForOutputFunction(provenances, argtype,
+													   typeStruct->typowner,
+													   0);
+					fmgr_info_cxt(typeStruct->typoutput,
+								  &(prodesc->arg_out_func[i]),
+								  proc_cxt, provenances, pidx);
 				}
 
 				/* Identify array-type arguments */

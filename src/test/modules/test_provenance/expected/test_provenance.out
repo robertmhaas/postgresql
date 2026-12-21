@@ -468,6 +468,26 @@ NOTICE:  evil_int_out: no provenance
 
 RESET SESSION AUTHORIZATION;
 --
+-- A procedural language converts an argument to text with the type's output
+-- function.  It keeps the function lookup data for longer than one call, so
+-- the chain starts at a system provenance that the language has registered.
+--
+CREATE EXTENSION plsample;
+CREATE FUNCTION wonderful_plsample(v evil_int) RETURNS text
+	LANGUAGE plsample AS 'body';
+ALTER FUNCTION wonderful_plsample(evil_int) OWNER TO regress_wonderful;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plsample(v) FROM alice_values;
+NOTICE:  source text of function "wonderful_plsample": body
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- PL/Sample output function (bootstrap superuser)
+NOTICE:  argument: 0; name: v; value: 5
+ wonderful_plsample 
+--------------------
+ body
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- fantastic's row security policy on a table of alice's
 --
 SET SESSION AUTHORIZATION regress_fantastic;
@@ -595,8 +615,28 @@ NOTICE:  wonderful_eq: operator ====(integer,integer) (role: regress_wonderful) 
 RESET enable_seqscan;
 RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
+--
+-- A system provenance that some extension has registered is written out by
+-- name, since its number means nothing in another backend.
+--
+CREATE FUNCTION registered_round_trip(text) RETURNS text
+	AS 'test_provenance', 'prov_registered_round_trip' LANGUAGE C STRICT;
+SELECT registered_round_trip('test provenance');
+                                        registered_round_trip                                        
+-----------------------------------------------------------------------------------------------------
+ function registered_round_trip(text) (bootstrap superuser) <- test provenance (bootstrap superuser)
+(1 row)
+
+SELECT registered_round_trip('9 lives (and "more")');
+                                          registered_round_trip                                           
+----------------------------------------------------------------------------------------------------------
+ function registered_round_trip(text) (bootstrap superuser) <- 9 lives (and "more") (bootstrap superuser)
+(1 row)
+
+SELECT registered_round_trip('');
+ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 50 other objects
+NOTICE:  drop cascades to 52 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -636,6 +676,7 @@ drop cascades to function evil_int_out(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
 drop cascades to table alice_values
+drop cascades to function wonderful_plsample(evil_int)
 drop cascades to table fantastic_rls
 drop cascades to view wonderful_rls_view
 drop cascades to view wonderful_updatable
@@ -647,4 +688,6 @@ drop cascades to operator <<<=(integer,integer)
 drop cascades to operator >>>=(integer,integer)
 drop cascades to operator family prov_int4_ops for access method btree
 drop cascades to table alice_partial
+drop cascades to function registered_round_trip(text)
+DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

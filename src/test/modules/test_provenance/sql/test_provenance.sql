@@ -326,6 +326,20 @@ SELECT v FROM alice_values;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A procedural language converts an argument to text with the type's output
+-- function.  It keeps the function lookup data for longer than one call, so
+-- the chain starts at a system provenance that the language has registered.
+--
+CREATE EXTENSION plsample;
+CREATE FUNCTION wonderful_plsample(v evil_int) RETURNS text
+	LANGUAGE plsample AS 'body';
+ALTER FUNCTION wonderful_plsample(evil_int) OWNER TO regress_wonderful;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plsample(v) FROM alice_values;
+RESET SESSION AUTHORIZATION;
+
+--
 -- fantastic's row security policy on a table of alice's
 --
 SET SESSION AUTHORIZATION regress_fantastic;
@@ -410,5 +424,16 @@ RESET enable_seqscan;
 RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
 
+--
+-- A system provenance that some extension has registered is written out by
+-- name, since its number means nothing in another backend.
+--
+CREATE FUNCTION registered_round_trip(text) RETURNS text
+	AS 'test_provenance', 'prov_registered_round_trip' LANGUAGE C STRICT;
+SELECT registered_round_trip('test provenance');
+SELECT registered_round_trip('9 lives (and "more")');
+SELECT registered_round_trip('');
+
 DROP SCHEMA prov CASCADE;
+DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

@@ -369,6 +369,7 @@ BufferStrategyControl
 BufferTag
 BufferUsage
 BuildAccumulator
+BuiltinProvenanceKind
 BuiltinScript
 BulkInsertState
 BulkInsertStateData
@@ -2593,6 +2594,7 @@ RegProcedure
 Regis
 RegisNode
 RegisteredBgWorker
+RegisteredProvenance
 ReindexErrorInfo
 ReindexIndexInfo
 ReindexObjectType

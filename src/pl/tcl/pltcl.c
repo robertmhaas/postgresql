@@ -1410,6 +1410,29 @@ throw_tcl_error(Tcl_Interp *interp, const char *proname)
 }
 
 
+/*
+ * Get the Provenances object for the type output functions that we call.
+ *
+ * We keep the function lookup data for longer than any one call, so those
+ * functions can't be given the provenance of whatever called us.  Instead,
+ * their provenance starts with a system provenance of our own.
+ */
+static Provenances *
+pltcl_output_provenances(void)
+{
+	static Provenances *provenances = NULL;
+
+	if (provenances == NULL)
+	{
+		ProvenanceKind kind;
+
+		kind = RegisterSystemProvenance("PL/Tcl output function");
+		provenances = InitProvenancesForSystem(kind);
+	}
+
+	return provenances;
+}
+
 /**********************************************************************
  * compile_pltcl_function	- compile (or hopefully just look up) function
  *
@@ -1689,10 +1712,16 @@ compile_pltcl_function(Oid fn_oid, Oid tgreloid,
 				}
 				else
 				{
+					Provenances *provenances = pltcl_output_provenances();
+					ProvenanceIndex pidx;
+
 					prodesc->arg_is_rowtype[i] = false;
-					fmgr_info_cxt_no_provenance(typeStruct->typoutput,
-												&(prodesc->arg_out_func[i]),
-												proc_cxt);
+					pidx = ProvenanceForOutputFunction(provenances, argtype,
+													   typeStruct->typowner,
+													   0);
+					fmgr_info_cxt(typeStruct->typoutput,
+								  &(prodesc->arg_out_func[i]),
+								  proc_cxt, provenances, pidx);
 					snprintf(buf, sizeof(buf), "%d", i + 1);
 				}
 

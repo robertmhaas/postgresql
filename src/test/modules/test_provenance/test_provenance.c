@@ -26,6 +26,7 @@
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "nodes/provenance.h"
+#include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 #include "utils/tuplestore.h"
@@ -42,6 +43,7 @@ PG_FUNCTION_INFO_V1(prov_int4_out);
 PG_FUNCTION_INFO_V1(prov_int4_pl);
 PG_FUNCTION_INFO_V1(prov_int4_srf);
 PG_FUNCTION_INFO_V1(prov_trigger);
+PG_FUNCTION_INFO_V1(prov_registered_round_trip);
 
 static void report_provenance(FunctionCallInfo fcinfo);
 static char *describe_chain(Provenances *provenances, ProvenanceIndex pidx);
@@ -148,6 +150,26 @@ prov_trigger(PG_FUNCTION_ARGS)
 	if (TRIGGER_FIRED_BY_UPDATE(trigdata->tg_event))
 		return PointerGetDatum(trigdata->tg_newtuple);
 	return PointerGetDatum(trigdata->tg_trigtuple);
+}
+
+/*
+ * Register a system provenance with the given name, write out a chain that
+ * starts from it, read that back in, and describe the result.
+ */
+Datum
+prov_registered_round_trip(PG_FUNCTION_ARGS)
+{
+	char	   *name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+	ProvenanceKind kind = RegisterSystemProvenance(name);
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+	Provenances *result;
+
+	provenances = InitProvenances(GetSystemProvenances(kind), 0);
+	pidx = ProvenanceForFmgrInfo(provenances, fcinfo, 0);
+	result = stringToNode(nodeToString(provenances), -1);
+
+	PG_RETURN_TEXT_P(cstring_to_text(describe_chain(result, pidx)));
 }
 
 /*
