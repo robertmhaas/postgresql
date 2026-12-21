@@ -257,8 +257,8 @@ RESET SESSION AUTHORIZATION;
 
 --
 -- fantastic's triggers: one fired before the row is inserted, one with a
--- WHEN clause that is fired after the statement, and one that is deferred
--- to the end of the transaction
+-- WHEN clause that is fired after the statement, one that is deferred to the
+-- end of the transaction, and one that is fired by TRUNCATE
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_before (a int4);
@@ -271,13 +271,18 @@ CREATE TABLE fantastic_deferred (a int4);
 CREATE CONSTRAINT TRIGGER fantastic_deferred AFTER INSERT ON fantastic_deferred
 	DEFERRABLE INITIALLY DEFERRED
 	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
-GRANT ALL ON fantastic_before, fantastic_after, fantastic_deferred TO PUBLIC;
+CREATE TABLE fantastic_truncate (a int4);
+CREATE TRIGGER fantastic_truncate BEFORE TRUNCATE ON fantastic_truncate
+	FOR EACH STATEMENT EXECUTE FUNCTION evil_trigger();
+GRANT ALL ON fantastic_before, fantastic_after, fantastic_deferred,
+	fantastic_truncate TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_before VALUES (1);
 INSERT INTO fantastic_after VALUES (1);
 INSERT INTO fantastic_deferred VALUES (1);
+TRUNCATE fantastic_truncate;
 RESET SESSION AUTHORIZATION;
 
 --
