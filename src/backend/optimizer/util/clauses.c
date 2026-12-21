@@ -137,7 +137,7 @@ static Expr *simplify_function(Oid funcid,
 							   Oid result_type, int32 result_typmod,
 							   Oid result_collid, Oid input_collid, List **args_p,
 							   bool funcvariadic, bool process_args, bool allow_non_const,
-							   ProvenanceIndex pidx,
+							   ProvenanceIndex pidx, OpExpr *opexpr,
 							   eval_const_expressions_context *context);
 static Node *simplify_aggref(Aggref *aggref,
 							 eval_const_expressions_context *context);
@@ -157,11 +157,13 @@ static Expr *evaluate_function(Oid funcid, Oid result_type, int32 result_typmod,
 							   Oid result_collid, Oid input_collid, List *args,
 							   bool funcvariadic,
 							   HeapTuple func_tuple, ProvenanceIndex pidx,
+							   OpExpr *opexpr,
 							   eval_const_expressions_context *context);
 static Expr *inline_function(Oid funcid, Oid result_type, Oid result_collid,
 							 Oid input_collid, List *args,
 							 bool funcvariadic,
 							 HeapTuple func_tuple, ProvenanceIndex pidx,
+							 OpExpr *opexpr,
 							 eval_const_expressions_context *context);
 static Node *substitute_actual_parameters(Node *expr, int nargs, List *args,
 										  int *usecounts);
@@ -2885,7 +2887,7 @@ eval_const_expressions_mutator(Node *node,
 										   expr->funcvariadic,
 										   true,
 										   true,
-										   expr->pidx,
+										   expr->pidx, NULL,
 										   context);
 				if (simple)		/* successfully simplified it */
 					return (Node *) simple;
@@ -2931,7 +2933,6 @@ eval_const_expressions_mutator(Node *node,
 				 * Code for op/func reduction is pretty bulky, so split it out
 				 * as a separate function.
 				 */
-				/* PROVENANCE-TODO: add OpExpr to provenance chain */
 				simple = simplify_function(expr->opfuncid,
 										   expr->opresulttype, -1,
 										   expr->opcollid,
@@ -2940,7 +2941,7 @@ eval_const_expressions_mutator(Node *node,
 										   false,
 										   true,
 										   true,
-										   expr->pidx,
+										   expr->pidx, expr,
 										   context);
 				if (simple)		/* successfully simplified it */
 					return (Node *) simple;
@@ -3054,7 +3055,6 @@ eval_const_expressions_mutator(Node *node,
 					 * Code for op/func reduction is pretty bulky, so split it
 					 * out as a separate function.
 					 */
-					/* PROVENANCE-TODO: add something to provenance chain */
 					simple = simplify_function(expr->opfuncid,
 											   expr->opresulttype, -1,
 											   expr->opcollid,
@@ -3063,7 +3063,7 @@ eval_const_expressions_mutator(Node *node,
 											   false,
 											   false,
 											   false,
-											   expr->pidx,
+											   expr->pidx, (OpExpr *) expr,
 											   context);
 					if (simple) /* successfully simplified it */
 					{
@@ -3399,7 +3399,7 @@ eval_const_expressions_mutator(Node *node,
 										   false,
 										   true,
 										   true,
-										   expr->pidx,
+										   expr->pidx, NULL,
 										   context);
 				if (simple)		/* successfully simplified output fn */
 				{
@@ -3433,7 +3433,7 @@ eval_const_expressions_mutator(Node *node,
 											   false,
 											   false,
 											   true,
-											   expr->pidx,
+											   expr->pidx, NULL,
 											   context);
 					if (simple) /* successfully simplified input fn */
 						return (Node *) simple;
@@ -4529,13 +4529,15 @@ simplify_boolean_equality(Oid opno, List *args, Provenances *provenances)
 
 /*
  * Subroutine for eval_const_expressions: try to simplify a function call
- * (which might originally have been an operator; we don't care)
+ * (which might originally have been an operator; we don't care, except
+ * that an operator belongs in the provenance chain of its function)
  *
  * Inputs are the function OID, actual result type OID (which is needed for
  * polymorphic functions), result typmod, result collation, the input
  * collation to use for the function, the original argument list (not
  * const-simplified yet, unless process_args is false), and some flags;
- * also the context data for eval_const_expressions.
+ * also the provenance index of the original node, that node if it is an
+ * operator (else NULL), and the context data for eval_const_expressions.
  *
  * Returns a simplified expression if successful, or NULL if cannot
  * simplify the function call.
@@ -4552,7 +4554,7 @@ static Expr *
 simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 				  Oid result_collid, Oid input_collid, List **args_p,
 				  bool funcvariadic, bool process_args, bool allow_non_const,
-				  ProvenanceIndex pidx,
+				  ProvenanceIndex pidx, OpExpr *opexpr,
 				  eval_const_expressions_context *context)
 {
 	List	   *args = *args_p;
@@ -4599,7 +4601,7 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 	newexpr = evaluate_function(funcid, result_type, result_typmod,
 								result_collid, input_collid,
 								args, funcvariadic,
-								func_tuple, pidx, context);
+								func_tuple, pidx, opexpr, context);
 
 	if (!newexpr && allow_non_const && OidIsValid(func_form->prosupport))
 	{
@@ -4622,6 +4624,7 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 		fexpr.funccollid = result_collid;
 		fexpr.inputcollid = input_collid;
 		fexpr.args = args;
+		fexpr.pidx = pidx;
 		fexpr.location = -1;
 
 		req.type = T_SupportRequestSimplify;
@@ -4639,7 +4642,7 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 	if (!newexpr && allow_non_const)
 		newexpr = inline_function(funcid, result_type, result_collid,
 								  input_collid, args, funcvariadic,
-								  func_tuple, pidx, context);
+								  func_tuple, pidx, opexpr, context);
 
 	ReleaseSysCache(func_tuple);
 
@@ -5251,7 +5254,7 @@ static Expr *
 evaluate_function(Oid funcid, Oid result_type, int32 result_typmod,
 				  Oid result_collid, Oid input_collid, List *args,
 				  bool funcvariadic,
-				  HeapTuple func_tuple, ProvenanceIndex pidx,
+				  HeapTuple func_tuple, ProvenanceIndex pidx, OpExpr *opexpr,
 				  eval_const_expressions_context *context)
 {
 	Form_pg_proc funcform = (Form_pg_proc) GETSTRUCT(func_tuple);
@@ -5322,6 +5325,12 @@ evaluate_function(Oid funcid, Oid result_type, int32 result_typmod,
 	else
 		return NULL;
 
+	/* If we got here by way of an operator, that's part of the chain. */
+	if (opexpr != NULL)
+		pidx = ProvenanceForOperatorFunction(context->provenances,
+											 opexpr->opno, opexpr->oprowner,
+											 pidx);
+
 	/*
 	 * OK, looks like we can simplify this operator/function.
 	 *
@@ -5378,7 +5387,7 @@ static Expr *
 inline_function(Oid funcid, Oid result_type, Oid result_collid,
 				Oid input_collid, List *args,
 				bool funcvariadic,
-				HeapTuple func_tuple, ProvenanceIndex pidx,
+				HeapTuple func_tuple, ProvenanceIndex pidx, OpExpr *opexpr,
 				eval_const_expressions_context *context)
 {
 	Form_pg_proc funcform = (Form_pg_proc) GETSTRUCT(func_tuple);
@@ -5398,6 +5407,8 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 	Query	   *querytree;
 	Node	   *newexpr;
 	int		   *usecounts;
+	Provenances *function_provenances;
+	ProvenanceIndex poffset;
 	ListCell   *arg;
 	int			i;
 
@@ -5468,9 +5479,14 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 	sqlerrcontext.previous = error_context_stack;
 	error_context_stack = &sqlerrcontext;
 
-	/* Add the inlined function to the caller's provenances. */
-	pidx = ProvenanceForFunction(context->provenances, funcid,
-								 funcform->proowner, pidx);
+	/*
+	 * Everything in the function body traces back to the function, so parse
+	 * and check it using provenances rooted there.  If we get as far as
+	 * inlining it, we'll graft them onto the caller's.
+	 */
+	function_provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+												   funcid,
+												   funcform->proowner);
 
 	/* If we have prosqlbody, pay attention to that not prosrc */
 	tmp = SysCacheGetAttr(PROCOID,
@@ -5482,7 +5498,7 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 		Node	   *n;
 		List	   *query_list;
 
-		n = stringToNode(TextDatumGetCString(tmp), pidx);
+		n = stringToNode(TextDatumGetCString(tmp), 0);
 		if (IsA(n, List))
 			query_list = linitial_node(List, castNode(List, n));
 		else
@@ -5499,7 +5515,6 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 	}
 	else
 	{
-		/* PROVENANCE-TODO: do something with pidx here */
 		/* Set up to handle parameters while parsing the function body. */
 		pinfo = prepare_sql_fn_parse_info(func_tuple,
 										  (Node *) fexpr,
@@ -5517,7 +5532,7 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 
 		pstate = make_parsestate(NULL);
 		pstate->p_sourcetext = src;
-		pstate->p_provenances = context->provenances;
+		pstate->p_provenances = function_provenances;
 		sql_fn_parser_setup(pstate, pinfo);
 
 		querytree = transformTopLevelStmt(pstate, linitial(raw_parsetree_list));
@@ -5575,7 +5590,7 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 							result_type, rettupdesc,
 							funcform->prokind,
 							false,
-							context->provenances))
+							function_provenances))
 		goto fail;				/* reject whole-tuple-result cases */
 
 	/*
@@ -5631,6 +5646,13 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 	 * substitution of the inputs.  So start building expression with inputs
 	 * substituted.
 	 */
+	if (opexpr != NULL)
+		pidx = ProvenanceForOperatorFunction(context->provenances,
+											 opexpr->opno, opexpr->oprowner,
+											 pidx);
+	poffset = AppendProvenances(context->provenances, function_provenances,
+								pidx);
+	OffsetProvenances(newexpr, poffset);
 	usecounts = (int *) palloc0(funcform->pronargs * sizeof(int));
 	newexpr = substitute_actual_parameters(newexpr, funcform->pronargs,
 										   args, usecounts);
@@ -6114,8 +6136,8 @@ inline_sql_function_in_from(PlannerInfo *root,
 	Query	   *querytree;
 	TypeFuncClass functypclass;
 	TupleDesc	rettupdesc;
-	Provenances *provenances;
-	ProvenanceIndex pidx;
+	Provenances *function_provenances;
+	ProvenanceIndex poffset;
 
 	/*
 	 * The function must be declared to return a set, else inlining would
@@ -6146,12 +6168,13 @@ inline_sql_function_in_from(PlannerInfo *root,
 		return NULL;
 
 	/*
-	 * Record the function's provenance in the global list, and use that for
-	 * rewriting the function body.
+	 * Everything in the function body traces back to the function, so parse
+	 * and rewrite it using provenances rooted there.  If we get as far as
+	 * inlining it, we'll graft them onto the caller's.
 	 */
-	provenances = root->glob->provenances;
-	pidx = ProvenanceForFunction(provenances, funcform->oid,
-								 funcform->proowner, 0);
+	function_provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+												   funcform->oid,
+												   funcform->proowner);
 
 	/* If we have prosqlbody, pay attention to that not prosrc */
 	sqlbody = SysCacheGetAttr(PROCOID,
@@ -6162,7 +6185,7 @@ inline_sql_function_in_from(PlannerInfo *root,
 	{
 		Node	   *n;
 
-		n = stringToNode(TextDatumGetCString(sqlbody), pidx);
+		n = stringToNode(TextDatumGetCString(sqlbody), 0);
 		if (IsA(n, List))
 			querytree_list = linitial_node(List, castNode(List, n));
 		else
@@ -6173,7 +6196,7 @@ inline_sql_function_in_from(PlannerInfo *root,
 
 		/* Acquire necessary locks, then apply rewriter. */
 		AcquireRewriteLocks(querytree, true, false);
-		querytree_list = pg_rewrite_query(querytree, provenances);
+		querytree_list = pg_rewrite_query(querytree, function_provenances);
 		if (list_length(querytree_list) != 1)
 			return NULL;
 		querytree = linitial(querytree_list);
@@ -6205,7 +6228,7 @@ inline_sql_function_in_from(PlannerInfo *root,
 													   src,
 													   (ParserSetupHook) sql_fn_parser_setup,
 													   pinfo, NULL,
-													   provenances);
+													   function_provenances);
 		if (list_length(querytree_list) != 1)
 			return NULL;
 		querytree = linitial(querytree_list);
@@ -6251,7 +6274,7 @@ inline_sql_function_in_from(PlannerInfo *root,
 							 fexpr->funcresulttype, rettupdesc,
 							 funcform->prokind,
 							 true,
-							 provenances) &&
+							 function_provenances) &&
 		(functypclass == TYPEFUNC_COMPOSITE ||
 		 functypclass == TYPEFUNC_COMPOSITE_DOMAIN ||
 		 functypclass == TYPEFUNC_RECORD))
@@ -6262,6 +6285,10 @@ inline_sql_function_in_from(PlannerInfo *root,
 	 * fine; just make sure we use the upper Query.
 	 */
 	querytree = linitial_node(Query, querytree_list);
+
+	poffset = AppendProvenances(root->glob->provenances, function_provenances,
+								fexpr->pidx);
+	OffsetProvenances((Node *) querytree, poffset);
 
 	return querytree;
 }

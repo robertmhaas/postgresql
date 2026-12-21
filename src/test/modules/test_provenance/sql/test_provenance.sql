@@ -113,17 +113,60 @@ SELECT a FROM t WHERE NOT (a ==== b);
 RESET SESSION AUTHORIZATION;
 
 --
--- A SQL function of wonderful's that is inlined
+-- evil's operator, evaluated at plan time
 --
--- PROVENANCE-TODO: wonderful's function is missing from the chain.
+SET SESSION AUTHORIZATION regress_alice;
+SELECT 1 === 2;
+RESET SESSION AUTHORIZATION;
+
+--
+-- SQL functions of wonderful's that are inlined: one stored as text, one as
+-- a parse tree, and one in FROM
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_sql(int4) RETURNS int4
 	LANGUAGE sql AS 'SELECT evil_f($1)';
+CREATE FUNCTION wonderful_sql_body(int4) RETURNS int4
+	LANGUAGE sql RETURN evil_f($1);
+CREATE FUNCTION wonderful_sql_srf(int4) RETURNS SETOF int4
+	LANGUAGE sql STABLE AS 'SELECT evil_f($1)';
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 SELECT wonderful_sql(a) FROM t;
+SELECT wonderful_sql_body(a) FROM t;
+SELECT * FROM wonderful_sql_srf(1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- A SQL function of wonderful's that is executed, here at plan time
+--
+-- PROVENANCE-TODO: the chain stops at the function, not the session.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_sql_immutable(int4) RETURNS int4
+	LANGUAGE sql IMMUTABLE AS 'SELECT evil_immutable($1)';
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_sql_immutable(1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- fantastic's operator, implemented by a SQL function of wonderful's that
+-- is inlined
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_sql_eq(int4, int4) RETURNS bool
+	LANGUAGE sql AS 'SELECT evil_f($1) = $2';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE OPERATOR ===== (leftarg = int4, rightarg = int4,
+					   function = wonderful_sql_eq);
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT a ===== b FROM t;
 RESET SESSION AUTHORIZATION;
 
 --

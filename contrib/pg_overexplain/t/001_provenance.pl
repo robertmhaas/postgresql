@@ -143,7 +143,8 @@ Provenance 0: session (role: p_normaluser)
 Provenance 1: policy p_rls on table t_rls (role: p_normaluser)
 EOP
 
-# SQL scalar function inlining — provenance for the pg_proc entry.
+# SQL scalar function inlining — provenance for the pg_proc entry, and for
+# the operator in the function body, which is evaluated at plan time.
 run_psql('p_superuser', <<'EOM');
 CREATE FUNCTION f_add_one(int) RETURNS int AS 'SELECT $1 + 1' LANGUAGE SQL;
 EOM
@@ -152,6 +153,7 @@ EXPLAIN (PROVENANCE, COSTS OFF) SELECT f_add_one(42)
 EOQ
 Provenance 0: session (role: p_superuser)
 Provenance 1: function f_add_one(integer) (role: p_superuser)
+Provenance 2: operator +(integer,integer) (role: BOOTSTRAP_SUPERUSER)
 EOP
 
 # Cross-role SQL function inlining — function owner appears in provenance.
@@ -164,11 +166,13 @@ EXPLAIN (PROVENANCE, COSTS OFF) SELECT f_normal(42)
 EOQ
 Provenance 0: session (role: p_superuser)
 Provenance 1: function f_normal(integer) (role: p_normaluser)
+Provenance 2: operator +(integer,integer) (role: BOOTSTRAP_SUPERUSER)
 EOP
 
 # Conditional INSTEAD rule — exercises CopyAndAddInvertedQual.
 # Both the qual_product (original INSERT with NOT(qual)) and the rule action
-# appear in EXPLAIN output, each with their own provenance list.
+# appear in EXPLAIN output, each with their own provenance list.  The rule's
+# qual is evaluated at plan time, so its operator appears too.
 run_psql('p_superuser', <<EOM);
 CREATE TABLE t_rule_src (a int);
 CREATE TABLE t_rule_dst (a int);
@@ -180,8 +184,10 @@ EXPLAIN (PROVENANCE, COSTS OFF) INSERT INTO t_rule_src VALUES (1)
 EOQ
 Provenance 0: session (role: p_superuser)
 Provenance 1: rule r_cond on table t_rule_src (role: p_superuser)
+Provenance 2: operator >(integer,integer) (role: BOOTSTRAP_SUPERUSER)
 Provenance 0: session (role: p_superuser)
 Provenance 1: rule r_cond on table t_rule_src (role: p_superuser)
+Provenance 2: operator >(integer,integer) (role: BOOTSTRAP_SUPERUSER)
 EOP
 
 # SQL set-returning function inlining — exercises inline_sql_function_in_from.
