@@ -3364,16 +3364,23 @@ eval_const_expressions_mutator(Node *node,
 		case T_CoerceViaIO:
 			{
 				CoerceViaIO *expr = (CoerceViaIO *) node;
+				Node	   *arg;
 				List	   *args;
+				Oid			outtype;
+				Oid			outtypowner;
+				ProvenanceIndex outpidx = expr->pidx;
 				Oid			outfunc;
 				bool		outtypisvarlena;
 				Oid			infunc;
 				Oid			intypioparam;
+				Provenances *provenances = context->provenances;
 				Expr	   *simple;
 				CoerceViaIO *newexpr;
 
-				/* Make a List so we can use simplify_function */
-				args = list_make1(expr->arg);
+				/* Simplify the argument, and make a List of the result */
+				arg = eval_const_expressions_mutator((Node *) expr->arg,
+													 context);
+				args = list_make1(arg);
 
 				/*
 				 * CoerceViaIO represents calling the source type's output
@@ -3384,21 +3391,32 @@ eval_const_expressions_mutator(Node *node,
 				 * Note that the coercion functions are assumed not to care
 				 * about input collation, so we just pass InvalidOid for that.
 				 */
-				getTypeOutputInfo(exprType((Node *) expr->arg),
-								  &outfunc, &outtypisvarlena);
+				outtype = exprType(arg);
+				getTypeOutputInfoAndOwner(outtype, &outfunc, &outtypisvarlena,
+										  &outtypowner);
 				getTypeInputInfo(expr->resulttype,
 								 &infunc, &intypioparam);
 
-				/* PROVENANCE-TODO: add output type to provenance chain */
+				/*
+				 * The output function is called because the source type names
+				 * it, but don't add the type to the provenances unless there
+				 * is some chance that we will call the function here.
+				 */
+				if (IsA(arg, Const))
+					outpidx = ProvenanceForOutputFunction(provenances,
+														  outtype,
+														  outtypowner,
+														  expr->pidx);
+
 				simple = simplify_function(outfunc,
 										   CSTRINGOID, -1,
 										   InvalidOid,
 										   InvalidOid,
 										   &args,
 										   false,
+										   false,
 										   true,
-										   true,
-										   expr->pidx, NULL,
+										   outpidx, NULL,
 										   context);
 				if (simple)		/* successfully simplified output fn */
 				{
@@ -3423,7 +3441,18 @@ eval_const_expressions_mutator(Node *node,
 												false,
 												true));
 
-					/* PROVENANCE-TODO: add input type to provenance chain */
+					/*
+					 * A function called as a type input function gets the
+					 * system provenance for that, as when the executor
+					 * evaluates a CoerceViaIO.
+					 *
+					 * PROVENANCE-TODO: For that reason we only try to
+					 * evaluate the call.  This used to allow a support
+					 * function or inlining to replace it, but the result
+					 * would need provenance that makes sense in the query.
+					 */
+					context->provenances =
+						GetSystemProvenances(PROVENANCE_SYSTEM_TYPE_INPUT);
 					simple = simplify_function(infunc,
 											   expr->resulttype, -1,
 											   expr->resultcollid,
@@ -3431,9 +3460,10 @@ eval_const_expressions_mutator(Node *node,
 											   &args,
 											   false,
 											   false,
-											   true,
-											   expr->pidx, NULL,
+											   false,
+											   0, NULL,
 											   context);
+					context->provenances = provenances;
 					if (simple) /* successfully simplified input fn */
 						return (Node *) simple;
 				}

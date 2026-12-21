@@ -557,6 +557,34 @@ ProvenanceForOperatorFunction(Provenances *provenances, Oid opno,
 }
 
 /*
+ * Get the provenance index for a call to a type's output function.
+ *
+ * 'pidx' says why the value is being converted.  The function is called
+ * because the type names it, so its chain is that one extended by the type,
+ * unless that chain already ends with the type.
+ */
+ProvenanceIndex
+ProvenanceForOutputFunction(Provenances *provenances, Oid typid,
+							Oid typowner, ProvenanceIndex pidx)
+{
+	ProvenanceEntry *pentry;
+
+	/*
+	 * PROVENANCE-TODO: None of these should happen.  For now, leave the index
+	 * alone and let fmgr_info report it.
+	 */
+	if (provenances == NULL || pidx < 0 || pidx >= provenances->length)
+		return pidx;
+
+	pentry = &provenances->entries[pidx];
+	if (pentry->prov_kind == PROVENANCE_TYPE &&
+		pentry->prov_object_id == typid && pentry->prov_role_id == typowner)
+		return pidx;
+
+	return ProvenanceForType(provenances, typid, typowner, pidx);
+}
+
+/*
  * Graft one provenance chain onto the end of another.
  *
  * new_provenances is the chain to be grafted, and all of its entries are

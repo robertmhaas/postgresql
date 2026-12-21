@@ -1658,6 +1658,9 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 		case T_CoerceViaIO:
 			{
 				CoerceViaIO *iocoerce = (CoerceViaIO *) node;
+				Oid			sourcetype;
+				Oid			sourcetypeowner;
+				ProvenanceIndex outputpidx;
 				Oid			iofunc;
 				bool		typisvarlena;
 				Oid			typioparam;
@@ -1683,10 +1686,15 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				scratch.d.iocoerce.finfo_out = palloc0_object(FmgrInfo);
 				scratch.d.iocoerce.fcinfo_data_out = palloc0(SizeForFunctionCallInfo(1));
 
-				getTypeOutputInfo(exprType((Node *) iocoerce->arg),
-								  &iofunc, &typisvarlena);
+				sourcetype = exprType((Node *) iocoerce->arg);
+				getTypeOutputInfoAndOwner(sourcetype, &iofunc, &typisvarlena,
+										  &sourcetypeowner);
+				outputpidx = ProvenanceForOutputFunction(provenances,
+														 sourcetype,
+														 sourcetypeowner,
+														 iocoerce->pidx);
 				fmgr_info(iofunc, scratch.d.iocoerce.finfo_out,
-						  provenances, iocoerce->pidx);
+						  provenances, outputpidx);
 				fmgr_info_set_expr((Node *) node, scratch.d.iocoerce.finfo_out);
 				InitFunctionCallInfoData(*scratch.d.iocoerce.fcinfo_data_out,
 										 scratch.d.iocoerce.finfo_out,

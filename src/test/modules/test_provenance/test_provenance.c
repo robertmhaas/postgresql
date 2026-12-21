@@ -25,6 +25,7 @@
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "nodes/provenance.h"
+#include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 
 PG_MODULE_MAGIC;
@@ -34,6 +35,8 @@ PG_FUNCTION_INFO_V1(prov_int4_eq);
 PG_FUNCTION_INFO_V1(prov_int4_ne);
 PG_FUNCTION_INFO_V1(prov_int4_lt);
 PG_FUNCTION_INFO_V1(prov_int4_gt);
+PG_FUNCTION_INFO_V1(prov_int4_in);
+PG_FUNCTION_INFO_V1(prov_int4_out);
 PG_FUNCTION_INFO_V1(prov_trigger);
 
 static void report_provenance(FunctionCallInfo fcinfo);
@@ -78,6 +81,23 @@ prov_int4_gt(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	PG_RETURN_BOOL(PG_GETARG_INT32(0) > PG_GETARG_INT32(1));
+}
+
+/*
+ * Input and output, for a type that is stored like int4.
+ */
+Datum
+prov_int4_in(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	return DirectFunctionCall1(int4in, PG_GETARG_DATUM(0));
+}
+
+Datum
+prov_int4_out(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	return DirectFunctionCall1(int4out, PG_GETARG_DATUM(0));
 }
 
 /*

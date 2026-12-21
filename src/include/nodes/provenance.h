@@ -226,6 +226,9 @@ extern ProvenanceIndex ProvenanceForCast(Provenances *provenances,
 extern ProvenanceIndex ProvenanceForOperatorFunction(Provenances *provenances,
 													 Oid opno, Oid oprowner,
 													 ProvenanceIndex pidx);
+extern ProvenanceIndex ProvenanceForOutputFunction(Provenances *provenances,
+												   Oid typid, Oid typowner,
+												   ProvenanceIndex pidx);
 
 /* Formatting function. */
 extern char *DescribeProvenance(ProvenanceKind kind, Oid object_id);

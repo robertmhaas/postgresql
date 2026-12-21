@@ -266,6 +266,34 @@ SELECT '(5)'::alice_composite;
 RESET SESSION AUTHORIZATION;
 
 --
+-- evil's base type, converted to and from text for want of a cast.  The
+-- output function's chain names the type, and the input function is called
+-- as a type input function.  For each direction, the first statement makes
+-- the call while planning and the second while executing.
+--
+-- PROVENANCE-TODO: no chain reaches an output function that is called to
+-- send a value to the client.
+--
+CREATE TYPE evil_int;
+CREATE FUNCTION evil_int_in(cstring) RETURNS evil_int
+	AS 'test_provenance', 'prov_int4_in' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_out(evil_int) RETURNS cstring
+	AS 'test_provenance', 'prov_int4_out' LANGUAGE C STRICT IMMUTABLE;
+CREATE TYPE evil_int (input = evil_int_in, output = evil_int_out,
+					  like = int4);
+ALTER TYPE evil_int OWNER TO regress_evil;
+
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_values (v evil_int, t text);
+INSERT INTO alice_values VALUES ('5', '6');
+SELECT '5'::evil_int::text;
+SELECT v::text FROM alice_values;
+SELECT '6'::text::evil_int IS NOT NULL;
+SELECT t::evil_int IS NOT NULL FROM alice_values;
+SELECT v FROM alice_values;
+RESET SESSION AUTHORIZATION;
+
+--
 -- fantastic's row security policy on a table of alice's
 --
 SET SESSION AUTHORIZATION regress_fantastic;

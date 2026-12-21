@@ -3324,6 +3324,21 @@ getTypeInputInfo(Oid type, Oid *typInput, Oid *typIOParam)
 void
 getTypeOutputInfo(Oid type, Oid *typOutput, bool *typIsVarlena)
 {
+	Oid			typOwner;
+
+	getTypeOutputInfoAndOwner(type, typOutput, typIsVarlena, &typOwner);
+}
+
+/*
+ * getTypeOutputInfoAndOwner
+ *
+ *		As getTypeOutputInfo, but also get the type's owner, for a caller
+ *		that will add the type to a provenance chain
+ */
+void
+getTypeOutputInfoAndOwner(Oid type, Oid *typOutput, bool *typIsVarlena,
+						  Oid *typOwner)
+{
 	HeapTuple	typeTuple;
 	Form_pg_type pt;
 
@@ -3345,6 +3360,7 @@ getTypeOutputInfo(Oid type, Oid *typOutput, bool *typIsVarlena)
 
 	*typOutput = pt->typoutput;
 	*typIsVarlena = (!pt->typbyval) && (pt->typlen == -1);
+	*typOwner = pt->typowner;
 
 	ReleaseSysCache(typeTuple);
 }
