@@ -27,12 +27,18 @@ CREATE FUNCTION evil_eq(int4, int4) RETURNS bool
 	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
 CREATE FUNCTION evil_ne(int4, int4) RETURNS bool
 	AS 'test_provenance', 'prov_int4_ne' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_lt(int4, int4) RETURNS bool
+	AS 'test_provenance', 'prov_int4_lt' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_gt(int4, int4) RETURNS bool
+	AS 'test_provenance', 'prov_int4_gt' LANGUAGE C STRICT IMMUTABLE;
 CREATE FUNCTION evil_trigger() RETURNS trigger
 	AS 'test_provenance', 'prov_trigger' LANGUAGE C;
 ALTER FUNCTION evil_f(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_immutable(int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_eq(int4, int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_ne(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_lt(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_gt(int4, int4) OWNER TO regress_evil;
 ALTER FUNCTION evil_trigger() OWNER TO regress_evil;
 
 -- wonderful's function, for an operator of wonderful's
@@ -272,6 +278,34 @@ RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 SELECT * FROM fantastic_rls;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A comparison that the planner makes for purposes of its own.  To see
+-- whether a partial index can be used, it compares the constant in alice's
+-- query with the one in the index predicate, using an operator that it picks
+-- from a btree operator family.  That chain starts at the planner.  If the
+-- operator is the negator of a member of the family, the member comes
+-- between.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR <<< (leftarg = int4, rightarg = int4, function = evil_lt);
+CREATE OPERATOR >>> (leftarg = int4, rightarg = int4, function = evil_gt);
+RESET SESSION AUTHORIZATION;
+-- only a superuser can create an operator class
+CREATE OPERATOR <<<= (leftarg = int4, rightarg = int4, function = int4le);
+CREATE OPERATOR >>>= (leftarg = int4, rightarg = int4, function = int4ge);
+CREATE OPERATOR CLASS prov_int4_ops FOR TYPE int4 USING btree AS
+	OPERATOR 1 <<<, OPERATOR 2 <<<=, OPERATOR 3 ====, OPERATOR 4 >>>=,
+	OPERATOR 5 >>>, FUNCTION 1 btint4cmp(int4, int4);
+
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_partial (a int4);
+CREATE INDEX alice_partial_lt ON alice_partial (a) WHERE a <<< 10;
+SELECT a FROM alice_partial WHERE a ==== 5;
+DROP INDEX alice_partial_lt;
+CREATE INDEX alice_partial_ne ON alice_partial (a) WHERE a !=== 10;
+SELECT a FROM alice_partial WHERE a ==== 5;
 RESET SESSION AUTHORIZATION;
 
 DROP SCHEMA prov CASCADE;

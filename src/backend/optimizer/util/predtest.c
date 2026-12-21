@@ -23,6 +23,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
+#include "nodes/provenance.h"
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/hsearch.h"
@@ -109,7 +110,8 @@ static bool operator_same_subexprs_proof(Oid pred_op, Oid clause_op,
 										 bool refute_it);
 static bool operator_same_subexprs_lookup(Oid pred_op, Oid clause_op,
 										  bool refute_it);
-static Oid	get_btree_test_op(Oid pred_op, Oid clause_op, bool refute_it);
+static Oid	get_btree_test_op(Oid pred_op, Oid clause_op, bool refute_it,
+							  Oid *negated_op);
 static void InvalidateOprProofCacheCallBack(Datum arg, SysCacheIdentifier cacheid,
 											uint32 hashvalue);
 
@@ -1787,8 +1789,10 @@ operator_predicate_proof(Expr *predicate, Node *clause,
 				clause_collation;
 	Oid			pred_op,
 				clause_op,
-				test_op;
+				test_op,
+				negated_op;
 	Oid			oprowner;
+	ProvenanceIndex pidx = 0;
 	Node	   *pred_leftop,
 			   *pred_rightop,
 			   *clause_leftop,
@@ -1797,6 +1801,7 @@ operator_predicate_proof(Expr *predicate, Node *clause,
 			   *clause_const;
 	Expr	   *test_expr;
 	ExprState  *test_exprstate;
+	Provenances *planner_provenances;
 	Datum		test_result;
 	bool		isNull;
 	EState	   *estate;
@@ -1972,7 +1977,7 @@ operator_predicate_proof(Expr *predicate, Node *clause,
 	 * Lookup the constant-comparison operator using the system catalogs and
 	 * the operator implication tables.
 	 */
-	test_op = get_btree_test_op(pred_op, clause_op, refute_it);
+	test_op = get_btree_test_op(pred_op, clause_op, refute_it, &negated_op);
 
 	if (!OidIsValid(test_op))
 	{
@@ -1984,10 +1989,24 @@ operator_predicate_proof(Expr *predicate, Node *clause,
 	 * Evaluate the test.  For this we need an EState.
 	 */
 	estate = CreateExecutorState();
-	/* PROVENANCE-TODO: es_provenances */
 
 	/* We can use the estate's working context to avoid memory leaks. */
 	oldcontext = MemoryContextSwitchTo(estate->es_query_cxt);
+
+	/*
+	 * The test operator is our own choice, made from an operator family, and
+	 * nothing in the query asked for it, so its provenance chain starts at
+	 * the planner.  If we got it by negating a member of the family, that
+	 * member comes between.
+	 */
+	planner_provenances = GetSystemProvenances(PROVENANCE_SYSTEM_PLANNER);
+	estate->es_provenances = InitProvenances(planner_provenances, 0);
+	if (OidIsValid(negated_op))
+	{
+		(void) get_opcode_and_owner(negated_op, &oprowner);
+		pidx = ProvenanceForOperator(estate->es_provenances, negated_op,
+									 oprowner, pidx);
+	}
 
 	/* Build expression tree */
 	test_expr = make_opclause(test_op,
@@ -1997,7 +2016,7 @@ operator_predicate_proof(Expr *predicate, Node *clause,
 							  (Expr *) clause_const,
 							  InvalidOid,
 							  pred_collation,
-							  0);	/* PROVENANCE-TODO: index */
+							  pidx);
 
 	/* Fill in opfuncids */
 	fix_opfuncids((Node *) test_expr);
@@ -2096,6 +2115,9 @@ typedef struct OprProofCacheEntry
 	bool		same_subexprs_refutes;	/* X clause_op Y refutes X pred_op Y? */
 	Oid			implic_test_op; /* OID of the test operator, or 0 if none */
 	Oid			refute_test_op; /* OID of the test operator, or 0 if none */
+	/* if the test operator was found as a negator, the operator it negates */
+	Oid			implic_negated_op;
+	Oid			refute_negated_op;
 } OprProofCacheEntry;
 
 static HTAB *OprProofCacheHash = NULL;
@@ -2113,6 +2135,7 @@ lookup_proof_cache(Oid pred_op, Oid clause_op, bool refute_it)
 	bool		cfound;
 	bool		same_subexprs = false;
 	Oid			test_op = InvalidOid;
+	Oid			negated_op = InvalidOid;
 	bool		found = false;
 	List	   *pred_op_infos,
 			   *clause_op_infos;
@@ -2237,11 +2260,13 @@ lookup_proof_cache(Oid pred_op, Oid clause_op, bool refute_it)
 				{
 					Oid			oprowner;
 
+					negated_op = test_op;
 					test_op = get_negator(test_op, &oprowner);
 				}
 			}
 			else
 			{
+				negated_op = InvalidOid;
 				test_op = get_opfamily_member_for_cmptype(opfamily_id,
 														  pred_op_info->oprighttype,
 														  clause_op_info->oprighttype,
@@ -2278,6 +2303,7 @@ lookup_proof_cache(Oid pred_op, Oid clause_op, bool refute_it)
 	{
 		/* couldn't find a suitable comparison operator */
 		test_op = InvalidOid;
+		negated_op = InvalidOid;
 	}
 
 	/*
@@ -2295,12 +2321,14 @@ lookup_proof_cache(Oid pred_op, Oid clause_op, bool refute_it)
 	if (refute_it)
 	{
 		cache_entry->refute_test_op = test_op;
+		cache_entry->refute_negated_op = negated_op;
 		cache_entry->same_subexprs_refutes = same_subexprs;
 		cache_entry->have_refute = true;
 	}
 	else
 	{
 		cache_entry->implic_test_op = test_op;
+		cache_entry->implic_negated_op = negated_op;
 		cache_entry->same_subexprs_implies = same_subexprs;
 		cache_entry->have_implic = true;
 	}
@@ -2336,18 +2364,25 @@ operator_same_subexprs_lookup(Oid pred_op, Oid clause_op, bool refute_it)
  * const2 to const1 with.
  *
  * Returns the OID of the operator to use, or InvalidOid if no proof is
- * possible.
+ * possible.  If that operator is not itself a member of the operator family
+ * but the negator of one, *negated_op is set to the member, else InvalidOid.
  */
 static Oid
-get_btree_test_op(Oid pred_op, Oid clause_op, bool refute_it)
+get_btree_test_op(Oid pred_op, Oid clause_op, bool refute_it, Oid *negated_op)
 {
 	OprProofCacheEntry *cache_entry;
 
 	cache_entry = lookup_proof_cache(pred_op, clause_op, refute_it);
 	if (refute_it)
+	{
+		*negated_op = cache_entry->refute_negated_op;
 		return cache_entry->refute_test_op;
+	}
 	else
+	{
+		*negated_op = cache_entry->implic_negated_op;
 		return cache_entry->implic_test_op;
+	}
 }
 
 

@@ -55,6 +55,19 @@ static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
  *
  * max_length is zero to mark these as read-only; see ProvenancesAreShared.
  */
+static ProvenanceEntry planner_entry = {
+	.prov_kind = PROVENANCE_SYSTEM_PLANNER,
+	.prov_object_id = InvalidOid,
+	.prov_role_id = BOOTSTRAP_SUPERUSERID,
+	.prov_parent_index = 0,
+	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
+};
+static Provenances planner_provenances = {
+	.type = T_Provenances,
+	.length = 1,
+	.max_length = 0,
+	.entries = &planner_entry,
+};
 static ProvenanceEntry type_input_entry = {
 	.prov_kind = PROVENANCE_SYSTEM_TYPE_INPUT,
 	.prov_object_id = InvalidOid,
@@ -355,6 +368,10 @@ InitProvenancesForSubscription(Oid suboid, Oid subowner)
  * back to that. (The same function called as an ordinary SQL function gets an
  * ordinary chain.)
  *
+ * The planner is the root for a call that it makes for purposes of its own,
+ * to a function that it picked from an operator family, when the call is not
+ * something that the query asked for.
+ *
  * The result is read-only and must not be freed.
  */
 Provenances *
@@ -362,6 +379,8 @@ GetSystemProvenances(ProvenanceKind kind)
 {
 	switch (kind)
 	{
+		case PROVENANCE_SYSTEM_PLANNER:
+			return &planner_provenances;
 		case PROVENANCE_SYSTEM_TYPE_INPUT:
 			return &type_input_provenances;
 		default:
@@ -619,6 +638,8 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 			return pstrdup(_("session"));
 		case PROVENANCE_FILESYSTEM:
 			return pstrdup(_("filesystem"));
+		case PROVENANCE_SYSTEM_PLANNER:
+			return pstrdup(_("planner"));
 		case PROVENANCE_SYSTEM_TYPE_INPUT:
 			return pstrdup(_("type input function"));
 
