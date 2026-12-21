@@ -462,9 +462,9 @@ RESET SESSION AUTHORIZATION;
 -- belong to anyone, so the chain names it.
 --
 -- The type cache finds evil_int's equality operator and hash function when
--- arrays are compared and hashed.  Hashed grouping looks up the hash
--- function again.  A btree index build and a later insertion each compare
--- with the operator class's comparison function.
+-- arrays are compared and hashed.  Hashed grouping looks up both again.  A
+-- btree index build and a later insertion each compare with the operator
+-- class's comparison function.
 --
 CREATE FUNCTION evil_int_eq(evil_int, evil_int) RETURNS bool
 	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
@@ -477,7 +477,7 @@ ALTER FUNCTION evil_int_hash(evil_int) OWNER TO regress_evil;
 ALTER FUNCTION evil_cmp(int4, int4) OWNER TO regress_evil;
 SET SESSION AUTHORIZATION regress_evil;
 CREATE OPERATOR = (leftarg = evil_int, rightarg = evil_int,
-				   function = evil_int_eq);
+				   function = evil_int_eq, commutator = =, hashes);
 RESET SESSION AUTHORIZATION;
 -- only a superuser can create an operator class
 CREATE OPERATOR CLASS evil_int_ops DEFAULT FOR TYPE evil_int USING hash AS
@@ -489,11 +489,69 @@ CREATE OPERATOR CLASS prov_cmp_ops FOR TYPE int4 USING btree AS
 SET SESSION AUTHORIZATION regress_alice;
 SELECT ARRAY[v] = ARRAY[v] FROM alice_values;
 SELECT hash_array(ARRAY[v]) FROM alice_values;
+INSERT INTO alice_values VALUES ('5', '7');
 SELECT count(*) FROM (SELECT v FROM alice_values GROUP BY v) s;
 CREATE TABLE alice_sorted (a int4);
 INSERT INTO alice_sorted VALUES (2), (1);
 CREATE INDEX alice_sorted_a ON alice_sorted (a prov_cmp_ops);
 INSERT INTO alice_sorted VALUES (3);
+RESET SESSION AUTHORIZATION;
+
+--
+-- Where alice's query does name the operator, a function found in an
+-- operator class on account of it has a chain that says so.  A hashed
+-- subplan compares the value on the left with the stored ones using alice's
+-- operator, and a hashed = ANY finds its hash function from alice's
+-- operator.  (The subplan's hash functions, and the operator it uses to
+-- compare stored values with each other, still have only the system
+-- provenance.)
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM alice_values
+	WHERE v NOT IN (SELECT v FROM alice_values);
+SELECT count(*) FROM alice_values
+	WHERE v = ANY ('{1,2,3,4,5,6,7,8,9}');
+RESET SESSION AUTHORIZATION;
+
+--
+-- The same for a btree operator class: GREATEST finds the comparison
+-- function for the type, a row comparison finds it for each column's
+-- operator, and a sort finds it with nothing to say why.
+--
+CREATE FUNCTION evil_int_lt(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_lt' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_le(evil_int, evil_int) RETURNS bool
+	AS 'int4le' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_ge(evil_int, evil_int) RETURNS bool
+	AS 'int4ge' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_gt(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_gt' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_cmp(evil_int, evil_int) RETURNS int4
+	AS 'test_provenance', 'prov_int4_cmp' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int_lt(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_le(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_ge(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_gt(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_cmp(evil_int, evil_int) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR < (leftarg = evil_int, rightarg = evil_int,
+				   function = evil_int_lt);
+CREATE OPERATOR <= (leftarg = evil_int, rightarg = evil_int,
+					function = evil_int_le);
+CREATE OPERATOR >= (leftarg = evil_int, rightarg = evil_int,
+					function = evil_int_ge);
+CREATE OPERATOR > (leftarg = evil_int, rightarg = evil_int,
+				   function = evil_int_gt);
+RESET SESSION AUTHORIZATION;
+CREATE OPERATOR CLASS evil_int_btree_ops DEFAULT FOR TYPE evil_int
+	USING btree AS
+	OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,
+	FUNCTION 1 evil_int_cmp(evil_int, evil_int);
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT GREATEST(v, v) IS NOT NULL FROM alice_values;
+SELECT ROW(v, v) < ROW(v, v) FROM alice_values;
+SELECT v IS NOT NULL FROM alice_values ORDER BY v;
 RESET SESSION AUTHORIZATION;
 
 --

@@ -516,7 +516,7 @@ buildSubPlanHash(SubPlanState *node, ExprContext *econtext)
 											  &TTSOpsVirtual,
 											  ncols,
 											  node->keyColIdx,
-											  node->tab_eq_funcoids,
+											  node->tab_eq_operators,
 											  node->tab_hash_funcs,
 											  node->tab_collations,
 											  nentries,
@@ -545,7 +545,7 @@ buildSubPlanHash(SubPlanState *node, ExprContext *econtext)
 												  &TTSOpsVirtual,
 												  ncols,
 												  node->keyColIdx,
-												  node->tab_eq_funcoids,
+												  node->tab_eq_operators,
 												  node->tab_hash_funcs,
 												  node->tab_collations,
 												  nentries,
@@ -884,7 +884,7 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 	sstate->tuplesContext = NULL;
 	sstate->innerecontext = NULL;
 	sstate->keyColIdx = NULL;
-	sstate->tab_eq_funcoids = NULL;
+	sstate->tab_eq_operators = NULL;
 	sstate->tab_hash_funcs = NULL;
 	sstate->tab_collations = NULL;
 	sstate->cur_eq_funcs = NULL;
@@ -924,7 +924,8 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 					i;
 		TupleDesc	tupDescLeft;
 		TupleDesc	tupDescRight;
-		Oid		   *cross_eq_funcoids;
+		Oid		   *cross_eq_operators;
+		ProvenanceIndex *cross_eq_pidxs;
 		TupleTableSlot *slot;
 		FmgrInfo   *lhs_hash_funcs;
 		List	   *oplist,
@@ -975,13 +976,14 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 		lefttlist = righttlist = NIL;
 		sstate->numCols = ncols;
 		sstate->keyColIdx = (AttrNumber *) palloc(ncols * sizeof(AttrNumber));
-		sstate->tab_eq_funcoids = (Oid *) palloc(ncols * sizeof(Oid));
+		sstate->tab_eq_operators = (Oid *) palloc(ncols * sizeof(Oid));
 		sstate->tab_collations = (Oid *) palloc(ncols * sizeof(Oid));
 		sstate->tab_hash_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
 		lhs_hash_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
 		sstate->cur_eq_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
-		/* we'll need the cross-type equality fns below, but not in sstate */
-		cross_eq_funcoids = (Oid *) palloc(ncols * sizeof(Oid));
+		/* we'll need the cross-type equality ops below, but not in sstate */
+		cross_eq_operators = (Oid *) palloc(ncols * sizeof(Oid));
+		cross_eq_pidxs = palloc_array(ProvenanceIndex, ncols);
 
 		i = 1;
 		foreach(l, oplist)
@@ -992,6 +994,7 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 			Oid			rhs_eq_oper;
 			Oid			left_hashfn;
 			Oid			right_hashfn;
+			ProvenanceIndex pidx;
 
 			Assert(list_length(opexpr->args) == 2);
 
@@ -1012,8 +1015,14 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 			righttlist = lappend(righttlist, tle);
 
 			/* Lookup the equality function (potentially cross-type) */
-			cross_eq_funcoids[i - 1] = opexpr->opfuncid;
-			fmgr_info_no_provenance(opexpr->opfuncid, &sstate->cur_eq_funcs[i - 1]);
+			cross_eq_operators[i - 1] = opexpr->opno;
+			cross_eq_pidxs[i - 1] = opexpr->pidx;
+			pidx = ProvenanceForOperatorFunction(estate->es_provenances,
+												 opexpr->opno,
+												 opexpr->oprowner,
+												 opexpr->pidx);
+			fmgr_info(opexpr->opfuncid, &sstate->cur_eq_funcs[i - 1],
+					  estate->es_provenances, pidx);
 			fmgr_info_set_expr((Node *) opexpr, &sstate->cur_eq_funcs[i - 1]);
 
 			/* Look up the equality function for the RHS type */
@@ -1021,7 +1030,7 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 											   NULL, &rhs_eq_oper))
 				elog(ERROR, "could not find compatible hash operator for operator %u",
 					 opexpr->opno);
-			sstate->tab_eq_funcoids[i - 1] = get_opcode(rhs_eq_oper);
+			sstate->tab_eq_operators[i - 1] = rhs_eq_oper;
 
 			/* Lookup the associated hash functions */
 			if (!get_op_hash_functions(opexpr->opno,
@@ -1083,7 +1092,8 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 													 &TTSOpsVirtual, &TTSOpsMinimalTuple,
 													 ncols,
 													 sstate->keyColIdx,
-													 cross_eq_funcoids,
+													 cross_eq_operators,
+													 cross_eq_pidxs,
 													 sstate->tab_collations,
 													 parent);
 	}

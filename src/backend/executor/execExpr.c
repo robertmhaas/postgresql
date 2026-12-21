@@ -91,6 +91,9 @@ static void ExecPushExprSetupSteps(ExprState *state, ExprSetupInfo *info,
 								   Provenances *provenances);
 static bool expr_setup_walker(Node *node, ExprSetupInfo *info);
 static bool ExecComputeSlotInfo(ExprState *state, ExprEvalStep *op);
+static void ExecInitEqualityFunc(Oid eqOperator, FmgrInfo *finfo,
+								 PlanState *parent,
+								 const ProvenanceIndex *pidx);
 static void ExecInitWholeRowVar(ExprEvalStep *scratch, Var *variable,
 								ExprState *state);
 static void ExecInitSubscriptingRef(ExprEvalStep *scratch,
@@ -2114,6 +2117,7 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 			{
 				RowCompareExpr *rcexpr = (RowCompareExpr *) node;
 				int			nopers = list_length(rcexpr->opnos);
+				int			colno = 0;
 				List	   *adjust_jumps = NIL;
 				ListCell   *l_left_expr,
 						   *l_right_expr,
@@ -2147,6 +2151,8 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 					Oid			lefttype;
 					Oid			righttype;
 					Oid			proc;
+					Oid			oprowner;
+					ProvenanceIndex pidx;
 					FmgrInfo   *finfo;
 					FunctionCallInfo fcinfo;
 
@@ -2162,10 +2168,20 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 						elog(ERROR, "missing support function %d(%u,%u) in opfamily %u",
 							 BTORDER_PROC, lefttype, righttype, opfamily);
 
+					/*
+					 * The comparison function was found in the operator
+					 * family because of this column's operator.
+					 */
+					pidx = rcexpr->pidxarr[colno++];
+					(void) get_opcode_and_owner(opno, &oprowner);
+					pidx = ProvenanceForOperatorFunction(provenances, opno,
+														 oprowner, pidx);
+					pidx = ProvenanceForOpclassFunction(provenances, pidx);
+
 					/* Set up the primary fmgr lookup information */
 					finfo = palloc0_object(FmgrInfo);
 					fcinfo = palloc0(SizeForFunctionCallInfo(2));
-					fmgr_info_no_provenance(proc, finfo);
+					fmgr_info(proc, finfo, provenances, pidx);
 					fmgr_info_set_expr((Node *) node, finfo);
 					InitFunctionCallInfoData(*fcinfo, finfo, 2,
 											 inputcollid, NULL, NULL);
@@ -2308,7 +2324,9 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				/* Perform function lookup */
 				finfo = palloc0_object(FmgrInfo);
 				fcinfo = palloc0(SizeForFunctionCallInfo(2));
-				fmgr_info_no_provenance(typentry->cmp_proc, finfo);
+				fmgr_info(typentry->cmp_proc, finfo, provenances,
+						  ProvenanceForOpclassFunction(provenances,
+													   minmaxexpr->pidx));
 				fmgr_info_set_expr((Node *) node, finfo);
 				InitFunctionCallInfoData(*fcinfo, finfo, 2,
 										 minmaxexpr->inputcollid, NULL, NULL);
@@ -4526,6 +4544,50 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
 }
 
 /*
+ * Look up the function of an equality operator and check permission to call
+ * it, for ExecBuildGroupingEqual and ExecBuildParamSetEqual.
+ *
+ * If 'pidx' is not NULL, it points to the provenance index that says why the
+ * operator is used, within the provenances of the parent's EState.  If it is
+ * NULL, the operator is one that was found in an operator class.
+ */
+static void
+ExecInitEqualityFunc(Oid eqOperator, FmgrInfo *finfo, PlanState *parent,
+					 const ProvenanceIndex *pidx)
+{
+	Oid			foid;
+	Oid			oprowner;
+	AclResult	aclresult;
+	Provenances *provenances;
+	ProvenanceIndex funcpidx;
+
+	foid = get_opcode_and_owner(eqOperator, &oprowner);
+	if (!OidIsValid(foid))
+		elog(ERROR, "missing function for operator %u", eqOperator);
+
+	/* Check permission to call function */
+	aclresult = object_aclcheck(ProcedureRelationId, foid, GetUserId(),
+								ACL_EXECUTE);
+	if (aclresult != ACLCHECK_OK)
+		aclcheck_error(aclresult, OBJECT_FUNCTION, get_func_name(foid));
+
+	InvokeFunctionExecuteHook(foid);
+
+	if (pidx == NULL)
+		provenances = ProvenancesForOpclassMember(eqOperator, oprowner,
+												  &funcpidx);
+	else
+	{
+		provenances = parent->state->es_provenances;
+		funcpidx = ProvenanceForOperatorFunction(provenances, eqOperator,
+												 oprowner, *pidx);
+	}
+
+	fmgr_info(foid, finfo, provenances, funcpidx);
+	fmgr_info_set_expr(NULL, finfo);
+}
+
+/*
  * Build equality expression that can be evaluated using ExecQual(), returning
  * true if the expression context's inner/outer tuple are NOT DISTINCT. I.e
  * two nulls match, a null and a not-null don't match.
@@ -4533,7 +4595,9 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
  * desc: tuple descriptor of the to-be-compared tuples
  * numCols: the number of attributes to be examined
  * keyColIdx: array of attribute column numbers
- * eqFunctions: array of function oids of the equality functions to use
+ * eqOperators: array of the equality operators to use
+ * eqPidxs: array of provenance indexes that say why each operator is used,
+ * or NULL if the operators were found in an operator class
  * parent: parent executor node
  */
 ExprState *
@@ -4541,7 +4605,8 @@ ExecBuildGroupingEqual(TupleDesc ldesc, TupleDesc rdesc,
 					   const TupleTableSlotOps *lops, const TupleTableSlotOps *rops,
 					   int numCols,
 					   const AttrNumber *keyColIdx,
-					   const Oid *eqfunctions,
+					   const Oid *eqOperators,
+					   const ProvenanceIndex *eqPidxs,
 					   const Oid *collations,
 					   PlanState *parent)
 {
@@ -4601,24 +4666,15 @@ ExecBuildGroupingEqual(TupleDesc ldesc, TupleDesc rdesc,
 		int			attno = keyColIdx[natt];
 		Form_pg_attribute latt = TupleDescAttr(ldesc, attno - 1);
 		Form_pg_attribute ratt = TupleDescAttr(rdesc, attno - 1);
-		Oid			foid = eqfunctions[natt];
 		Oid			collid = collations[natt];
 		FmgrInfo   *finfo;
 		FunctionCallInfo fcinfo;
-		AclResult	aclresult;
-
-		/* Check permission to call function */
-		aclresult = object_aclcheck(ProcedureRelationId, foid, GetUserId(), ACL_EXECUTE);
-		if (aclresult != ACLCHECK_OK)
-			aclcheck_error(aclresult, OBJECT_FUNCTION, get_func_name(foid));
-
-		InvokeFunctionExecuteHook(foid);
 
 		/* Set up the primary fmgr lookup information */
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(2));
-		fmgr_info_no_provenance(foid, finfo);
-		fmgr_info_set_expr(NULL, finfo);
+		ExecInitEqualityFunc(eqOperators[natt], finfo, parent,
+							 eqPidxs ? &eqPidxs[natt] : NULL);
 		InitFunctionCallInfoData(*fcinfo, finfo, 2,
 								 collid, NULL, NULL);
 
@@ -4684,13 +4740,13 @@ ExecBuildGroupingEqual(TupleDesc ldesc, TupleDesc rdesc,
  * Build equality expression that can be evaluated using ExecQual(), returning
  * true if the expression context's inner/outer tuples are equal.  Datums in
  * the inner/outer slots are assumed to be in the same order and quantity as
- * the 'eqfunctions' parameter.  NULLs are treated as equal.
+ * the 'eqOperators' parameter.  NULLs are treated as equal.
  *
  * desc: tuple descriptor of the to-be-compared tuples
  * lops: the slot ops for the inner tuple slots
  * rops: the slot ops for the outer tuple slots
- * eqFunctions: array of function oids of the equality functions to use
- * this must be the same length as the 'param_exprs' list.
+ * eqOperators: array of the equality operators to use, which were found in
+ * an operator class.  This must be the same length as the 'param_exprs' list.
  * collations: collation Oids to use for equality comparison. Must be the
  * same length as the 'param_exprs' list.
  * parent: parent executor node
@@ -4699,7 +4755,7 @@ ExprState *
 ExecBuildParamSetEqual(TupleDesc desc,
 					   const TupleTableSlotOps *lops,
 					   const TupleTableSlotOps *rops,
-					   const Oid *eqfunctions,
+					   const Oid *eqOperators,
 					   const Oid *collations,
 					   const List *param_exprs,
 					   PlanState *parent)
@@ -4737,24 +4793,14 @@ ExecBuildParamSetEqual(TupleDesc desc,
 	for (int attno = 0; attno < maxatt; attno++)
 	{
 		Form_pg_attribute att = TupleDescAttr(desc, attno);
-		Oid			foid = eqfunctions[attno];
 		Oid			collid = collations[attno];
 		FmgrInfo   *finfo;
 		FunctionCallInfo fcinfo;
-		AclResult	aclresult;
-
-		/* Check permission to call function */
-		aclresult = object_aclcheck(ProcedureRelationId, foid, GetUserId(), ACL_EXECUTE);
-		if (aclresult != ACLCHECK_OK)
-			aclcheck_error(aclresult, OBJECT_FUNCTION, get_func_name(foid));
-
-		InvokeFunctionExecuteHook(foid);
 
 		/* Set up the primary fmgr lookup information */
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(2));
-		fmgr_info_no_provenance(foid, finfo);
-		fmgr_info_set_expr(NULL, finfo);
+		ExecInitEqualityFunc(eqOperators[attno], finfo, parent, NULL);
 		InitFunctionCallInfoData(*fcinfo, finfo, 2,
 								 collid, NULL, NULL);
 

@@ -65,63 +65,46 @@ execTuplesMatchPrepare(TupleDesc desc,
 					   const Oid *collations,
 					   PlanState *parent)
 {
-	Oid		   *eqFunctions;
-	int			i;
-	ExprState  *expr;
-
 	if (numCols == 0)
 		return NULL;
 
-	eqFunctions = (Oid *) palloc(numCols * sizeof(Oid));
-
-	/* lookup equality functions */
-	for (i = 0; i < numCols; i++)
-		eqFunctions[i] = get_opcode(eqOperators[i]);
-
 	/* build actual expression */
-	expr = ExecBuildGroupingEqual(desc, desc, NULL, NULL,
-								  numCols, keyColIdx, eqFunctions, collations,
-								  parent);
-
-	return expr;
+	return ExecBuildGroupingEqual(desc, desc, NULL, NULL,
+								  numCols, keyColIdx, eqOperators, NULL,
+								  collations, parent);
 }
 
 /*
  * execTuplesHashPrepare
- *		Look up the equality and hashing functions needed for a TupleHashTable.
+ *		Look up the hashing functions needed for a TupleHashTable.
  *
- * This is similar to execTuplesMatchPrepare, but we also need to find the
- * hash functions associated with the equality operators.  *eqFunctions and
- * *hashFunctions receive the palloc'd result arrays.
+ * The hash functions are the ones associated with the equality operators.
+ * *hashFunctions receives the palloc'd result array.  BuildTupleHashTable
+ * looks up the equality functions for itself.
  *
  * Note: we expect that the given operators are not cross-type comparisons.
  */
 void
 execTuplesHashPrepare(int numCols,
 					  const Oid *eqOperators,
-					  Oid **eqFuncOids,
 					  FmgrInfo **hashFunctions)
 {
 	int			i;
 
-	*eqFuncOids = (Oid *) palloc(numCols * sizeof(Oid));
 	*hashFunctions = (FmgrInfo *) palloc(numCols * sizeof(FmgrInfo));
 
 	for (i = 0; i < numCols; i++)
 	{
 		Oid			eq_opr = eqOperators[i];
-		Oid			eq_function;
 		Oid			left_hash_function;
 		Oid			right_hash_function;
 
-		eq_function = get_opcode(eq_opr);
 		if (!get_op_hash_functions(eq_opr,
 								   &left_hash_function, &right_hash_function))
 			elog(ERROR, "could not find hash function for hash operator %u",
 				 eq_opr);
 		/* We're not supporting cross-type cases here */
 		Assert(left_hash_function == right_hash_function);
-		(*eqFuncOids)[i] = eq_function;
 		fmgr_info_opclass_lookup(right_hash_function, &(*hashFunctions)[i]);
 	}
 }
@@ -186,7 +169,7 @@ BuildTupleHashTable(PlanState *parent,
 					const TupleTableSlotOps *inputOps,
 					int numCols,
 					AttrNumber *keyColIdx,
-					const Oid *eqfuncoids,
+					const Oid *eqOperators,
 					FmgrInfo *hashfunctions,
 					Oid *collations,
 					double nelements,
@@ -272,7 +255,8 @@ BuildTupleHashTable(PlanState *parent,
 													inputOps,
 													&TTSOpsMinimalTuple,
 													numCols,
-													keyColIdx, eqfuncoids, collations,
+													keyColIdx, eqOperators,
+													NULL, collations,
 													parent);
 
 	/*

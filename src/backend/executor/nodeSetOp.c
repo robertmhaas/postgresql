@@ -100,7 +100,7 @@ build_hash_table(SetOpState *setopstate)
 												ExecGetCommonChildSlotOps(&setopstate->ps),
 												node->numCols,
 												node->cmpColIdx,
-												setopstate->eqfuncoids,
+												node->cmpOperators,
 												setopstate->hashfunctions,
 												node->cmpCollations,
 												node->numGroups,
@@ -648,7 +648,6 @@ ExecInitSetOp(SetOp *node, EState *estate, int eflags)
 	if (node->strategy == SETOP_HASHED)
 		execTuplesHashPrepare(node->numCols,
 							  node->cmpOperators,
-							  &setopstate->eqfuncoids,
 							  &setopstate->hashfunctions);
 	else
 	{

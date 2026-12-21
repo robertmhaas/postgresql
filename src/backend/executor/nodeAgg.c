@@ -1530,7 +1530,7 @@ build_hash_table(AggState *aggstate, int setno, double nbuckets)
 											 perhash->hashslot->tts_ops,
 											 perhash->numCols,
 											 perhash->hashGrpColIdxHash,
-											 perhash->eqfuncoids,
+											 perhash->aggnode->grpOperators,
 											 perhash->hashfunctions,
 											 perhash->aggnode->grpCollations,
 											 nbuckets,
@@ -1681,7 +1681,6 @@ find_hash_columns(AggState *aggstate)
 
 		execTuplesHashPrepare(perhash->numCols,
 							  perhash->aggnode->grpOperators,
-							  &perhash->eqfuncoids,
 							  &perhash->hashfunctions);
 		perhash->hashslot =
 			ExecAllocTableSlot(&estate->es_tupleTable, hashDesc,
@@ -4377,7 +4376,7 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 
 		/* lookup / build the necessary comparators */
 		if (numDistinctCols == 1)
-			fmgr_info_no_provenance(get_opcode(ops[0]), &pertrans->equalfnOne);
+			fmgr_info_opclass_member(ops[0], &pertrans->equalfnOne, false);
 		else
 			pertrans->equalfnMulti =
 				execTuplesMatchPrepare(pertrans->sortdesc,

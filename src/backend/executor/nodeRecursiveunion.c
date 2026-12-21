@@ -47,7 +47,7 @@ build_hash_table(RecursiveUnionState *rustate)
 											 ExecGetCommonChildSlotOps(&rustate->ps),
 											 node->numCols,
 											 node->dupColIdx,
-											 rustate->eqfuncoids,
+											 node->dupOperators,
 											 rustate->hashfunctions,
 											 node->dupCollations,
 											 node->numGroups,
@@ -193,7 +193,6 @@ ExecInitRecursiveUnion(RecursiveUnion *node, EState *estate, int eflags)
 	rustate->ps.state = estate;
 	rustate->ps.ExecProcNode = ExecRecursiveUnion;
 
-	rustate->eqfuncoids = NULL;
 	rustate->hashfunctions = NULL;
 	rustate->hashtable = NULL;
 	rustate->tempContext = NULL;
@@ -268,7 +267,6 @@ ExecInitRecursiveUnion(RecursiveUnion *node, EState *estate, int eflags)
 	{
 		execTuplesHashPrepare(node->numCols,
 							  node->dupOperators,
-							  &rustate->eqfuncoids,
 							  &rustate->hashfunctions);
 		build_hash_table(rustate);
 	}

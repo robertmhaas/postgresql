@@ -956,7 +956,6 @@ ExecInitMemoize(Memoize *node, EState *estate, int eflags)
 	Plan	   *outerNode;
 	int			i;
 	int			nkeys;
-	Oid		   *eqfuncoids;
 
 	/* check for unsupported flags */
 	Assert(!(eflags & (EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)));
@@ -1006,8 +1005,6 @@ ExecInitMemoize(Memoize *node, EState *estate, int eflags)
 											 * data */
 	mstate->hashfunctions = (FmgrInfo *) palloc(nkeys * sizeof(FmgrInfo));
 
-	eqfuncoids = palloc(nkeys * sizeof(Oid));
-
 	for (i = 0; i < nkeys; i++)
 	{
 		Oid			hashop = node->hashOperators[i];
@@ -1022,18 +1019,16 @@ ExecInitMemoize(Memoize *node, EState *estate, int eflags)
 		fmgr_info_opclass_lookup(left_hashfn, &mstate->hashfunctions[i]);
 
 		mstate->param_exprs[i] = ExecInitExpr(param_expr, (PlanState *) mstate);
-		eqfuncoids[i] = get_opcode(hashop);
 	}
 
 	mstate->cache_eq_expr = ExecBuildParamSetEqual(mstate->hashkeydesc,
 												   &TTSOpsMinimalTuple,
 												   &TTSOpsVirtual,
-												   eqfuncoids,
+												   node->hashOperators,
 												   node->collations,
 												   node->param_exprs,
 												   (PlanState *) mstate);
 
-	pfree(eqfuncoids);
 	mstate->mem_used = 0;
 
 	/* Limit the total memory consumed by the cache to this */

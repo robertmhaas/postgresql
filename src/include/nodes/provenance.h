@@ -246,6 +246,8 @@ extern ProvenanceIndex ProvenanceForOutputFunction(Provenances *provenances,
 												   ProvenanceIndex pidx);
 
 /* Formatting function. */
+extern ProvenanceIndex ProvenanceForOpclassFunction(Provenances *provenances,
+													ProvenanceIndex pidx);
 extern bool ProvenanceChainsEqual(Provenances *provenances1,
 								  ProvenanceIndex pidx1,
 								  Provenances *provenances2,

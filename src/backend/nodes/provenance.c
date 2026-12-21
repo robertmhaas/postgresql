@@ -767,6 +767,25 @@ ProvenanceForOperatorFunction(Provenances *provenances, Oid opno,
 }
 
 /*
+ * Get the provenance index for a call to a function that the system found in
+ * an operator class or family on account of an expression node.
+ *
+ * 'pidx' says why the node is there, or why its operator is used if the
+ * lookup started from one.  The chain is that one extended by the system
+ * provenance.
+ */
+ProvenanceIndex
+ProvenanceForOpclassFunction(Provenances *provenances, ProvenanceIndex pidx)
+{
+	/* PROVENANCE-TODO: as in ProvenanceForOperatorFunction */
+	if (provenances == NULL || pidx < 0 || pidx >= provenances->length)
+		return pidx;
+
+	return GetProvenance(provenances, PROVENANCE_SYSTEM_OPCLASS_LOOKUP,
+						 InvalidOid, BOOTSTRAP_SUPERUSERID, pidx);
+}
+
+/*
  * Get the provenance index for a call to a type's output function.
  *
  * 'pidx' says why the value is being converted.  The function is called

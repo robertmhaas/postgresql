@@ -312,7 +312,6 @@ typedef struct AggStatePerHashData
 	TupleHashIterator hashiter; /* for iterating through hash table */
 	TupleTableSlot *hashslot;	/* slot for loading hash table */
 	FmgrInfo   *hashfunctions;	/* per-grouping-field hash fns */
-	Oid		   *eqfuncoids;		/* per-grouping-field equality fns */
 	int			numCols;		/* number of hash key columns */
 	int			numhashGrpCols; /* number of columns in hash table */
 	int			largestGrpColIdx;	/* largest col required for hashing */

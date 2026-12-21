@@ -658,9 +658,9 @@ RESET SESSION AUTHORIZATION;
 -- belong to anyone, so the chain names it.
 --
 -- The type cache finds evil_int's equality operator and hash function when
--- arrays are compared and hashed.  Hashed grouping looks up the hash
--- function again.  A btree index build and a later insertion each compare
--- with the operator class's comparison function.
+-- arrays are compared and hashed.  Hashed grouping looks up both again.  A
+-- btree index build and a later insertion each compare with the operator
+-- class's comparison function.
 --
 CREATE FUNCTION evil_int_eq(evil_int, evil_int) RETURNS bool
 	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
@@ -673,7 +673,7 @@ ALTER FUNCTION evil_int_hash(evil_int) OWNER TO regress_evil;
 ALTER FUNCTION evil_cmp(int4, int4) OWNER TO regress_evil;
 SET SESSION AUTHORIZATION regress_evil;
 CREATE OPERATOR = (leftarg = evil_int, rightarg = evil_int,
-				   function = evil_int_eq);
+				   function = evil_int_eq, commutator = =, hashes);
 RESET SESSION AUTHORIZATION;
 -- only a superuser can create an operator class
 CREATE OPERATOR CLASS evil_int_ops DEFAULT FOR TYPE evil_int USING hash AS
@@ -696,8 +696,13 @@ NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
          36
 (1 row)
 
+INSERT INTO alice_values VALUES ('5', '7');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO alice_values VALUES ('5', '7');
+                                         ^
 SELECT count(*) FROM (SELECT v FROM alice_values GROUP BY v) s;
 NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator class lookup (bootstrap superuser)
  count 
 -------
      1
@@ -709,6 +714,101 @@ CREATE INDEX alice_sorted_a ON alice_sorted (a prov_cmp_ops);
 NOTICE:  evil_cmp: operator class lookup (bootstrap superuser)
 INSERT INTO alice_sorted VALUES (3);
 NOTICE:  evil_cmp: operator class lookup (bootstrap superuser)
+RESET SESSION AUTHORIZATION;
+--
+-- Where alice's query does name the operator, a function found in an
+-- operator class on account of it has a chain that says so.  A hashed
+-- subplan compares the value on the left with the stored ones using alice's
+-- operator, and a hashed = ANY finds its hash function from alice's
+-- operator.  (The subplan's hash functions, and the operator it uses to
+-- compare stored values with each other, still have only the system
+-- provenance.)
+--
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM alice_values
+	WHERE v NOT IN (SELECT v FROM alice_values);
+NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+ count 
+-------
+     0
+(1 row)
+
+SELECT count(*) FROM alice_values
+	WHERE v = ANY ('{1,2,3,4,5,6,7,8,9}');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  WHERE v = ANY ('{1,2,3,4,5,6,7,8,9}');
+                        ^
+NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+ count 
+-------
+     2
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
+-- The same for a btree operator class: GREATEST finds the comparison
+-- function for the type, a row comparison finds it for each column's
+-- operator, and a sort finds it with nothing to say why.
+--
+CREATE FUNCTION evil_int_lt(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_lt' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_le(evil_int, evil_int) RETURNS bool
+	AS 'int4le' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_ge(evil_int, evil_int) RETURNS bool
+	AS 'int4ge' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_gt(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_gt' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_cmp(evil_int, evil_int) RETURNS int4
+	AS 'test_provenance', 'prov_int4_cmp' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int_lt(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_le(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_ge(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_gt(evil_int, evil_int) OWNER TO regress_evil;
+ALTER FUNCTION evil_int_cmp(evil_int, evil_int) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR < (leftarg = evil_int, rightarg = evil_int,
+				   function = evil_int_lt);
+CREATE OPERATOR <= (leftarg = evil_int, rightarg = evil_int,
+					function = evil_int_le);
+CREATE OPERATOR >= (leftarg = evil_int, rightarg = evil_int,
+					function = evil_int_ge);
+CREATE OPERATOR > (leftarg = evil_int, rightarg = evil_int,
+				   function = evil_int_gt);
+RESET SESSION AUTHORIZATION;
+CREATE OPERATOR CLASS evil_int_btree_ops DEFAULT FOR TYPE evil_int
+	USING btree AS
+	OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,
+	FUNCTION 1 evil_int_cmp(evil_int, evil_int);
+SET SESSION AUTHORIZATION regress_alice;
+SELECT GREATEST(v, v) IS NOT NULL FROM alice_values;
+NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- session (role: regress_alice)
+ ?column? 
+----------
+ t
+ t
+(2 rows)
+
+SELECT ROW(v, v) < ROW(v, v) FROM alice_values;
+NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- operator <(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- operator <(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+ ?column? 
+----------
+ f
+ f
+(2 rows)
+
+SELECT v IS NOT NULL FROM alice_values ORDER BY v;
+NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser)
+ ?column? 
+----------
+ t
+ t
+(2 rows)
+
 RESET SESSION AUTHORIZATION;
 --
 -- A system provenance that some extension has registered is written out by
@@ -731,7 +831,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 61 other objects
+NOTICE:  drop cascades to 71 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -792,6 +892,16 @@ drop cascades to operator =(evil_int,evil_int)
 drop cascades to operator family evil_int_ops for access method hash
 drop cascades to operator family prov_cmp_ops for access method btree
 drop cascades to table alice_sorted
+drop cascades to function evil_int_lt(evil_int,evil_int)
+drop cascades to function evil_int_le(evil_int,evil_int)
+drop cascades to function evil_int_ge(evil_int,evil_int)
+drop cascades to function evil_int_gt(evil_int,evil_int)
+drop cascades to function evil_int_cmp(evil_int,evil_int)
+drop cascades to operator <(evil_int,evil_int)
+drop cascades to operator <=(evil_int,evil_int)
+drop cascades to operator >=(evil_int,evil_int)
+drop cascades to operator >(evil_int,evil_int)
+drop cascades to operator family evil_int_btree_ops for access method btree
 drop cascades to function registered_round_trip(text)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

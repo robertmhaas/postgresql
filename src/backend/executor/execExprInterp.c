@@ -4294,6 +4294,8 @@ ExecEvalHashedScalarArrayOp(ExprState *state, ExprEvalStep *op, ExprContext *eco
 		int			bitmask;
 		MemoryContext oldcontext;
 		ArrayType  *arr;
+		FmgrInfo   *eq_finfo;
+		ProvenanceIndex hash_pidx;
 
 		saop = op->d.hashedscalararrayop.saop;
 
@@ -4314,7 +4316,15 @@ ExecEvalHashedScalarArrayOp(ExprState *state, ExprEvalStep *op, ExprContext *eco
 		op->d.hashedscalararrayop.elements_tab = elements_tab;
 		elements_tab->op = op;
 
-		fmgr_info_no_provenance(saop->hashfuncid, &elements_tab->hash_finfo);
+		/*
+		 * The planner found the hash function in an operator class because of
+		 * the operator, whose function has a chain that names it.
+		 */
+		eq_finfo = op->d.hashedscalararrayop.finfo;
+		hash_pidx = ProvenanceForOpclassFunction(eq_finfo->fn_provenances,
+												 eq_finfo->fn_pidx);
+		fmgr_info(saop->hashfuncid, &elements_tab->hash_finfo,
+				  eq_finfo->fn_provenances, hash_pidx);
 		fmgr_info_set_expr((Node *) saop, &elements_tab->hash_finfo);
 
 		InitFunctionCallInfoData(elements_tab->hash_fcinfo_data,
