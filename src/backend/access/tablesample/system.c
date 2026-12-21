@@ -96,7 +96,7 @@ system_samplescangetsamplesize(PlannerInfo *root,
 
 	/* Try to extract an estimate for the sample percentage */
 	pctnode = (Node *) linitial(paramexprs);
-	pctnode = estimate_expression_value(root, pctnode, NULL);
+	pctnode = estimate_expression_value(root, pctnode);
 
 	if (IsA(pctnode, Const) &&
 		!((Const *) pctnode)->constisnull)

@@ -2676,15 +2676,14 @@ convert_saop_to_hashed_saop_walker(Node *node, void *context)
  *--------------------
  */
 Node *
-estimate_expression_value(PlannerInfo *root, Node *node,
-						  Provenances *provenances)
+estimate_expression_value(PlannerInfo *root, Node *node)
 {
 	eval_const_expressions_context context;
 
 	context.boundParams = root->glob->boundParams;	/* bound Params */
 	/* we do not need to mark the plan as depending on inlined functions */
 	context.root = NULL;
-	context.provenances = provenances;
+	context.provenances = root->glob->provenances;
 	context.active_fns = NIL;	/* nothing being recursively simplified */
 	context.case_val = NULL;	/* no CASE being examined */
 	context.estimate = true;	/* unsafe transformations OK */
