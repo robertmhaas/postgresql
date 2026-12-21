@@ -3610,7 +3610,7 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 	InitDomainConstraintRef(ctest->resulttype,
 							constraint_ref,
 							CurrentMemoryContext,
-							false);
+							false, NULL, 0);
 
 	/*
 	 * Compile code to check each domain constraint.  NOTNULL constraints can
@@ -3620,6 +3620,7 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 	foreach(l, constraint_ref->constraints)
 	{
 		DomainConstraintState *con = (DomainConstraintState *) lfirst(l);
+		Provenances *check_provenances;
 		Datum	   *save_innermost_domainval;
 		bool	   *save_innermost_domainnull;
 
@@ -3686,8 +3687,22 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 				state->innermost_domainval = domainval;
 				state->innermost_domainnull = domainnull;
 
+				/*
+				 * The check expression's provenance indexes go with the
+				 * constraint's own provenances, which continue into ours.
+				 *
+				 * PROVENANCE-TODO: The constraint is being checked because of
+				 * whatever put the CoerceToDomain here, which is not
+				 * necessarily the root of our provenances.
+				 */
+				check_provenances = con->check_provenances;
+				if (provenances != NULL && check_provenances != NULL)
+					check_provenances =
+						InitProvenancesFromCache(check_provenances,
+												 provenances, 0);
+
 				/* evaluate check expression value */
-				ExecInitExprRec(con->check_expr, state, provenances,
+				ExecInitExprRec(con->check_expr, state, check_provenances,
 								scratch->d.domaincheck.checkvalue,
 								scratch->d.domaincheck.checknull);
 

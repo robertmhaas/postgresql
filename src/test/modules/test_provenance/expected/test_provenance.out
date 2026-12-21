@@ -296,10 +296,7 @@ RESET SESSION AUTHORIZATION;
 --
 -- evil's domain.  The first statement checks the constraint by way of a
 -- CoerceToDomain node.  In the second, record_in calls domain_in as a type
--- input function, so the chain should end at the type input root.
---
--- PROVENANCE-TODO: evil's constraint is missing from the first chain, and
--- the second stops at the constraint instead of the type input root.
+-- input function, so the chain ends at the type input root.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE DOMAIN evil_domain AS int4 CHECK (evil_f(VALUE) > 0);
@@ -307,14 +304,14 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 CREATE TYPE alice_composite AS (d evil_domain);
 SELECT '5'::evil_domain;
-NOTICE:  evil_f: session (role: regress_alice)
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- session (role: regress_alice)
  evil_domain 
 -------------
            5
 (1 row)
 
 SELECT '(5)'::alice_composite;
-NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil)
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- function domain_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
 LINE 1: SELECT '(5)'::alice_composite;
                ^
  alice_composite 

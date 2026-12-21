@@ -239,10 +239,7 @@ RESET SESSION AUTHORIZATION;
 --
 -- evil's domain.  The first statement checks the constraint by way of a
 -- CoerceToDomain node.  In the second, record_in calls domain_in as a type
--- input function, so the chain should end at the type input root.
---
--- PROVENANCE-TODO: evil's constraint is missing from the first chain, and
--- the second stops at the constraint instead of the type input root.
+-- input function, so the chain ends at the type input root.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE DOMAIN evil_domain AS int4 CHECK (evil_f(VALUE) > 0);

@@ -320,7 +320,9 @@ static void load_domaintype_info(TypeCacheEntry *typentry);
 static int	dcs_cmp(const void *a, const void *b);
 static void decr_dcc_refcount(DomainConstraintCache *dcc);
 static void dccref_deletion_callback(void *arg);
-static List *prep_domain_constraints(List *constraints, MemoryContext execctx);
+static List *prep_domain_constraints(List *constraints, MemoryContext execctx,
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 static bool array_element_has_equality(TypeCacheEntry *typentry);
 static bool array_element_has_compare(TypeCacheEntry *typentry);
 static bool array_element_has_hashing(TypeCacheEntry *typentry);
@@ -1186,8 +1188,7 @@ load_domaintype_info(TypeCacheEntry *typentry)
 
 			/* Convert conbin to a node tree, still in caller's context */
 			constring = TextDatumGetCString(val);
-			/* PROVENANCE-TODO: no provenances available?! */
-			check_expr = (Expr *) stringToNode(constring, -2);
+			check_expr = (Expr *) stringToNode(constring, 0);
 
 			/*
 			 * Plan the expression, since ExecInitExpr will expect that.
@@ -1198,6 +1199,9 @@ load_domaintype_info(TypeCacheEntry *typentry)
 			 * functions.  However, because we don't support mutable domain
 			 * CHECK constraints, it's not really clear that it's worth the
 			 * extra overhead to do that.
+			 *
+			 * The provenances are rooted at the constraint, which is where
+			 * everything in the expression we just read came from.
 			 */
 			check_provenances =
 				InitProvenancesForCache(PROVENANCE_CONSTRAINT,
@@ -1364,9 +1368,14 @@ dccref_deletion_callback(void *arg)
  *
  * The expression trees stored in the DomainConstraintCache's list are
  * converted to executable expression state trees stored in execctx.
+ *
+ * If provenances isn't NULL, the constraints are being checked because of
+ * the chain at pidx, and each constraint's own provenances continue from
+ * there.
  */
 static List *
-prep_domain_constraints(List *constraints, MemoryContext execctx)
+prep_domain_constraints(List *constraints, MemoryContext execctx,
+						Provenances *provenances, ProvenanceIndex pidx)
 {
 	List	   *result = NIL;
 	MemoryContext oldcxt;
@@ -1384,8 +1393,13 @@ prep_domain_constraints(List *constraints, MemoryContext execctx)
 		newr->name = r->name;
 		newr->check_expr = r->check_expr;
 		newr->check_provenances = r->check_provenances;
+		if (provenances != NULL && r->check_provenances != NULL)
+			newr->check_provenances =
+				InitProvenancesFromCache(r->check_provenances,
+										 provenances, pidx);
 		newr->check_exprstate =
-			ExecInitExprWithParams(r->check_expr, NULL, r->check_provenances);
+			ExecInitExprWithParams(r->check_expr, NULL,
+								   newr->check_provenances);
 
 		result = lappend(result, newr);
 	}
@@ -1404,14 +1418,20 @@ prep_domain_constraints(List *constraints, MemoryContext execctx)
  * Caller must also tell us whether it wants check_exprstate fields to be
  * computed in the DomainConstraintState nodes attached to this ref.
  * If it doesn't, we need not make a copy of the DomainConstraintState list.
+ * If it does, it should also pass the provenance chain that explains why
+ * the constraints are being checked; the provenances must live as long as
+ * the ref does.
  */
 void
 InitDomainConstraintRef(Oid type_id, DomainConstraintRef *ref,
-						MemoryContext refctx, bool need_exprstate)
+						MemoryContext refctx, bool need_exprstate,
+						Provenances *provenances, ProvenanceIndex pidx)
 {
 	/* Look up the typcache entry --- we assume it survives indefinitely */
 	ref->tcache = lookup_type_cache(type_id, TYPECACHE_DOMAIN_CONSTR_INFO);
 	ref->need_exprstate = need_exprstate;
+	ref->provenances = provenances;
+	ref->pidx = pidx;
 	/* For safety, establish the callback before acquiring a refcount */
 	ref->refctx = refctx;
 	ref->dcc = NULL;
@@ -1425,7 +1445,9 @@ InitDomainConstraintRef(Oid type_id, DomainConstraintRef *ref,
 		ref->dcc->dccRefCount++;
 		if (ref->need_exprstate)
 			ref->constraints = prep_domain_constraints(ref->dcc->constraints,
-													   ref->refctx);
+													   ref->refctx,
+													   ref->provenances,
+													   ref->pidx);
 		else
 			ref->constraints = ref->dcc->constraints;
 	}
@@ -1480,7 +1502,9 @@ UpdateDomainConstraintRef(DomainConstraintRef *ref)
 			dcc->dccRefCount++;
 			if (ref->need_exprstate)
 				ref->constraints = prep_domain_constraints(dcc->constraints,
-														   ref->refctx);
+														   ref->refctx,
+														   ref->provenances,
+														   ref->pidx);
 			else
 				ref->constraints = dcc->constraints;
 		}

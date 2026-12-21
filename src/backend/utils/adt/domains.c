@@ -34,6 +34,7 @@
 #include "catalog/pg_type.h"
 #include "executor/executor.h"
 #include "lib/stringinfo.h"
+#include "nodes/provenance.h"
 #include "utils/builtins.h"
 #include "utils/expandeddatum.h"
 #include "utils/lsyscache.h"
@@ -71,13 +72,19 @@ typedef struct DomainIOData
  * since there's no provision for releasing the DomainConstraintRef.
  * If a call site needs to deal with a new domain type, we just leak
  * the old struct for the duration of the query.
+ *
+ * fcinfo is the call to domain_in or domain_recv that we are setting up
+ * for, or NULL if there isn't one.
  */
 static DomainIOData *
-domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt)
+domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt,
+				   FunctionCallInfo fcinfo)
 {
 	DomainIOData *my_extra;
 	TypeCacheEntry *typentry;
 	Oid			baseType;
+	Provenances *provenances = NULL;
+	ProvenanceIndex pidx = 0;
 
 	my_extra = (DomainIOData *) MemoryContextAlloc(mcxt, sizeof(DomainIOData));
 
@@ -108,10 +115,33 @@ domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt)
 		getTypeInputInfo(baseType,
 						 &my_extra->typiofunc,
 						 &my_extra->typioparam);
-	fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc, mcxt);
+	if (binary)
+		fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc,
+									mcxt);
+	else
+		fmgr_info_cxt_type_input(my_extra->typiofunc, &my_extra->proc, mcxt);
+
+	/*
+	 * The constraints are checked because our caller was called, so their
+	 * provenance chains continue through that function to whatever led to the
+	 * call.
+	 *
+	 * PROVENANCE-TODO: We have nothing to go on when there is no such call,
+	 * or when whoever made it did not say why.
+	 */
+	if (fcinfo != NULL && fcinfo->flinfo->fn_provenances != NULL)
+	{
+		FmgrInfo   *flinfo = fcinfo->flinfo;
+		MemoryContext oldcxt = MemoryContextSwitchTo(mcxt);
+
+		provenances = InitProvenances(flinfo->fn_provenances, flinfo->fn_pidx);
+		pidx = ProvenanceForFmgrInfo(provenances, fcinfo, 0);
+		MemoryContextSwitchTo(oldcxt);
+	}
 
 	/* Look up constraints for domain */
-	InitDomainConstraintRef(domainType, &my_extra->constraint_ref, mcxt, true);
+	InitDomainConstraintRef(domainType, &my_extra->constraint_ref, mcxt, true,
+							provenances, pidx);
 
 	/* We don't make an ExprContext until needed */
 	my_extra->econtext = NULL;
@@ -254,7 +284,7 @@ domain_in(PG_FUNCTION_ARGS)
 	if (my_extra == NULL || my_extra->domain_type != domainType)
 	{
 		my_extra = domain_state_setup(domainType, false,
-									  fcinfo->flinfo->fn_mcxt);
+									  fcinfo->flinfo->fn_mcxt, fcinfo);
 		fcinfo->flinfo->fn_extra = my_extra;
 	}
 
@@ -313,7 +343,7 @@ domain_recv(PG_FUNCTION_ARGS)
 	if (my_extra == NULL || my_extra->domain_type != domainType)
 	{
 		my_extra = domain_state_setup(domainType, true,
-									  fcinfo->flinfo->fn_mcxt);
+									  fcinfo->flinfo->fn_mcxt, fcinfo);
 		fcinfo->flinfo->fn_extra = my_extra;
 	}
 
@@ -386,7 +416,7 @@ domain_check_internal(Datum value, bool isnull, Oid domainType,
 		my_extra = (DomainIOData *) *extra;
 	if (my_extra == NULL || my_extra->domain_type != domainType)
 	{
-		my_extra = domain_state_setup(domainType, true, mcxt);
+		my_extra = domain_state_setup(domainType, true, mcxt, NULL);
 		if (extra)
 			*extra = my_extra;
 	}
