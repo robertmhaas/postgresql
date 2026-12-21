@@ -17,6 +17,7 @@
 
 #include "access/detoast.h"
 #include "access/htup_details.h"
+#include "access/transam.h"
 #include "catalog/pg_authid_d.h"
 #include "catalog/pg_language.h"
 #include "catalog/pg_proc.h"
@@ -191,6 +192,33 @@ fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
 	Provenances *provenances;
 
 	provenances = GetSystemProvenances(PROVENANCE_SYSTEM_TYPE_INPUT);
+	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, 0, false);
+}
+
+/*
+ * Fill a FmgrInfo struct for a built-in function that the calling C code
+ * names itself.
+ *
+ * This is for places where no provenance is at hand, and nothing that a user
+ * wrote has any part in the choice of function.  See GetSystemProvenances().
+ */
+void
+fmgr_info_hard_coded(Oid functionId, FmgrInfo *finfo)
+{
+	fmgr_info_cxt_hard_coded(functionId, finfo, CurrentMemoryContext);
+}
+
+/*
+ * As fmgr_info_hard_coded, but specifying a memory context.
+ */
+void
+fmgr_info_cxt_hard_coded(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
+{
+	Provenances *provenances;
+
+	Assert(functionId < FirstNormalObjectId);
+
+	provenances = GetSystemProvenances(PROVENANCE_SYSTEM_HARD_CODED);
 	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, 0, false);
 }
 

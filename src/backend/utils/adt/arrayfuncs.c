@@ -4227,7 +4227,8 @@ hash_array(PG_FUNCTION_ARGS)
 			record_typentry->typlen = typentry->typlen;
 			record_typentry->typbyval = typentry->typbyval;
 			record_typentry->typalign = typentry->typalign;
-			fmgr_info_no_provenance(F_HASH_RECORD, &record_typentry->hash_proc_finfo);
+			fmgr_info_hard_coded(F_HASH_RECORD,
+								 &record_typentry->hash_proc_finfo);
 
 			MemoryContextSwitchTo(oldcontext);
 

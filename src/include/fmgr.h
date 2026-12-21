@@ -160,6 +160,14 @@ extern void fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo,
 									 MemoryContext mcxt);
 
 /*
+ * Same again, for a built-in function that the calling C code names itself,
+ * where no provenance is at hand.
+ */
+extern void fmgr_info_hard_coded(Oid functionId, FmgrInfo *finfo);
+extern void fmgr_info_cxt_hard_coded(Oid functionId, FmgrInfo *finfo,
+									 MemoryContext mcxt);
+
+/*
  * PROVENANCE-TODO: These are for callers that have not yet been taught to
  * supply a provenance.  They should go away when there are no such callers.
  */

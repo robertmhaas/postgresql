@@ -46,6 +46,10 @@ ScanKeyEntryInitialize(ScanKey entry,
 	entry->sk_argument = argument;
 	if (RegProcedureIsValid(procedure))
 	{
+		/*
+		 * PROVENANCE-TODO: Callers get the procedure from a clause of a
+		 * query, a constraint or an operator family, and need to say which.
+		 */
 		fmgr_info_no_provenance(procedure, &entry->sk_func);
 	}
 	else
@@ -63,6 +67,9 @@ ScanKeyEntryInitialize(ScanKey entry,
  * This is the recommended version for hardwired lookups in system catalogs.
  * It cannot handle NULL arguments, unary operators, or nondefault operators,
  * but we need none of those features for most hardwired lookups.
+ *
+ * The procedure must be a built-in one that the caller names itself, since it
+ * is given the provenance of a hard-coded call.
  *
  * We set collation to C_COLLATION_OID always.  This is the correct value
  * for all collation-aware columns in system catalogs, and it will be ignored
@@ -85,7 +92,7 @@ ScanKeyInit(ScanKey entry,
 	entry->sk_subtype = InvalidOid;
 	entry->sk_collation = C_COLLATION_OID;
 	entry->sk_argument = argument;
-	fmgr_info_no_provenance(procedure, &entry->sk_func);
+	fmgr_info_hard_coded(procedure, &entry->sk_func);
 }
 
 /*

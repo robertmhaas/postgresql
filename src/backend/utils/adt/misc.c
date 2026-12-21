@@ -490,7 +490,7 @@ pg_get_catalog_foreign_keys(PG_FUNCTION_ARGS)
 		 * FmgrInfo to use for the call.
 		 */
 		arrayinp = palloc_object(FmgrInfo);
-		fmgr_info_no_provenance(F_ARRAY_IN, arrayinp);
+		fmgr_info_type_input(F_ARRAY_IN, arrayinp);
 		funcctx->user_fctx = arrayinp;
 
 		MemoryContextSwitchTo(oldcontext);

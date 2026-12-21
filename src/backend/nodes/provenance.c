@@ -55,6 +55,19 @@ static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
  *
  * max_length is zero to mark these as read-only; see ProvenancesAreShared.
  */
+static ProvenanceEntry hard_coded_entry = {
+	.prov_kind = PROVENANCE_SYSTEM_HARD_CODED,
+	.prov_object_id = InvalidOid,
+	.prov_role_id = BOOTSTRAP_SUPERUSERID,
+	.prov_parent_index = 0,
+	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
+};
+static Provenances hard_coded_provenances = {
+	.type = T_Provenances,
+	.length = 1,
+	.max_length = 0,
+	.entries = &hard_coded_entry,
+};
 static ProvenanceEntry planner_entry = {
 	.prov_kind = PROVENANCE_SYSTEM_PLANNER,
 	.prov_object_id = InvalidOid,
@@ -372,6 +385,11 @@ InitProvenancesForSubscription(Oid suboid, Oid subowner)
  * to a function that it picked from an operator family, when the call is not
  * something that the query asked for.
  *
+ * A hard-coded call is the root when C code calls a built-in function that it
+ * names itself, in a place where nothing that a user wrote has any part in
+ * the choice and no chain is at hand, such as the comparison function in a
+ * scan key for a system catalog.
+ *
  * The result is read-only and must not be freed.
  */
 Provenances *
@@ -379,6 +397,8 @@ GetSystemProvenances(ProvenanceKind kind)
 {
 	switch (kind)
 	{
+		case PROVENANCE_SYSTEM_HARD_CODED:
+			return &hard_coded_provenances;
 		case PROVENANCE_SYSTEM_PLANNER:
 			return &planner_provenances;
 		case PROVENANCE_SYSTEM_TYPE_INPUT:
@@ -409,6 +429,7 @@ GetProvenance(Provenances *provenances, ProvenanceKind kind, Oid object_id,
 	Oid			parent_sole_role_id;
 
 	Assert(kind != PROVENANCE_SESSION);
+	Assert(kind != PROVENANCE_SYSTEM_HARD_CODED);
 	Assert(kind != PROVENANCE_SYSTEM_TYPE_INPUT);
 
 	index = GetProvenanceInternal(provenances, kind, object_id, role_id,
@@ -666,6 +687,8 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 			return pstrdup(_("session"));
 		case PROVENANCE_FILESYSTEM:
 			return pstrdup(_("filesystem"));
+		case PROVENANCE_SYSTEM_HARD_CODED:
+			return pstrdup(_("hard-coded call"));
 		case PROVENANCE_SYSTEM_PLANNER:
 			return pstrdup(_("planner"));
 		case PROVENANCE_SYSTEM_TYPE_INPUT:

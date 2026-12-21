@@ -102,6 +102,7 @@ typedef enum ProvenanceKind
 	PROVENANCE_SESSION,			/* direct user input */
 	PROVENANCE_STATISTICS,		/* pg_statistic_ext */
 	PROVENANCE_SUBSCRIPTION,	/* pg_subscription */
+	PROVENANCE_SYSTEM_HARD_CODED,	/* function named in C code */
 	PROVENANCE_SYSTEM_PLANNER,	/* chosen by the planner */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
 	PROVENANCE_TRIGGER,			/* pg_trigger */

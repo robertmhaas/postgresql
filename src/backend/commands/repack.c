@@ -3085,11 +3085,12 @@ initialize_change_context(ChangeContext *chgcxt,
 				elog(ERROR, "missing oprcode for operator %u", opno);
 
 			/* Initialize everything but argument. */
-			ScanKeyInit(entry,
-						i + 1,
-						eq_strategy, opcode,
-						(Datum) 0);
-			entry->sk_collation = chgcxt->cc_ident_index->rd_indcollation[i];
+			ScanKeyEntryInitialize(entry, 0,
+								   i + 1,
+								   eq_strategy, InvalidOid,
+								   chgcxt->cc_ident_index->rd_indcollation[i],
+								   opcode,
+								   (Datum) 0);
 		}
 	}
 

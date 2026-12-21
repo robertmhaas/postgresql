@@ -378,7 +378,7 @@ CompareOpclassOptions(const Datum *opts1, const Datum *opts2, int natts)
 	if (!opts1 && !opts2)
 		return true;
 
-	fmgr_info_no_provenance(F_ARRAY_EQ, &fm);
+	fmgr_info_hard_coded(F_ARRAY_EQ, &fm);
 	for (i = 0; i < natts; i++)
 	{
 		Datum		opt1 = opts1 ? opts1[i] : (Datum) 0;

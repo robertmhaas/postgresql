@@ -97,9 +97,9 @@ InitializeRelfilenumberMap(void)
 
 	for (i = 0; i < 2; i++)
 	{
-		fmgr_info_cxt_no_provenance(F_OIDEQ,
-									&relfilenumber_skey[i].sk_func,
-									CacheMemoryContext);
+		fmgr_info_cxt_hard_coded(F_OIDEQ,
+								 &relfilenumber_skey[i].sk_func,
+								 CacheMemoryContext);
 		relfilenumber_skey[i].sk_strategy = BTEqualStrategyNumber;
 		relfilenumber_skey[i].sk_subtype = InvalidOid;
 		relfilenumber_skey[i].sk_collation = InvalidOid;
