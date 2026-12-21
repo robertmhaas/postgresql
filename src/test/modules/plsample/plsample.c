@@ -184,7 +184,7 @@ plsample_func_handler(PG_FUNCTION_ARGS)
 			elog(ERROR, "cache lookup failed for type %u", argtype);
 
 		type_struct = (Form_pg_type) GETSTRUCT(type_tuple);
-		pidx = ProvenanceForOutputFunction(provenances, argtype,
+		pidx = ProvenanceForTypeIOFunction(provenances, argtype,
 										   type_struct->typowner, 0);
 		fmgr_info_cxt(type_struct->typoutput, &(arg_out_func[i]), proc_cxt,
 					  provenances, pidx);

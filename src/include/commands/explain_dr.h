@@ -27,7 +27,8 @@ typedef struct SerializeMetrics
 	BufferUsage bufferUsage;	/* buffers accessed during serialization */
 } SerializeMetrics;
 
-extern DestReceiver *CreateExplainSerializeDestReceiver(ExplainState *es);
+extern DestReceiver *CreateExplainSerializeDestReceiver(ExplainState *es,
+														Provenances *provenances);
 extern SerializeMetrics GetSerializationMetrics(DestReceiver *dest);
 
 #endif

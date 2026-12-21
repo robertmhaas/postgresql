@@ -1692,7 +1692,7 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				sourcetype = exprType((Node *) iocoerce->arg);
 				getTypeOutputInfoAndOwner(sourcetype, &iofunc, &typisvarlena,
 										  &sourcetypeowner);
-				outputpidx = ProvenanceForOutputFunction(provenances,
+				outputpidx = ProvenanceForTypeIOFunction(provenances,
 														 sourcetype,
 														 sourcetypeowner,
 														 iocoerce->pidx);

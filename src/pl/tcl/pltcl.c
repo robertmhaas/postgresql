@@ -1716,7 +1716,7 @@ compile_pltcl_function(Oid fn_oid, Oid tgreloid,
 					ProvenanceIndex pidx;
 
 					prodesc->arg_is_rowtype[i] = false;
-					pidx = ProvenanceForOutputFunction(provenances, argtype,
+					pidx = ProvenanceForTypeIOFunction(provenances, argtype,
 													   typeStruct->typowner,
 													   0);
 					fmgr_info_cxt(typeStruct->typoutput,

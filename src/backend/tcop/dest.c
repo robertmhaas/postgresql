@@ -154,7 +154,7 @@ CreateDestReceiver(CommandDest dest)
 			return CreateTupleQueueDestReceiver(NULL);
 
 		case DestExplainSerialize:
-			return CreateExplainSerializeDestReceiver(NULL);
+			return CreateExplainSerializeDestReceiver(NULL, NULL);
 	}
 
 	/* should never get here */

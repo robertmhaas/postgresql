@@ -3403,7 +3403,7 @@ eval_const_expressions_mutator(Node *node,
 				 * is some chance that we will call the function here.
 				 */
 				if (IsA(arg, Const))
-					outpidx = ProvenanceForOutputFunction(provenances,
+					outpidx = ProvenanceForTypeIOFunction(provenances,
 														  outtype,
 														  outtypowner,
 														  expr->pidx);

@@ -793,7 +793,7 @@ ProvenanceForOpclassFunction(Provenances *provenances, ProvenanceIndex pidx)
  * unless that chain already ends with the type.
  */
 ProvenanceIndex
-ProvenanceForOutputFunction(Provenances *provenances, Oid typid,
+ProvenanceForTypeIOFunction(Provenances *provenances, Oid typid,
 							Oid typowner, ProvenanceIndex pidx)
 {
 	ProvenanceEntry *pentry;

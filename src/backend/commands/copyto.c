@@ -73,6 +73,7 @@ typedef struct CopyToStateData
 	const CopyToRoutine *routine;
 
 	/* low-level state data */
+	Provenances *provenances;	/* provenances for output functions */
 	CopyDest	copy_dest;		/* type of copy source/destination */
 	FILE	   *copy_file;		/* used if copy_dest == COPY_FILE */
 	StringInfo	fe_msgbuf;		/* used for all dests during COPY TO */
@@ -270,10 +271,14 @@ CopyToTextLikeOutFunc(CopyToState cstate, Oid atttypid, FmgrInfo *finfo)
 {
 	Oid			func_oid;
 	bool		is_varlena;
+	Oid			typowner;
+	ProvenanceIndex pidx;
 
 	/* Set output function for an attribute */
-	getTypeOutputInfo(atttypid, &func_oid, &is_varlena);
-	fmgr_info_no_provenance(func_oid, finfo);
+	getTypeOutputInfoAndOwner(atttypid, &func_oid, &is_varlena, &typowner);
+	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
+									   typowner, 0);
+	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
 /* Implementation of the per-row callback for text format */
@@ -477,10 +482,15 @@ CopyToBinaryOutFunc(CopyToState cstate, Oid atttypid, FmgrInfo *finfo)
 {
 	Oid			func_oid;
 	bool		is_varlena;
+	Oid			typowner;
+	ProvenanceIndex pidx;
 
 	/* Set output function for an attribute */
-	getTypeBinaryOutputInfo(atttypid, &func_oid, &is_varlena);
-	fmgr_info_no_provenance(func_oid, finfo);
+	getTypeBinaryOutputInfoAndOwner(atttypid, &func_oid, &is_varlena,
+									&typowner);
+	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
+									   typowner, 0);
+	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
 /* Implementation of the per-row callback for binary format */
@@ -886,6 +896,13 @@ BeginCopyTo(ParseState *pstate,
 												ALLOCSET_DEFAULT_SIZES);
 
 	oldcontext = MemoryContextSwitchTo(cstate->copycontext);
+
+	/*
+	 * Output functions are called because of the command.  Add their
+	 * provenance to an object of our own.
+	 */
+	if (provenances != NULL)
+		cstate->provenances = InitProvenances(provenances, 0);
 
 	/* Extract options from the statement node tree */
 	ProcessCopyOptions(pstate, &cstate->opts, false /* is_from */ , options);

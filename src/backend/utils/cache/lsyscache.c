@@ -3405,6 +3405,20 @@ getTypeBinaryInputInfo(Oid type, Oid *typReceive, Oid *typIOParam)
 void
 getTypeBinaryOutputInfo(Oid type, Oid *typSend, bool *typIsVarlena)
 {
+	Oid			typOwner;
+
+	getTypeBinaryOutputInfoAndOwner(type, typSend, typIsVarlena, &typOwner);
+}
+
+/*
+ * getTypeBinaryOutputInfoAndOwner
+ *
+ *		As above, and also get the type's owner
+ */
+void
+getTypeBinaryOutputInfoAndOwner(Oid type, Oid *typSend, bool *typIsVarlena,
+								Oid *typOwner)
+{
 	HeapTuple	typeTuple;
 	Form_pg_type pt;
 
@@ -3426,6 +3440,7 @@ getTypeBinaryOutputInfo(Oid type, Oid *typSend, bool *typIsVarlena)
 
 	*typSend = pt->typsend;
 	*typIsVarlena = (!pt->typbyval) && (pt->typlen == -1);
+	*typOwner = pt->typowner;
 
 	ReleaseSysCache(typeTuple);
 }

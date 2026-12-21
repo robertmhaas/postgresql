@@ -560,7 +560,8 @@ ExplainOnePlan(PlannedStmt *plannedstmt, IntoClause *into, ExplainState *es,
 		dest = CreateIntoRelDestReceiver(into,
 										 plannedstmt->provenances);
 	else if (es->serialize != EXPLAIN_SERIALIZE_NONE)
-		dest = CreateExplainSerializeDestReceiver(es);
+		dest = CreateExplainSerializeDestReceiver(es,
+												  plannedstmt->provenances);
 	else
 		dest = None_Receiver;
 

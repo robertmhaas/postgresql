@@ -563,7 +563,7 @@ PLy_input_setup_func(PLyDatumToOb *arg, MemoryContext arg_mcxt,
 				getTypeOutputInfoAndOwner(typeOid, &typoutput, &typisvarlena,
 										  &typowner);
 				provenances = PLy_output_provenances();
-				pidx = ProvenanceForOutputFunction(provenances, typeOid,
+				pidx = ProvenanceForTypeIOFunction(provenances, typeOid,
 												   typowner, 0);
 				fmgr_info_cxt(typoutput, &arg->scalar.typfunc, arg_mcxt,
 							  provenances, pidx);

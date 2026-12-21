@@ -241,7 +241,7 @@ extern ProvenanceIndex ProvenanceForCast(Provenances *provenances,
 extern ProvenanceIndex ProvenanceForOperatorFunction(Provenances *provenances,
 													 Oid opno, Oid oprowner,
 													 ProvenanceIndex pidx);
-extern ProvenanceIndex ProvenanceForOutputFunction(Provenances *provenances,
+extern ProvenanceIndex ProvenanceForTypeIOFunction(Provenances *provenances,
 												   Oid typid, Oid typowner,
 												   ProvenanceIndex pidx);
 

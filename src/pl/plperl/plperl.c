@@ -1550,7 +1550,7 @@ plperl_ref_from_pg_array(Datum arg, Oid typid)
 		Provenances *provenances = plperl_output_provenances();
 		ProvenanceIndex pidx;
 
-		pidx = ProvenanceForOutputFunction(provenances, elementtype,
+		pidx = ProvenanceForTypeIOFunction(provenances, elementtype,
 										   get_typowner(elementtype), 0);
 		fmgr_info(typoutputfunc, &info->proc, provenances, pidx);
 	}
@@ -2953,7 +2953,7 @@ compile_plperl_function(Oid fn_oid, bool is_trigger, bool is_event_trigger)
 					ProvenanceIndex pidx;
 
 					prodesc->arg_is_rowtype[i] = false;
-					pidx = ProvenanceForOutputFunction(provenances, argtype,
+					pidx = ProvenanceForTypeIOFunction(provenances, argtype,
 													   typeStruct->typowner,
 													   0);
 					fmgr_info_cxt(typeStruct->typoutput,

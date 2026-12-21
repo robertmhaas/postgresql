@@ -197,6 +197,9 @@ extern void getTypeOutputInfoAndOwner(Oid type, Oid *typOutput,
 									  bool *typIsVarlena, Oid *typOwner);
 extern void getTypeBinaryInputInfo(Oid type, Oid *typReceive, Oid *typIOParam);
 extern void getTypeBinaryOutputInfo(Oid type, Oid *typSend, bool *typIsVarlena);
+extern void getTypeBinaryOutputInfoAndOwner(Oid type, Oid *typSend,
+											bool *typIsVarlena,
+											Oid *typOwner);
 extern Oid	get_typmodin(Oid typid);
 extern Oid	get_typcollation(Oid typid);
 extern bool type_is_collatable(Oid typid);

@@ -306,8 +306,11 @@ RESET SESSION AUTHORIZATION;
 -- as a type input function.  For each direction, the first statement makes
 -- the call while planning and the second while executing.
 --
--- PROVENANCE-TODO: no chain reaches an output function that is called to
--- send a value to the client.
+-- The last three statements call the output function to send a value to the
+-- client: as a query result, for COPY, and for EXPLAIN's SERIALIZE option.
+--
+-- PROVENANCE-TODO: those chains say that the statement asked for output, but
+-- not how the column came to have that type.
 --
 CREATE TYPE evil_int;
 CREATE FUNCTION evil_int_in(cstring) RETURNS evil_int
@@ -326,6 +329,9 @@ SELECT v::text FROM alice_values;
 SELECT '6'::text::evil_int IS NOT NULL;
 SELECT t::evil_int IS NOT NULL FROM alice_values;
 SELECT v FROM alice_values;
+COPY alice_values (v) TO STDOUT;
+EXPLAIN (ANALYZE, SERIALIZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
+	SELECT v FROM alice_values;
 RESET SESSION AUTHORIZATION;
 
 --

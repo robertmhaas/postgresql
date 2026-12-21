@@ -34,6 +34,7 @@ typedef struct SerializeDestReceiver
 {
 	DestReceiver pub;
 	ExplainState *es;			/* this EXPLAIN statement's ExplainState */
+	Provenances *provenances;	/* provenances for output functions */
 	int8		format;			/* text or binary, like pq wire protocol */
 	TupleDesc	attrinfo;		/* the output tuple desc */
 	int			nattrs;			/* current number of columns */
@@ -72,22 +73,31 @@ serialize_prepare_info(SerializeDestReceiver *receiver,
 		Oid			typoutput;
 		Oid			typsend;
 		bool		typisvarlena;
+		Provenances *provenances = receiver->provenances;
+		Oid			typowner;
+		ProvenanceIndex pidx;
 
 		if (receiver->format == 0)
 		{
 			/* wire protocol format text */
-			getTypeOutputInfo(attr->atttypid,
-							  &typoutput,
-							  &typisvarlena);
-			fmgr_info_no_provenance(typoutput, finfo);
+			getTypeOutputInfoAndOwner(attr->atttypid,
+									  &typoutput,
+									  &typisvarlena,
+									  &typowner);
+			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
+											   typowner, 0);
+			fmgr_info(typoutput, finfo, provenances, pidx);
 		}
 		else if (receiver->format == 1)
 		{
 			/* wire protocol format binary */
-			getTypeBinaryOutputInfo(attr->atttypid,
-									&typsend,
-									&typisvarlena);
-			fmgr_info_no_provenance(typsend, finfo);
+			getTypeBinaryOutputInfoAndOwner(attr->atttypid,
+											&typsend,
+											&typisvarlena,
+											&typowner);
+			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
+											   typowner, 0);
+			fmgr_info(typsend, finfo, provenances, pidx);
 		}
 		else
 			ereport(ERROR,
@@ -272,7 +282,7 @@ serializeAnalyzeDestroy(DestReceiver *self)
  * Build a DestReceiver for EXPLAIN (SERIALIZE) instrumentation.
  */
 DestReceiver *
-CreateExplainSerializeDestReceiver(ExplainState *es)
+CreateExplainSerializeDestReceiver(ExplainState *es, Provenances *provenances)
 {
 	SerializeDestReceiver *self;
 
@@ -285,6 +295,10 @@ CreateExplainSerializeDestReceiver(ExplainState *es)
 	self->pub.mydest = DestExplainSerialize;
 
 	self->es = es;
+
+	/* As in printtup_startup, and don't scribble on the caller's object. */
+	if (provenances != NULL)
+		self->provenances = InitProvenances(provenances, 0);
 
 	return (DestReceiver *) self;
 }

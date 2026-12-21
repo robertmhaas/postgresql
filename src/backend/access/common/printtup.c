@@ -56,6 +56,7 @@ typedef struct
 {
 	DestReceiver pub;			/* publicly-known function pointers */
 	Portal		portal;			/* the Portal we are printing from */
+	Provenances *provenances;	/* provenances for output functions */
 	bool		sendDescrip;	/* send RowDescription at startup? */
 	TupleDesc	attrinfo;		/* The attr info we are set up for */
 	int			nattrs;
@@ -129,6 +130,22 @@ printtup_startup(DestReceiver *self, int operation, TupleDesc typeinfo)
 	myState->tmpcontext = AllocSetContextCreate(CurrentMemoryContext,
 												"printtup",
 												ALLOCSET_DEFAULT_SIZES);
+
+	/*
+	 * Output functions are called because the statement's result is to be
+	 * sent, so their provenance starts from the statement's.
+	 *
+	 * PROVENANCE-TODO: That says nothing of how a column came to have its
+	 * type.  And with no portal, we have nothing to start from.
+	 */
+	myState->provenances = NULL;
+	if (portal != NULL)
+	{
+		PlannedStmt *stmt = PortalGetPrimaryStmt(portal);
+
+		if (stmt != NULL && stmt->provenances != NULL)
+			myState->provenances = InitProvenances(stmt->provenances, 0);
+	}
 
 	/*
 	 * If we are supposed to emit row descriptions, then send the tuple
@@ -271,21 +288,32 @@ printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs)
 		PrinttupAttrInfo *thisState = myState->myinfo + i;
 		int16		format = (formats ? formats[i] : 0);
 		Form_pg_attribute attr = TupleDescAttr(typeinfo, i);
+		Provenances *provenances = myState->provenances;
+		Oid			typowner;
+		ProvenanceIndex pidx;
 
 		thisState->format = format;
 		if (format == 0)
 		{
-			getTypeOutputInfo(attr->atttypid,
-							  &thisState->typoutput,
-							  &thisState->typisvarlena);
-			fmgr_info_no_provenance(thisState->typoutput, &thisState->finfo);
+			getTypeOutputInfoAndOwner(attr->atttypid,
+									  &thisState->typoutput,
+									  &thisState->typisvarlena,
+									  &typowner);
+			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
+											   typowner, 0);
+			fmgr_info(thisState->typoutput, &thisState->finfo,
+					  provenances, pidx);
 		}
 		else if (format == 1)
 		{
-			getTypeBinaryOutputInfo(attr->atttypid,
-									&thisState->typsend,
-									&thisState->typisvarlena);
-			fmgr_info_no_provenance(thisState->typsend, &thisState->finfo);
+			getTypeBinaryOutputInfoAndOwner(attr->atttypid,
+											&thisState->typsend,
+											&thisState->typisvarlena,
+											&typowner);
+			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
+											   typowner, 0);
+			fmgr_info(thisState->typsend, &thisState->finfo,
+					  provenances, pidx);
 		}
 		else
 			ereport(ERROR,

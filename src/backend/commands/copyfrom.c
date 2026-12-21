@@ -237,9 +237,13 @@ CopyFromBinaryInFunc(CopyFromState cstate, Oid atttypid,
 					 FmgrInfo *finfo, Oid *typioparam)
 {
 	Oid			func_oid;
+	ProvenanceIndex pidx;
 
+	/* The receive function is called because of the command. */
 	getTypeBinaryInputInfo(atttypid, &func_oid, typioparam);
-	fmgr_info_no_provenance(func_oid, finfo);
+	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
+									   get_typowner(atttypid), 0);
+	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
 /* Implementation of the end callback for binary format */
