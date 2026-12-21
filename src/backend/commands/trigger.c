@@ -94,6 +94,7 @@ static HeapTuple ExecCallTriggerFunc(TriggerData *trigdata,
 									 int tgindx,
 									 FmgrInfo *finfo,
 									 TriggerInstrumentation *instr,
+									 Provenances *provenances,
 									 MemoryContext per_tuple_context);
 static void AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 								  ResultRelInfo *src_partinfo,
@@ -2311,6 +2312,7 @@ FindTriggerIncompatibleWithInheritance(TriggerDesc *trigdesc)
  *		tgindx: trigger's index in finfo and instr arrays.
  *		finfo: array of cached trigger function call information.
  *		instr: optional array of EXPLAIN ANALYZE instrumentation state.
+ *		provenances: provenances of the query that fired the trigger.
  *		per_tuple_context: memory context to execute the function in.
  *
  * Returns the tuple (or NULL) as returned by the function.
@@ -2320,6 +2322,7 @@ ExecCallTriggerFunc(TriggerData *trigdata,
 					int tgindx,
 					FmgrInfo *finfo,
 					TriggerInstrumentation *instr,
+					Provenances *provenances,
 					MemoryContext per_tuple_context)
 {
 	LOCAL_FCINFO(fcinfo, 0);
@@ -2343,10 +2346,22 @@ ExecCallTriggerFunc(TriggerData *trigdata,
 
 	/*
 	 * We cache fmgr lookup info, to avoid making the lookup again on each
-	 * call.
+	 * call.  The function is called because of the trigger.
+	 *
+	 * PROVENANCE-TODO: The trigger is there because of whatever brought its
+	 * table into the query, which is not necessarily the query itself.
 	 */
 	if (finfo->fn_oid == InvalidOid)
-		fmgr_info_no_provenance(trigdata->tg_trigger->tgfoid, finfo);
+	{
+		Trigger    *trigger = trigdata->tg_trigger;
+		Oid			relowner = trigdata->tg_relation->rd_rel->relowner;
+		ProvenanceIndex pidx = 0;
+
+		if (provenances != NULL)
+			pidx = ProvenanceForTrigger(provenances, trigger->tgoid,
+										relowner, 0);
+		fmgr_info(trigger->tgfoid, finfo, provenances, pidx);
+	}
 
 	Assert(finfo->fn_oid == trigdata->tg_trigger->tgfoid);
 
@@ -2449,6 +2464,7 @@ ExecBSInsertTriggers(EState *estate, ResultRelInfo *relinfo)
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 
 		if (newtuple)
@@ -2510,6 +2526,7 @@ ExecBRInsertTriggers(EState *estate, ResultRelInfo *relinfo,
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 		if (newtuple == NULL)
 		{
@@ -2614,6 +2631,7 @@ ExecIRInsertTriggers(EState *estate, ResultRelInfo *relinfo,
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 		if (newtuple == NULL)
 		{
@@ -2678,6 +2696,7 @@ ExecBSDeleteTriggers(EState *estate, ResultRelInfo *relinfo)
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 
 		if (newtuple)
@@ -2788,6 +2807,7 @@ ExecBRDeleteTriggers(EState *estate, EPQState *epqstate,
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 		if (newtuple == NULL)
 		{
@@ -2892,6 +2912,7 @@ ExecIRDeleteTriggers(EState *estate, ResultRelInfo *relinfo,
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 		if (rettuple == NULL)
 			return false;		/* Delete was suppressed */
@@ -2950,6 +2971,7 @@ ExecBSUpdateTriggers(EState *estate, ResultRelInfo *relinfo)
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 
 		if (newtuple)
@@ -3102,6 +3124,7 @@ ExecBRUpdateTriggers(EState *estate, EPQState *epqstate,
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 
 		if (newtuple == NULL)
@@ -3266,6 +3289,7 @@ ExecIRUpdateTriggers(EState *estate, ResultRelInfo *relinfo,
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 		if (newtuple == NULL)
 		{
@@ -3324,6 +3348,7 @@ ExecBSTruncateTriggers(EState *estate, ResultRelInfo *relinfo)
 									   i,
 									   relinfo->ri_TrigFunctions,
 									   relinfo->ri_TrigInstrument,
+									   estate->es_provenances,
 									   GetPerTupleMemoryContext(estate));
 
 		if (newtuple)
@@ -4602,6 +4627,7 @@ AfterTriggerExecute(EState *estate,
 								   tgindx,
 								   finfo,
 								   NULL,
+								   estate->es_provenances,
 								   per_tuple_context);
 	if (rettuple != NULL &&
 		rettuple != LocTriggerData.tg_trigtuple &&
@@ -4754,7 +4780,12 @@ afterTriggerInvokeEvents(AfterTriggerEventList *events,
 	TupleTableSlot *slot1 = NULL,
 			   *slot2 = NULL;
 
-	/* Make a local EState if need be */
+	/*
+	 * Make a local EState if need be
+	 *
+	 * PROVENANCE-TODO: A local EState has no provenances, so triggers fired
+	 * from here get none.  The query that queued the events is gone.
+	 */
 	if (estate == NULL)
 	{
 		estate = CreateExecutorState();

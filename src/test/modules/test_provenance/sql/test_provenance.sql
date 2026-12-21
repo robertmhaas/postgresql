@@ -184,29 +184,50 @@ SELECT wonderful_plpgsql(a) FROM t;
 RESET SESSION AUTHORIZATION;
 
 --
--- fantastic's table, with a column default, a CHECK constraint, an
--- expression index and a trigger
+-- fantastic's tables, with a column default, a CHECK constraint and an
+-- expression index
 --
--- PROVENANCE-TODO: the index expression is missing from its chain, and no
--- chain at all reaches the trigger function.
+-- PROVENANCE-TODO: the index expression is missing from its chain.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_default (a int4, b int4 DEFAULT evil_f(7));
 CREATE TABLE fantastic_check (a int4 CHECK (evil_f(a) > 0));
 CREATE TABLE fantastic_index (a int4);
 CREATE INDEX ON fantastic_index (evil_immutable(a));
-CREATE TABLE fantastic_trigger (a int4);
-CREATE TRIGGER fantastic_trigger BEFORE INSERT ON fantastic_trigger
-	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
-GRANT ALL ON fantastic_default, fantastic_check, fantastic_index,
-	fantastic_trigger TO PUBLIC;
+GRANT ALL ON fantastic_default, fantastic_check, fantastic_index TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_default (a) VALUES (1);
 INSERT INTO fantastic_check VALUES (1);
 INSERT INTO fantastic_index VALUES (1);
-INSERT INTO fantastic_trigger VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- fantastic's triggers: one fired before the row is inserted, one with a
+-- WHEN clause that is fired after the statement, and one that is deferred
+-- to the end of the transaction
+--
+-- PROVENANCE-TODO: no chain at all reaches the deferred trigger's function.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_before (a int4);
+CREATE TRIGGER fantastic_before BEFORE INSERT ON fantastic_before
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+CREATE TABLE fantastic_after (a int4);
+CREATE TRIGGER fantastic_after AFTER INSERT ON fantastic_after
+	FOR EACH ROW WHEN (evil_f(NEW.a) > 0) EXECUTE FUNCTION evil_trigger();
+CREATE TABLE fantastic_deferred (a int4);
+CREATE CONSTRAINT TRIGGER fantastic_deferred AFTER INSERT ON fantastic_deferred
+	DEFERRABLE INITIALLY DEFERRED
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+GRANT ALL ON fantastic_before, fantastic_after, fantastic_deferred TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_before VALUES (1);
+INSERT INTO fantastic_after VALUES (1);
+INSERT INTO fantastic_deferred VALUES (1);
 RESET SESSION AUTHORIZATION;
 
 --
