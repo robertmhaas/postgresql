@@ -22,7 +22,8 @@
  * ScanKeyEntryInitialize
  *		Initializes a scan key entry given all the field values.
  *		The target procedure is specified by OID (but can be invalid
- *		if SK_SEARCHNULL or SK_SEARCHNOTNULL is set).
+ *		if SK_SEARCHNULL or SK_SEARCHNOTNULL is set).  Its provenance
+ *		is 'pidx' in 'provenances', which must live as long as the ScanKey.
  *
  * Note: CurrentMemoryContext at call should be as long-lived as the ScanKey
  * itself, because that's what will be used for any subsidiary info attached
@@ -36,7 +37,9 @@ ScanKeyEntryInitialize(ScanKey entry,
 					   Oid subtype,
 					   Oid collation,
 					   RegProcedure procedure,
-					   Datum argument)
+					   Datum argument,
+					   Provenances *provenances,
+					   ProvenanceIndex pidx)
 {
 	entry->sk_flags = flags;
 	entry->sk_attno = attributeNumber;
@@ -47,10 +50,13 @@ ScanKeyEntryInitialize(ScanKey entry,
 	if (RegProcedureIsValid(procedure))
 	{
 		/*
-		 * PROVENANCE-TODO: Callers get the procedure from a clause of a
-		 * query, a constraint or an operator family, and need to say which.
+		 * PROVENANCE-TODO: Callers that take the procedure from a constraint
+		 * or an operator family don't supply provenances yet.
 		 */
-		fmgr_info_no_provenance(procedure, &entry->sk_func);
+		if (provenances == NULL)
+			fmgr_info_no_provenance(procedure, &entry->sk_func);
+		else
+			fmgr_info(procedure, &entry->sk_func, provenances, pidx);
 	}
 	else
 	{

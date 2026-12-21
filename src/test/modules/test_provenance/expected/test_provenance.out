@@ -523,6 +523,47 @@ NOTICE:  evil_ne: operator !===(integer,integer) (role: regress_evil) <- operato
 ---
 (0 rows)
 
+DROP INDEX alice_partial_ne;
+RESET SESSION AUTHORIZATION;
+--
+-- Operators in alice's query that are used as index conditions, so that the
+-- index access method is what calls their functions
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE INDEX alice_partial_a ON alice_partial (a prov_int4_ops);
+INSERT INTO alice_partial VALUES (1), (7);
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT a FROM alice_partial WHERE a >>> 5;
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Index Only Scan using alice_partial_a on alice_partial
+   Index Cond: (a >>> 5)
+(2 rows)
+
+SELECT a FROM alice_partial WHERE a >>> 5;
+NOTICE:  evil_gt: operator >>>(integer,integer) (role: regress_evil) <- session (role: regress_alice)
+ a 
+---
+ 7
+(1 row)
+
+EXPLAIN (COSTS OFF) SELECT a FROM alice_partial WHERE a ==== ANY ('{7,8}');
+                       QUERY PLAN                       
+--------------------------------------------------------
+ Index Only Scan using alice_partial_a on alice_partial
+   Index Cond: (a ==== ANY ('{7,8}'::integer[]))
+(2 rows)
+
+SELECT a FROM alice_partial WHERE a ==== ANY ('{7,8}');
+NOTICE:  wonderful_eq: operator ====(integer,integer) (role: regress_wonderful) <- session (role: regress_alice)
+ a 
+---
+ 7
+(1 row)
+
+RESET enable_seqscan;
+RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
 DROP SCHEMA prov CASCADE;
 NOTICE:  drop cascades to 46 other objects

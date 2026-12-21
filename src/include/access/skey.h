@@ -138,7 +138,9 @@ extern void ScanKeyEntryInitialize(ScanKey entry,
 								   Oid subtype,
 								   Oid collation,
 								   RegProcedure procedure,
-								   Datum argument);
+								   Datum argument,
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 extern void ScanKeyEntryInitializeWithInfo(ScanKey entry,
 										   int flags,
 										   AttrNumber attributeNumber,

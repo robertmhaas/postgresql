@@ -3090,7 +3090,8 @@ initialize_change_context(ChangeContext *chgcxt,
 								   eq_strategy, InvalidOid,
 								   chgcxt->cc_ident_index->rd_indcollation[i],
 								   opcode,
-								   (Datum) 0);
+								   (Datum) 0,
+								   NULL, 0);
 		}
 	}
 

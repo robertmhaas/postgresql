@@ -368,6 +368,24 @@ SELECT a FROM alice_partial WHERE a ==== 5;
 DROP INDEX alice_partial_lt;
 CREATE INDEX alice_partial_ne ON alice_partial (a) WHERE a !=== 10;
 SELECT a FROM alice_partial WHERE a ==== 5;
+DROP INDEX alice_partial_ne;
+RESET SESSION AUTHORIZATION;
+
+--
+-- Operators in alice's query that are used as index conditions, so that the
+-- index access method is what calls their functions
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE INDEX alice_partial_a ON alice_partial (a prov_int4_ops);
+INSERT INTO alice_partial VALUES (1), (7);
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT a FROM alice_partial WHERE a >>> 5;
+SELECT a FROM alice_partial WHERE a >>> 5;
+EXPLAIN (COSTS OFF) SELECT a FROM alice_partial WHERE a ==== ANY ('{7,8}');
+SELECT a FROM alice_partial WHERE a ==== ANY ('{7,8}');
+RESET enable_seqscan;
+RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
 
 DROP SCHEMA prov CASCADE;

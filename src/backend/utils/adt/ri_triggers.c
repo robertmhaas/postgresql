@@ -3189,7 +3189,8 @@ ri_FastPathFlushArray(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
 						   fpmeta->subtypes[0],
 						   idx_rel->rd_indcollation[fpmeta->index_attnos[0] - 1],
 						   fpmeta->regops[0],
-						   PointerGetDatum(arr));
+						   PointerGetDatum(arr),
+						   NULL, 0);
 
 	index_rescan(scandesc, skey, 1, NULL, 0);
 
@@ -3222,7 +3223,8 @@ ri_FastPathFlushArray(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
 								   fpmeta->subtypes[0],
 								   idx_rel->rd_indcollation[0],
 								   fpmeta->regops[0],
-								   found_val);
+								   found_val,
+								   NULL, 0);
 			if (!recheck_matched_pk_tuple(idx_rel, recheck_skey, 1, pk_slot))
 				continue;
 		}
@@ -3513,7 +3515,8 @@ build_index_scankeys(const RI_ConstraintInfo *riinfo,
 		ScanKeyEntryInitialize(&skeys[skey_pos], 0, pkattrno,
 							   fpmeta->strats[i], fpmeta->subtypes[i],
 							   idx_rel->rd_indcollation[skey_pos], fpmeta->regops[i],
-							   pk_vals[i]);
+							   pk_vals[i],
+							   NULL, 0);
 	}
 }
 

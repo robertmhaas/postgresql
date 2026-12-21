@@ -1128,7 +1128,8 @@ _bt_first(IndexScanDesc scan, ScanDirection dir)
 										   InvalidOid,
 										   InvalidOid,
 										   InvalidOid,
-										   (Datum) 0);
+										   (Datum) 0,
+										   NULL, 0);
 				}
 
 				/*
@@ -1428,7 +1429,8 @@ _bt_first(IndexScanDesc scan, ScanDirection dir)
 								   bkey->sk_subtype,
 								   bkey->sk_collation,
 								   cmp_proc,
-								   bkey->sk_argument);
+								   bkey->sk_argument,
+								   NULL, 0);
 		}
 	}
 

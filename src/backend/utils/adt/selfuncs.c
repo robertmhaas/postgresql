@@ -7059,7 +7059,8 @@ get_actual_variable_range(PlannerInfo *root, VariableStatData *vardata,
 								   InvalidOid,	/* no strategy subtype */
 								   InvalidOid,	/* no collation */
 								   InvalidOid,	/* no reg proc for this */
-								   (Datum) 0);	/* constant */
+								   (Datum) 0,	/* constant */
+								   NULL, 0);
 
 			/* If min is requested ... */
 			if (min)

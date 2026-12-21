@@ -828,7 +828,8 @@ check_exclusion_or_unique_constraint(Relation heap, Relation index,
 							   InvalidOid,
 							   index_collations[i],
 							   constr_procs[i],
-							   values[i]);
+							   values[i],
+							   NULL, 0);
 	}
 
 	/*

@@ -1179,6 +1179,7 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 	int			max_runtime_keys;
 	int			n_array_keys;
 	int			j;
+	Provenances *provenances = planstate->state->es_provenances;
 
 	/* Allocate array for ScanKey structs: one per qual */
 	n_scan_keys = list_length(quals);
@@ -1223,11 +1224,16 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 		if (IsA(clause, OpExpr))
 		{
 			/* indexkey op const or indexkey op expression */
+			OpExpr	   *opexpr = (OpExpr *) clause;
 			int			flags = 0;
 			Datum		scanvalue;
+			ProvenanceIndex pidx;
 
-			opno = ((OpExpr *) clause)->opno;
-			opfuncid = ((OpExpr *) clause)->opfuncid;
+			opno = opexpr->opno;
+			opfuncid = opexpr->opfuncid;
+			pidx = ProvenanceForOperatorFunction(provenances, opno,
+												 opexpr->oprowner,
+												 opexpr->pidx);
 
 			/*
 			 * leftop should be the index key Var, possibly relabeled
@@ -1313,9 +1319,10 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 								   varattno,	/* attribute number to scan */
 								   op_strategy, /* op's strategy */
 								   op_righttype,	/* strategy subtype */
-								   ((OpExpr *) clause)->inputcollid,	/* collation */
+								   opexpr->inputcollid, /* collation */
 								   opfuncid,	/* reg proc to use */
-								   scanvalue);	/* constant */
+								   scanvalue,	/* constant */
+								   provenances, pidx);
 		}
 		else if (IsA(clause, RowCompareExpr))
 		{
@@ -1439,7 +1446,8 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 									   op_righttype,	/* strategy subtype */
 									   inputcollation,	/* collation */
 									   opfuncid,	/* reg proc to use */
-									   scanvalue);	/* constant */
+									   scanvalue,	/* constant */
+									   NULL, 0);
 				n_sub_key++;
 			}
 
@@ -1463,12 +1471,15 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 			ScalarArrayOpExpr *saop = (ScalarArrayOpExpr *) clause;
 			int			flags = 0;
 			Datum		scanvalue;
+			ProvenanceIndex pidx;
 
 			Assert(!isorderby);
 
 			Assert(saop->useOr);
 			opno = saop->opno;
 			opfuncid = saop->opfuncid;
+			pidx = ProvenanceForOperatorFunction(provenances, opno,
+												 saop->oprowner, saop->pidx);
 
 			/*
 			 * leftop should be the index key Var, possibly relabeled
@@ -1574,7 +1585,8 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 								   op_righttype,	/* strategy subtype */
 								   saop->inputcollid,	/* collation */
 								   opfuncid,	/* reg proc to use */
-								   scanvalue);	/* constant */
+								   scanvalue,	/* constant */
+								   provenances, pidx);
 		}
 		else if (IsA(clause, NullTest))
 		{
@@ -1625,7 +1637,8 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 								   InvalidOid,	/* no strategy subtype */
 								   InvalidOid,	/* no collation */
 								   InvalidOid,	/* no reg proc for this */
-								   (Datum) 0);	/* constant */
+								   (Datum) 0,	/* constant */
+								   NULL, 0);
 		}
 		else
 			elog(ERROR, "unsupported indexqual type: %d",
