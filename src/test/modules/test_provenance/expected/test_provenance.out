@@ -3625,6 +3625,38 @@ ERROR:  no partition of relation "fantastic_deparsed_key" found for row
 DETAIL:  Partition key of the failing row contains (evil_int_cmp(v, '2'::evil_int)) = (-1).
 RESET SESSION AUTHORIZATION;
 --
+-- The message for a duplicate key writes out the index's key columns.  A
+-- constant in a key expression is converted to text on account of the index.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_unique_key (v evil_int);
+CREATE UNIQUE INDEX fantastic_unique_key_idx
+	ON fantastic_unique_key ((evil_int_cmp(v, '2'::evil_int)));
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  ON fantastic_unique_key ((evil_int_cmp(v, '2'::evil_int)));
+                                                   ^
+GRANT ALL ON fantastic_unique_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_unique_key AS SELECT * FROM fantastic_unique_key;
+GRANT ALL ON wonderful_unique_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_unique_key VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_unique_key VALUES ('1');
+                                                 ^
+NOTICE:  evil_int_cmp: index expressions on fantastic_unique_key_idx (role: regress_fantastic) <- rule _RETURN on view wonderful_unique_key (role: regress_wonderful) <- session (role: regress_alice)
+INSERT INTO wonderful_unique_key VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_unique_key VALUES ('1');
+                                                 ^
+NOTICE:  evil_int_cmp: index expressions on fantastic_unique_key_idx (role: regress_fantastic) <- rule _RETURN on view wonderful_unique_key (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index expressions on fantastic_unique_key_idx (role: regress_fantastic) <- index access method (bootstrap superuser)
+ERROR:  duplicate key value violates unique constraint "fantastic_unique_key_idx"
+DETAIL:  Key (evil_int_cmp(v, '2'::evil_int))=(-1) already exists.
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3762,7 +3794,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 265 other objects
+NOTICE:  drop cascades to 267 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3863,6 +3895,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 165 other objects (see server log for list)
+and 167 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

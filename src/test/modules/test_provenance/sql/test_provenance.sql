@@ -2307,6 +2307,26 @@ INSERT INTO wonderful_deparsed_key VALUES ('1');
 RESET SESSION AUTHORIZATION;
 
 --
+-- The message for a duplicate key writes out the index's key columns.  A
+-- constant in a key expression is converted to text on account of the index.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_unique_key (v evil_int);
+CREATE UNIQUE INDEX fantastic_unique_key_idx
+	ON fantastic_unique_key ((evil_int_cmp(v, '2'::evil_int)));
+GRANT ALL ON fantastic_unique_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_unique_key AS SELECT * FROM fantastic_unique_key;
+GRANT ALL ON wonderful_unique_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_unique_key VALUES ('1');
+INSERT INTO wonderful_unique_key VALUES ('1');
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

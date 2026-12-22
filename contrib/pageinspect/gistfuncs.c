@@ -252,7 +252,8 @@ gist_page_items(PG_FUNCTION_ARGS)
 	}
 
 	index_columns = pg_get_indexdef_columns_extended(indexRelid,
-													 printflags);
+													 printflags,
+													 provenances);
 
 	/* Avoid bogus PageGetMaxOffsetNumber() call with deleted pages */
 	if (GistPageIsDeleted(page))

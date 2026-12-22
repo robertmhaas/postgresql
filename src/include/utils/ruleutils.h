@@ -25,10 +25,13 @@ typedef struct PlannedStmt PlannedStmt;
 #define RULE_INDEXDEF_KEYS_ONLY		0x02	/* ignore included attributes */
 
 extern char *pg_get_indexdef_string(Oid indexrelid, Provenances *provenances);
-extern char *pg_get_indexdef_columns(Oid indexrelid, bool pretty);
+extern char *pg_get_indexdef_columns(Oid indexrelid, bool pretty,
+									 Provenances *provenances);
 extern char *pg_get_indexdef_columns_extended(Oid indexrelid,
-											  uint16 flags);
-extern char *pg_get_querydef(Query *query, bool pretty);
+											  uint16 flags,
+											  Provenances *provenances);
+extern char *pg_get_querydef(Query *query, bool pretty,
+							 Provenances *provenances);
 
 extern char *pg_get_partkeydef_columns(Oid relid, bool pretty,
 									   Provenances *provenances);

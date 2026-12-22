@@ -586,8 +586,6 @@ static void get_json_table_nested_columns(TableFunc *tf, JsonTablePlan *plan,
  * Get provenances that say what led to a call of one of the SQL-callable
  * functions here, for the type output functions that deparsing a constant
  * calls.
- *
- * PROVENANCE-TODO: The C-callable entry points are not told, and pass NULL.
  */
 static Provenances *
 deparse_call_provenances(FunctionCallInfo fcinfo)
@@ -1313,7 +1311,7 @@ pg_get_indexdef_string(Oid indexrelid, Provenances *provenances)
 
 /* Internal version that just reports the key-column definitions */
 char *
-pg_get_indexdef_columns(Oid indexrelid, bool pretty)
+pg_get_indexdef_columns(Oid indexrelid, bool pretty, Provenances *provenances)
 {
 	int			prettyFlags;
 
@@ -1322,12 +1320,13 @@ pg_get_indexdef_columns(Oid indexrelid, bool pretty)
 	return pg_get_indexdef_worker(indexrelid, 0, NULL,
 								  true, true,
 								  false, false,
-								  prettyFlags, false, NULL);
+								  prettyFlags, false, provenances);
 }
 
 /* Internal version, extensible with flags to control its behavior */
 char *
-pg_get_indexdef_columns_extended(Oid indexrelid, uint16 flags)
+pg_get_indexdef_columns_extended(Oid indexrelid, uint16 flags,
+								 Provenances *provenances)
 {
 	bool		pretty = ((flags & RULE_INDEXDEF_PRETTY) != 0);
 	bool		keys_only = ((flags & RULE_INDEXDEF_KEYS_ONLY) != 0);
@@ -1338,7 +1337,7 @@ pg_get_indexdef_columns_extended(Oid indexrelid, uint16 flags)
 	return pg_get_indexdef_worker(indexrelid, 0, NULL,
 								  true, keys_only,
 								  false, false,
-								  prettyFlags, false, NULL);
+								  prettyFlags, false, provenances);
 }
 
 /*
@@ -1667,7 +1666,7 @@ pg_get_indexdef_worker(Oid indexrelid, int colno,
  * ----------
  */
 char *
-pg_get_querydef(Query *query, bool pretty)
+pg_get_querydef(Query *query, bool pretty, Provenances *provenances)
 {
 	StringInfoData buf;
 	int			prettyFlags;
@@ -1678,7 +1677,7 @@ pg_get_querydef(Query *query, bool pretty)
 
 	get_query_def(query, &buf, NIL, NULL, true,
 				  prettyFlags, WRAP_COLUMN_DEFAULT, 0,
-				  NULL);
+				  provenances);
 
 	return buf.data;
 }

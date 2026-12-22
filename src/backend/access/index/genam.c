@@ -190,6 +190,7 @@ BuildIndexValueDescription(Relation indexRelation,
 	Oid			indexrelid = RelationGetRelid(indexRelation);
 	Oid			indrelid;
 	AclResult	aclresult;
+	Provenances *key_provenances = NULL;
 
 	indnkeyatts = IndexRelationGetNumberOfKeyAttributes(indexRelation);
 
@@ -239,9 +240,25 @@ BuildIndexValueDescription(Relation indexRelation,
 		}
 	}
 
+	/*
+	 * A constant in a key expression is there because of the index, so that
+	 * goes on top of what led to the values.  The caller's provenances may be
+	 * shared, so add to a copy.
+	 */
+	if (provenances != NULL)
+	{
+		ProvenanceIndex key_pidx;
+
+		key_provenances = InitProvenances(provenances, pidx);
+		key_pidx = ProvenanceForIndexExpression(key_provenances,
+												indexRelation, 0);
+		key_provenances = InitProvenances(key_provenances, key_pidx);
+	}
+
 	initStringInfo(&buf);
 	appendStringInfo(&buf, "(%s)=(",
-					 pg_get_indexdef_columns(indexrelid, true));
+					 pg_get_indexdef_columns(indexrelid, true,
+											 key_provenances));
 
 	for (i = 0; i < indnkeyatts; i++)
 	{
