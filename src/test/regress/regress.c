@@ -780,7 +780,8 @@ test_support_func(PG_FUNCTION_ARGS)
 										 req->args,
 										 req->inputcollid,
 										 req->varRelid,
-										 BOOTSTRAP_SUPERUSERID, provenances, pidx);
+										 BOOTSTRAP_SUPERUSERID,
+										 provenances, pidx);
 
 		req->selectivity = s1;
 		ret = (Node *) req;

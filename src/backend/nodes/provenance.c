@@ -31,8 +31,10 @@
 #include "catalog/pg_rewrite_d.h"
 #include "catalog/pg_statistic_ext_d.h"
 #include "catalog/pg_subscription_d.h"
+#include "catalog/pg_transform_d.h"
 #include "catalog/pg_trigger_d.h"
 #include "catalog/pg_type_d.h"
+#include "commands/defrem.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/provenance.h"
@@ -914,6 +916,23 @@ ProvenanceForSystem(Provenances *provenances, ProvenanceKind kind,
 }
 
 /*
+ * Get the provenance index for a call to a function of the transform for the
+ * given type and language.
+ *
+ * 'pidx' says why the value is being converted.  A transform has no owner.
+ * Only the type's owner can create one, so that is the role we name.
+ */
+ProvenanceIndex
+ProvenanceForTransformFunction(Provenances *provenances, Oid typid,
+							   Oid langid, ProvenanceIndex pidx)
+{
+	Oid			transformid = get_transform_oid(typid, langid, false);
+
+	return ProvenanceForTransform(provenances, transformid,
+								  get_typowner(typid), pidx);
+}
+
+/*
  * Get the provenance index for a call to a type's output function.
  *
  * 'pidx' says why the value is being converted.  The function is called
@@ -1078,6 +1097,7 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_RULE:
 		case PROVENANCE_STATISTICS:
 		case PROVENANCE_SUBSCRIPTION:
+		case PROVENANCE_TRANSFORM:
 		case PROVENANCE_TRIGGER:
 		case PROVENANCE_TYPE:
 			return DescribeObjectProvenance(kind, object_id);
@@ -1229,6 +1249,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_SUBSCRIPTION:
 			class_id = SubscriptionRelationId;
 			break;
+		case PROVENANCE_TRANSFORM:
+			class_id = TransformRelationId;
+			break;
 		case PROVENANCE_TRIGGER:
 			class_id = TriggerRelationId;
 			break;
@@ -1285,6 +1308,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 							object_id);
 		case PROVENANCE_PUBLICATION:
 			return psprintf(_("publication with OID %u"),
+							object_id);
+		case PROVENANCE_TRANSFORM:
+			return psprintf(_("transform with OID %u"),
 							object_id);
 		case PROVENANCE_TRIGGER:
 			return psprintf(_("trigger with OID %u"),

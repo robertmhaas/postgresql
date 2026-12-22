@@ -286,6 +286,29 @@ PLy_output_setup_record(PLyObToDatum *arg, TupleDesc desc, PLyProcedure *proc)
 }
 
 /*
+ * Get the Provenances object for the transform functions that we call.
+ *
+ * As for type output functions, we keep the lookup data for longer than any
+ * one call, so the provenance of a transform function starts with a system
+ * provenance of our own.
+ */
+static Provenances *
+PLy_transform_provenances(void)
+{
+	static Provenances *provenances = NULL;
+
+	if (provenances == NULL)
+	{
+		ProvenanceKind kind;
+
+		kind = RegisterSystemProvenance("PL/Python transform function");
+		provenances = InitProvenancesForSystem(kind);
+	}
+
+	return provenances;
+}
+
+/*
  * Recursively initialize the PLyObToDatum structure(s) needed to construct
  * a SQL value of the specified typeOid/typmod from a Python value.
  * (But note that at this point we may have RECORDOID/-1, ie, an indeterminate
@@ -371,8 +394,14 @@ PLy_output_setup_func(PLyObToDatum *arg, MemoryContext arg_mcxt,
 											 proc->langid,
 											 proc->trftypes)))
 	{
+		Provenances *provenances = PLy_transform_provenances();
+		ProvenanceIndex pidx;
+
 		arg->func = PLyObject_ToTransform;
-		fmgr_info_cxt_no_provenance(trfuncid, &arg->transform.typtransform, arg_mcxt);
+		pidx = ProvenanceForTransformFunction(provenances, typeOid,
+											  proc->langid, 0);
+		fmgr_info_cxt(trfuncid, &arg->transform.typtransform, arg_mcxt,
+					  provenances, pidx);
 	}
 	else if (typtype == TYPTYPE_COMPOSITE)
 	{
@@ -513,7 +542,11 @@ PLy_input_setup_func(PLyDatumToOb *arg, MemoryContext arg_mcxt,
 											   proc->trftypes)))
 	{
 		arg->func = PLyObject_FromTransform;
-		fmgr_info_cxt_no_provenance(trfuncid, &arg->transform.typtransform, arg_mcxt);
+		provenances = PLy_transform_provenances();
+		pidx = ProvenanceForTransformFunction(provenances, typeOid,
+											  proc->langid, 0);
+		fmgr_info_cxt(trfuncid, &arg->transform.typtransform, arg_mcxt,
+					  provenances, pidx);
 	}
 	else if (typtype == TYPTYPE_COMPOSITE)
 	{

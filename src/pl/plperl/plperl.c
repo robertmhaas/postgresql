@@ -268,6 +268,8 @@ static SV  *plperl_hash_from_tuple(HeapTuple tuple, TupleDesc tupdesc, bool incl
 static SV  *plperl_hash_from_datum(Datum attr);
 static void check_spi_usage_allowed(void);
 static SV  *plperl_ref_from_pg_array(Datum arg, Oid typid);
+static Provenances *plperl_transform_provenances(void);
+static Datum plperl_call_transform(Oid funcid, Oid typid, Datum arg);
 static SV  *split_array(plperl_array_info *info, int first, int last, int nest);
 static SV  *make_array_ref(plperl_array_info *info, int first, int last);
 static SV  *get_perl_array_ref(SV *sv);
@@ -1359,7 +1361,7 @@ plperl_sv_to_datum(SV *sv, Oid typid, int32 typmod,
 		return InputFunctionCall(finfo, NULL, typioparam, typmod);
 	}
 	else if ((funcid = get_transform_tosql(typid, current_call_data->prodesc->lang_oid, current_call_data->prodesc->trftypes)))
-		return OidFunctionCall1(funcid, PointerGetDatum(sv));
+		return plperl_call_transform(funcid, typid, PointerGetDatum(sv));
 	else if (SvROK(sv))
 	{
 		/* handle references */
@@ -1504,6 +1506,45 @@ plperl_output_provenances(void)
 }
 
 /*
+ * Get the Provenances object for the transform functions that we call.
+ *
+ * Their provenance starts with a system provenance of our own, as for type
+ * output functions.
+ */
+static Provenances *
+plperl_transform_provenances(void)
+{
+	static Provenances *provenances = NULL;
+
+	if (provenances == NULL)
+	{
+		ProvenanceKind kind;
+
+		kind = RegisterSystemProvenance("PL/Perl transform function");
+		provenances = InitProvenancesForSystem(kind);
+	}
+
+	return provenances;
+}
+
+/*
+ * Call a function of the transform for the given type and our language.
+ */
+static Datum
+plperl_call_transform(Oid funcid, Oid typid, Datum arg)
+{
+	Provenances *provenances = plperl_transform_provenances();
+	Oid			langid = current_call_data->prodesc->lang_oid;
+	ProvenanceIndex pidx;
+	FmgrInfo	flinfo;
+
+	pidx = ProvenanceForTransformFunction(provenances, typid, langid, 0);
+	fmgr_info(funcid, &flinfo, provenances, pidx);
+
+	return FunctionCall1(&flinfo, arg);
+}
+
+/*
  * Convert PostgreSQL array datum to a perl array reference.
  *
  * typid is arg's OID, which must be an array type.
@@ -1546,7 +1587,16 @@ plperl_ref_from_pg_array(Datum arg, Oid typid)
 
 	/* Look up transform or output function as appropriate */
 	if (OidIsValid(transform_funcid))
-		fmgr_info_no_provenance(transform_funcid, &info->transform_proc);
+	{
+		Provenances *provenances = plperl_transform_provenances();
+		Oid			langid = current_call_data->prodesc->lang_oid;
+		ProvenanceIndex pidx;
+
+		pidx = ProvenanceForTransformFunction(provenances, elementtype,
+											  langid, 0);
+		fmgr_info(transform_funcid, &info->transform_proc, provenances,
+				  pidx);
+	}
 	else
 	{
 		Provenances *provenances = plperl_output_provenances();
@@ -2263,7 +2313,7 @@ plperl_call_perl_func(plperl_proc_desc *desc, FunctionCallInfo fcinfo)
 			if (OidIsValid(desc->arg_arraytype[i]))
 				sv = plperl_ref_from_pg_array(fcinfo->args[i].value, desc->arg_arraytype[i]);
 			else if ((funcid = get_transform_fromsql(argtypes[i], current_call_data->prodesc->lang_oid, current_call_data->prodesc->trftypes)))
-				sv = (SV *) DatumGetPointer(OidFunctionCall1(funcid, fcinfo->args[i].value));
+				sv = (SV *) DatumGetPointer(plperl_call_transform(funcid, argtypes[i], fcinfo->args[i].value));
 			else
 			{
 				char	   *tmp;
@@ -3135,7 +3185,7 @@ plperl_hash_from_tuple(HeapTuple tuple, TupleDesc tupdesc, bool include_generate
 			if (OidIsValid(get_base_element_type(att->atttypid)))
 				sv = plperl_ref_from_pg_array(attr, att->atttypid);
 			else if ((funcid = get_transform_fromsql(att->atttypid, current_call_data->prodesc->lang_oid, current_call_data->prodesc->trftypes)))
-				sv = (SV *) DatumGetPointer(OidFunctionCall1(funcid, attr));
+				sv = (SV *) DatumGetPointer(plperl_call_transform(funcid, att->atttypid, attr));
 			else
 			{
 				char	   *outputstr;

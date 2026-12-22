@@ -121,6 +121,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SYSTEM_TEXT_SEARCH,	/* called by text search */
 	PROVENANCE_SYSTEM_TYPE_CACHE,	/* found through the type cache */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
+	PROVENANCE_TRANSFORM,		/* pg_transform */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
 	PROVENANCE_TYPE,			/* pg_type */
 	PROVENANCE_FIRST_REGISTERED,
@@ -270,6 +271,9 @@ extern ProvenanceIndex ProvenanceForCast(Provenances *provenances,
 extern ProvenanceIndex ProvenanceForOperatorFunction(Provenances *provenances,
 													 Oid opno, Oid oprowner,
 													 ProvenanceIndex pidx);
+extern ProvenanceIndex ProvenanceForTransformFunction(Provenances *provenances,
+													  Oid typid, Oid langid,
+													  ProvenanceIndex pidx);
 extern ProvenanceIndex ProvenanceForTypeIOFunction(Provenances *provenances,
 												   Oid typid, Oid typowner,
 												   ProvenanceIndex pidx);
@@ -376,6 +380,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 				  (oid), (owner), (pidx))
 #define ProvenanceForStatistics(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_STATISTICS, \
+				  (oid), (owner), (pidx))
+#define ProvenanceForTransform(provenances, oid, owner, pidx) \
+	GetProvenance((provenances), PROVENANCE_TRANSFORM, \
 				  (oid), (owner), (pidx))
 #define ProvenanceForTrigger(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_TRIGGER, \
