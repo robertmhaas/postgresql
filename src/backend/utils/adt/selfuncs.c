@@ -252,7 +252,7 @@ static void examine_indexcol_variable(PlannerInfo *root, IndexOptInfo *index,
 static bool get_variable_range(PlannerInfo *root, VariableStatData *vardata,
 							   Oid sortop, Oid collation,
 							   Datum *min, Datum *max);
-static void get_stats_slot_range(AttStatsSlot *sslot,
+static void get_stats_slot_range(AttStatsSlot *sslot, Oid sortop,
 								 Oid opfuncoid, FmgrInfo *opproc,
 								 Oid collation, int16 typLen, bool typByVal,
 								 Datum *min, Datum *max, bool *p_have_data);
@@ -3005,7 +3005,8 @@ eqjoinsel_find_matches(FmgrInfo *eqproc, Oid collation,
 		 * Build the hash table on the smaller array, using the appropriate
 		 * hash function for its data type.
 		 */
-		fmgr_info_no_provenance(op_is_reversed ? hashLeft : hashRight, &hash_proc);
+		fmgr_info_system(op_is_reversed ? hashLeft : hashRight, &hash_proc,
+						 PROVENANCE_SYSTEM_PLANNER);
 		InitFunctionCallInfoData(*hash_fcinfo, &hash_proc, 1, collation,
 								 NULL, NULL);
 		hash_fcinfo->args[0].isnull = false;
@@ -3051,7 +3052,8 @@ eqjoinsel_find_matches(FmgrInfo *eqproc, Oid collation,
 		hashContext.insert_mode = false;
 		if (hashLeft != hashRight)
 		{
-			fmgr_info_no_provenance(op_is_reversed ? hashRight : hashLeft, &hash_proc);
+			fmgr_info_system(op_is_reversed ? hashRight : hashLeft,
+							 &hash_proc, PROVENANCE_SYSTEM_PLANNER);
 			/* Resetting hash_fcinfo is probably unnecessary, but be safe */
 			InitFunctionCallInfoData(*hash_fcinfo, &hash_proc, 1, collation,
 									 NULL, NULL);
@@ -6824,7 +6826,7 @@ get_variable_range(PlannerInfo *root, VariableStatData *vardata,
 						 STATISTIC_KIND_HISTOGRAM, InvalidOid,
 						 ATTSTATSSLOT_VALUES))
 	{
-		get_stats_slot_range(&sslot, opfuncoid, &opproc,
+		get_stats_slot_range(&sslot, sortop, opfuncoid, &opproc,
 							 collation, typLen, typByVal,
 							 &tmin, &tmax, &have_data);
 		free_attstatsslot(&sslot);
@@ -6859,7 +6861,7 @@ get_variable_range(PlannerInfo *root, VariableStatData *vardata,
 		}
 
 		if (use_mcvs)
-			get_stats_slot_range(&sslot, opfuncoid, &opproc,
+			get_stats_slot_range(&sslot, sortop, opfuncoid, &opproc,
 								 collation, typLen, typByVal,
 								 &tmin, &tmax, &have_data);
 		free_attstatsslot(&sslot);
@@ -6877,7 +6879,8 @@ get_variable_range(PlannerInfo *root, VariableStatData *vardata,
  * to what we find in the statistics array.
  */
 static void
-get_stats_slot_range(AttStatsSlot *sslot, Oid opfuncoid, FmgrInfo *opproc,
+get_stats_slot_range(AttStatsSlot *sslot, Oid sortop,
+					 Oid opfuncoid, FmgrInfo *opproc,
 					 Oid collation, int16 typLen, bool typByVal,
 					 Datum *min, Datum *max, bool *p_have_data)
 {
@@ -6889,7 +6892,8 @@ get_stats_slot_range(AttStatsSlot *sslot, Oid opfuncoid, FmgrInfo *opproc,
 
 	/* Look up the comparison function, if we didn't already do so */
 	if (opproc->fn_oid != opfuncoid)
-		fmgr_info_no_provenance(opfuncoid, opproc);
+		fmgr_info_system_operator(sortop, opproc, PROVENANCE_SYSTEM_PLANNER,
+								  false);
 
 	/* Scan all the slot's values */
 	for (int i = 0; i < sslot->nvalues; i++)
@@ -8416,7 +8420,7 @@ gincost_pattern(IndexOptInfo *index, int indexcol,
 	else
 		collation = DEFAULT_COLLATION_OID;
 
-	fmgr_info_no_provenance(extractProcOid, &flinfo);
+	fmgr_info_system(extractProcOid, &flinfo, PROVENANCE_SYSTEM_PLANNER);
 
 	set_fn_opclass_options(&flinfo, index->opclassoptions[indexcol]);
 

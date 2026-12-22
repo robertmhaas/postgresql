@@ -1418,7 +1418,9 @@ pg_stats_ext_mcvlist_items(PG_FUNCTION_ARGS)
 
 				/* lookup output func for the type */
 				getTypeOutputInfo(mcvlist->types[i], &outfunc, &isvarlena);
-				fmgr_info_no_provenance(outfunc, &fmgrinfo);
+				fmgr_info_cxt_type_io(outfunc, &fmgrinfo,
+									  CurrentMemoryContext, fcinfo,
+									  mcvlist->types[i]);
 
 				val = FunctionCall1(&fmgrinfo, item->values[i]);
 				txt = cstring_to_text(DatumGetPointer(val));
@@ -1598,6 +1600,8 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 					 Bitmapset *keys, List *exprs,
 					 MCVList *mcvlist, bool is_or)
 {
+	Provenances *provenances = root->glob->provenances;
+	ProvenanceIndex pidx;
 	ListCell   *l;
 	bool	   *matches;
 
@@ -1638,7 +1642,10 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 			int			idx;
 			Oid			collid;
 
-			fmgr_info_no_provenance(get_opcode(expr->opno), &opproc);
+			/* We apply the clause's operator ourselves, for the clause. */
+			pidx = ProvenanceForOperatorFunction(provenances, expr->opno,
+												 expr->oprowner, expr->pidx);
+			fmgr_info(get_opcode(expr->opno), &opproc, provenances, pidx);
 
 			/* extract the var/expr and const from the expression */
 			if (!examine_opclause_args(expr->args, &clause_expr, &cst, &expronleft))
@@ -1726,7 +1733,10 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 			Datum	   *elem_values;
 			bool	   *elem_nulls;
 
-			fmgr_info_no_provenance(get_opcode(expr->opno), &opproc);
+			/* We apply the clause's operator ourselves, for the clause. */
+			pidx = ProvenanceForOperatorFunction(provenances, expr->opno,
+												 expr->oprowner, expr->pidx);
+			fmgr_info(get_opcode(expr->opno), &opproc, provenances, pidx);
 
 			/* extract the var/expr and const from the expression */
 			if (!examine_opclause_args(expr->args, &clause_expr, &cst, &expronleft))
