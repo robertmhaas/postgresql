@@ -555,12 +555,12 @@ IsIndexCompatibleAsArbiter(Relation arbiterIndexRelation,
 	 * Since we're only comparing expression trees here and not executing
 	 * them, we need not retrieve or use provenances.
 	 */
-	if (list_difference(RelationGetIndexExpressions(arbiterIndexRelation),
-						RelationGetIndexExpressions(indexRelation)) != NIL)
+	if (list_difference(arbiterIndexInfo->ii_Expressions,
+						indexInfo->ii_Expressions) != NIL)
 		return false;
 
-	if (list_difference(RelationGetIndexPredicate(arbiterIndexRelation),
-						RelationGetIndexPredicate(indexRelation)) != NIL)
+	if (list_difference(arbiterIndexInfo->ii_Predicate,
+						indexInfo->ii_Predicate) != NIL)
 		return false;
 	return true;
 }
@@ -619,7 +619,8 @@ ExecInitPartitionInfo(ModifyTableState *mtstate, EState *estate,
 		leaf_part_rri->ri_IndexRelationDescs == NULL)
 		ExecOpenIndices(leaf_part_rri,
 						(node != NULL &&
-						 node->onConflictAction != ONCONFLICT_NONE));
+						 node->onConflictAction != ONCONFLICT_NONE),
+						estate);
 
 	/*
 	 * Build WITH CHECK OPTION constraints for the partition.  Note that we

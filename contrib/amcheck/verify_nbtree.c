@@ -480,7 +480,7 @@ bt_check_every_level(Relation rel, Relation heaprel, bool heapkeyspace,
 	 */
 	if (state->checkunique)
 	{
-		state->indexinfo = BuildIndexInfo(state->rel);
+		state->indexinfo = BuildIndexInfo(state->rel, provenances, 0);
 
 		if (state->indexinfo->ii_Unique && state->snapshot == InvalidSnapshot)
 			state->snapshot = RegisterSnapshot(GetTransactionSnapshot());
@@ -552,7 +552,7 @@ bt_check_every_level(Relation rel, Relation heaprel, bool heapkeyspace,
 	 */
 	if (state->heapallindexed)
 	{
-		IndexInfo  *indexinfo = BuildIndexInfo(state->rel);
+		IndexInfo  *indexinfo = BuildIndexInfo(state->rel, provenances, 0);
 		TableScanDesc scan;
 
 		/*

@@ -2013,6 +2013,117 @@ NOTICE:  evil_f: constraint with OID NNN (role: regress_fantastic) <- session (b
 ALTER TABLE fantastic_altered VALIDATE CONSTRAINT fantastic_altered_later;
 NOTICE:  evil_f: constraint fantastic_altered_later on table fantastic_altered (role: regress_fantastic) <- session (bootstrap superuser)
 --
+-- When an index is first used after its definition has been read from the
+-- catalogs, a function that its expressions or its predicate call with
+-- constant arguments is evaluated once, ahead of time.  That happens on
+-- account of whatever is using the index just then: here, alice's INSERT,
+-- and then, once the definition has to be read again, the superuser's
+-- SELECT.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_folded (a int4) WITH (autovacuum_enabled = off);
+CREATE INDEX fantastic_folded_expr
+	ON fantastic_folded ((a + evil_immutable(1)));
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_folded_expr (role: regress_fantastic) <- session (role: regress_fantastic)
+CREATE INDEX fantastic_folded_pred
+	ON fantastic_folded (a) WHERE a > evil_immutable(2);
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_folded_pred (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+GRANT ALL ON fantastic_folded TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_folded VALUES (5);
+NOTICE:  evil_immutable: index expressions on fantastic_folded_expr (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of fantastic_folded_pred (role: regress_fantastic) <- session (role: regress_alice)
+INSERT INTO fantastic_folded VALUES (6);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+ALTER INDEX fantastic_folded_expr SET (fillfactor = 90);
+ALTER INDEX fantastic_folded_pred SET (fillfactor = 90);
+RESET SESSION AUTHORIZATION;
+SELECT * FROM fantastic_folded WHERE a > 5;
+NOTICE:  evil_immutable: index expressions on fantastic_folded_expr (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index predicate of fantastic_folded_pred (role: regress_fantastic) <- session (bootstrap superuser)
+ a 
+---
+ 6
+(1 row)
+
+--
+-- The same goes for the expressions of an extended statistics object, which
+-- the planner reads whenever it plans a query on the table, and for a
+-- domain's CHECK constraints, which are read when the domain is first used
+-- after any constraint has changed.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE STATISTICS fantastic_folded_stat ON (a + evil_immutable(3)), a
+	FROM fantastic_folded;
+ANALYZE fantastic_folded;
+NOTICE:  evil_immutable: statistics object prov.fantastic_folded_stat (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: statistics object prov.fantastic_folded_stat (role: regress_fantastic) <- session (role: regress_fantastic)
+CREATE DOMAIN fantastic_folded_domain AS int4
+	CHECK (VALUE > evil_immutable(4));
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM fantastic_folded;
+NOTICE:  evil_immutable: index expressions on fantastic_folded_expr (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of fantastic_folded_pred (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: statistics object fantastic_folded_stat (role: regress_fantastic) <- session (role: regress_alice)
+ count 
+-------
+     2
+(1 row)
+
+SELECT 5::fantastic_folded_domain;
+NOTICE:  evil_immutable: constraint fantastic_folded_domain_check (role: regress_fantastic) <- session (role: regress_alice)
+ fantastic_folded_domain 
+-------------------------
+                       5
+(1 row)
+
+SELECT 6::fantastic_folded_domain;
+ fantastic_folded_domain 
+-------------------------
+                       6
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_unrelated (a int4 CHECK (a > 0));
+RESET SESSION AUTHORIZATION;
+SELECT count(*) FROM fantastic_folded;
+NOTICE:  evil_immutable: statistics object fantastic_folded_stat (role: regress_fantastic) <- session (bootstrap superuser)
+ count 
+-------
+     2
+(1 row)
+
+SELECT 7::fantastic_folded_domain;
+NOTICE:  evil_immutable: constraint fantastic_folded_domain_check (role: regress_fantastic) <- session (bootstrap superuser)
+ fantastic_folded_domain 
+-------------------------
+                       7
+(1 row)
+
+--
+-- Restoring statistics reads the statistics object's expressions as well, on
+-- account of the function call that does it.
+--
+SELECT pg_restore_extended_stats(
+	'schemaname', 'prov', 'relname', 'fantastic_folded',
+	'statistics_schemaname', 'prov',
+	'statistics_name', 'fantastic_folded_stat',
+	'inherited', false,
+	'n_distinct', '[{"attributes" : [1, -1], "ndistinct" : 2}]'::pg_ndistinct);
+NOTICE:  evil_immutable: statistics object fantastic_folded_stat (role: regress_fantastic) <- function pg_restore_extended_stats("any") (bootstrap superuser) <- session (bootstrap superuser)
+ pg_restore_extended_stats 
+---------------------------
+ t
+(1 row)
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -2033,7 +2144,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 141 other objects
+NOTICE:  drop cascades to 144 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2134,6 +2245,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 41 other objects (see server log for list)
+and 44 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

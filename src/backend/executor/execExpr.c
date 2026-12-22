@@ -3690,7 +3690,7 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 	InitDomainConstraintRef(ctest->resulttype,
 							constraint_ref,
 							CurrentMemoryContext,
-							false, NULL, 0);
+							false, provenances, ctest->pidx);
 
 	/*
 	 * Compile code to check each domain constraint.  NOTNULL constraints can
@@ -5254,6 +5254,6 @@ ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
 	scratch.d.jsonexpr_coercion.exists_cast_to_int = exists_coerce &&
 		getBaseType(returning->typid) == INT4OID;
 	scratch.d.jsonexpr_coercion.exists_check_domain = exists_coerce &&
-		DomainHasConstraints(returning->typid, NULL);
+		DomainHasConstraints(returning->typid, NULL, provenances, pidx);
 	ExprEvalPushStep(state, &scratch);
 }

@@ -623,7 +623,8 @@ static ObjectAddress ATExecAddConstraint(List **wqueue,
 										 Provenances *provenances);
 static char *ChooseForeignKeyConstraintNameAddition(List *colnames);
 static ObjectAddress ATExecAddIndexConstraint(AlteredTableInfo *tab, Relation rel,
-											  IndexStmt *stmt, LOCKMODE lockmode);
+											  IndexStmt *stmt, LOCKMODE lockmode,
+											  Provenances *provenances);
 static ObjectAddress ATAddCheckNNConstraint(List **wqueue,
 											AlteredTableInfo *tab, Relation rel,
 											Constraint *constr,
@@ -716,7 +717,8 @@ static void ATPrepAlterColumnType(List **wqueue,
 								  AlterTableCmd *cmd, LOCKMODE lockmode,
 								  AlterTableUtilityContext *context,
 								  Provenances *provenances);
-static bool ATColumnChangeRequiresRewrite(Node *expr, AttrNumber varattno);
+static bool ATColumnChangeRequiresRewrite(Node *expr, AttrNumber varattno,
+										  Provenances *provenances);
 static ObjectAddress ATExecAlterColumnType(AlteredTableInfo *tab, Relation rel,
 										   AlterTableCmd *cmd, LOCKMODE lockmode,
 										   Provenances *provenances);
@@ -815,7 +817,8 @@ static void DetachPartitionFinalize(Relation rel, Relation partRel,
 									bool concurrent, Oid defaultPartOid);
 static ObjectAddress ATExecDetachPartitionFinalize(Relation rel, RangeVar *name);
 static ObjectAddress ATExecAttachPartitionIdx(List **wqueue, Relation parentIdx,
-											  RangeVar *name);
+											  RangeVar *name,
+											  Provenances *provenances);
 static void validatePartitionedIndex(Relation partedIdx, Relation partedTbl);
 static void refuseDupeIndexAttach(Relation parentIdx, Relation partIdx,
 								  Relation partitionTbl);
@@ -5669,7 +5672,7 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 			break;
 		case AT_AddIndexConstraint: /* ADD CONSTRAINT USING INDEX */
 			address = ATExecAddIndexConstraint(tab, rel, (IndexStmt *) cmd->def,
-											   lockmode);
+											   lockmode, provenances);
 			break;
 		case AT_AlterConstraint:	/* ALTER CONSTRAINT */
 			address = ATExecAlterConstraint(wqueue, rel,
@@ -5846,7 +5849,8 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 												context, provenances);
 			else
 				address = ATExecAttachPartitionIdx(wqueue, rel,
-												   ((PartitionCmd *) cmd->def)->name);
+												   ((PartitionCmd *) cmd->def)->name,
+												   provenances);
 			break;
 		case AT_DetachPartition:
 			cmd = ATParseTransformCmd(wqueue, tab, rel, cmd, false, lockmode,
@@ -7720,7 +7724,8 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 												   0);
 
 		/* Build CoerceToDomain(NULL) expression if needed */
-		has_domain_constraints = DomainHasConstraints(attribute->atttypid, NULL);
+		has_domain_constraints =
+			DomainHasConstraints(attribute->atttypid, NULL, provenances, 0);
 		if (!defval && has_domain_constraints)
 		{
 			Oid			baseTypeId;
@@ -9958,7 +9963,8 @@ ATExecAddStatistics(AlteredTableInfo *tab, Relation rel,
  */
 static ObjectAddress
 ATExecAddIndexConstraint(AlteredTableInfo *tab, Relation rel,
-						 IndexStmt *stmt, LOCKMODE lockmode)
+						 IndexStmt *stmt, LOCKMODE lockmode,
+						 Provenances *provenances)
 {
 	Oid			index_oid = stmt->indexOid;
 	Relation	indexRel;
@@ -9986,7 +9992,7 @@ ATExecAddIndexConstraint(AlteredTableInfo *tab, Relation rel,
 
 	indexName = pstrdup(RelationGetRelationName(indexRel));
 
-	indexInfo = BuildIndexInfo(indexRel);
+	indexInfo = BuildIndexInfo(indexRel, provenances, 0);
 
 	/* this should have been checked at parse time */
 	if (!indexInfo->ii_Unique)
@@ -15015,7 +15021,7 @@ ATPrepAlterColumnType(List **wqueue,
 		newval->is_generated = false;
 
 		tab->newvals = lappend(tab->newvals, newval);
-		if (ATColumnChangeRequiresRewrite(transform, attnum))
+		if (ATColumnChangeRequiresRewrite(transform, attnum, provenances))
 			tab->rewrite |= AT_REWRITE_COLUMN_REWRITE;
 	}
 	else if (transform)
@@ -15157,7 +15163,8 @@ ATPrepAlterColumnType(List **wqueue,
  * don't currently try to do that.
  */
 static bool
-ATColumnChangeRequiresRewrite(Node *expr, AttrNumber varattno)
+ATColumnChangeRequiresRewrite(Node *expr, AttrNumber varattno,
+							  Provenances *provenances)
 {
 	Assert(expr != NULL);
 
@@ -15172,7 +15179,8 @@ ATColumnChangeRequiresRewrite(Node *expr, AttrNumber varattno)
 		{
 			CoerceToDomain *d = (CoerceToDomain *) expr;
 
-			if (DomainHasConstraints(d->resulttype, NULL))
+			if (DomainHasConstraints(d->resulttype, NULL,
+									 provenances, d->pidx))
 				return true;
 			expr = (Node *) d->arg;
 		}
@@ -21238,7 +21246,7 @@ AttachPartitionEnsureIndexes(List **wqueue, Relation rel, Relation attachrel,
 		int			i = foreach_current_index(cldIdxId);
 
 		attachrelIdxRels[i] = index_open(cldIdxId, AccessShareLock);
-		attachInfos[i] = BuildIndexInfo(attachrelIdxRels[i]);
+		attachInfos[i] = BuildIndexInfo(attachrelIdxRels[i], provenances, 0);
 	}
 
 	/*
@@ -21293,7 +21301,7 @@ AttachPartitionEnsureIndexes(List **wqueue, Relation rel, Relation attachrel,
 		}
 
 		/* construct an indexinfo to compare existing indexes against */
-		info = BuildIndexInfo(idxRel);
+		info = BuildIndexInfo(idxRel, provenances, 0);
 		attmap = build_attrmap_by_name(RelationGetDescr(attachrel),
 									   RelationGetDescr(rel),
 									   false);
@@ -22223,7 +22231,8 @@ RangeVarCallbackForAttachIndex(const RangeVar *rv, Oid relOid, Oid oldRelOid,
  * ALTER INDEX i1 ATTACH PARTITION i2
  */
 static ObjectAddress
-ATExecAttachPartitionIdx(List **wqueue, Relation parentIdx, RangeVar *name)
+ATExecAttachPartitionIdx(List **wqueue, Relation parentIdx, RangeVar *name,
+						 Provenances *provenances)
 {
 	Relation	partIdx;
 	Relation	partTbl;
@@ -22316,8 +22325,8 @@ ATExecAttachPartitionIdx(List **wqueue, Relation parentIdx, RangeVar *name)
 							   RelationGetRelationName(parentTbl))));
 
 		/* Ensure the indexes are compatible */
-		childInfo = BuildIndexInfo(partIdx);
-		parentInfo = BuildIndexInfo(parentIdx);
+		childInfo = BuildIndexInfo(partIdx, provenances, 0);
+		parentInfo = BuildIndexInfo(parentIdx, provenances, 0);
 		attmap = build_attrmap_by_name(RelationGetDescr(partTbl),
 									   RelationGetDescr(parentTbl),
 									   false);

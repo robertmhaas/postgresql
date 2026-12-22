@@ -5123,9 +5123,15 @@ RelationHasIndexExpressions(Relation relation)
  *
  * The associated provenances are cached in relation->rd_indexprs_provenances
  * and can be accessed directly by callers who need them.
+ *
+ * 'provenances' and 'pidx' say what led to this use of the index.  If we have
+ * to build the tree, any function evaluated in simplifying it is called on
+ * that account.  What we cache says only that the expressions are the
+ * index's, since the next user will have come by them some other way.
  */
 List *
-RelationGetIndexExpressions(Relation relation)
+RelationGetIndexExpressions(Relation relation, Provenances *provenances,
+							ProvenanceIndex pidx)
 {
 	List	   *result;
 	Provenances *local_provenances;
@@ -5155,6 +5161,8 @@ RelationGetIndexExpressions(Relation relation)
 	Assert(!isnull);
 	exprsString = TextDatumGetCString(exprsDatum);
 	local_provenances = InitProvenancesForIndexExpressionCache(relation);
+	local_provenances->parent = provenances;
+	local_provenances->parent_index = pidx;
 	result = (List *) stringToNode(exprsString, 0);
 	pfree(exprsString);
 
@@ -5172,6 +5180,8 @@ RelationGetIndexExpressions(Relation relation)
 	fix_opfuncids((Node *) result);
 
 	/* Now save a copy of the completed tree in the relcache entry. */
+	local_provenances->parent = NULL;
+	local_provenances->parent_index = 0;
 	oldcxt = MemoryContextSwitchTo(relation->rd_indexcxt);
 	relation->rd_indexprs = copyObject(result);
 	relation->rd_indexprs_provenances = copyObject(local_provenances);
@@ -5259,12 +5269,14 @@ RelationHasIndexPredicate(Relation relation)
  * (We don't want to return a pointer to the relcache copy, since it could
  * disappear due to relcache invalidation.)
  *
- * If provenances is not NULL, the cached provenances for the returned
  * The associated provenances are cached in relation->rd_indpred_provenances
  * and can be accessed directly by callers who need them.
+ *
+ * 'provenances' and 'pidx' are as for RelationGetIndexExpressions.
  */
 List *
-RelationGetIndexPredicate(Relation relation)
+RelationGetIndexPredicate(Relation relation, Provenances *provenances,
+						  ProvenanceIndex pidx)
 {
 	List	   *result;
 	Provenances *local_provenances;
@@ -5294,6 +5306,8 @@ RelationGetIndexPredicate(Relation relation)
 	Assert(!isnull);
 	predString = TextDatumGetCString(predDatum);
 	local_provenances = InitProvenancesForIndexPredicateCache(relation);
+	local_provenances->parent = provenances;
+	local_provenances->parent_index = pidx;
 	result = (List *) stringToNode(predString, 0);
 	pfree(predString);
 
@@ -5318,6 +5332,8 @@ RelationGetIndexPredicate(Relation relation)
 	fix_opfuncids((Node *) result);
 
 	/* Now save a copy of the completed tree in the relcache entry. */
+	local_provenances->parent = NULL;
+	local_provenances->parent_index = 0;
 	oldcxt = MemoryContextSwitchTo(relation->rd_indexcxt);
 	relation->rd_indpred = copyObject(result);
 	relation->rd_indpred_provenances = copyObject(local_provenances);

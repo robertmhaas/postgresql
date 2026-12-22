@@ -2090,7 +2090,7 @@ _gin_parallel_scan_and_build(GinBuildState *state,
 													  TUPLESORT_NONE);
 
 	/* Join parallel scan */
-	indexInfo = BuildIndexInfo(index);
+	indexInfo = BuildIndexInfo(index, provenances, 0);
 	indexInfo->ii_Concurrent = ginshared->isconcurrent;
 
 	scan = table_beginscan_parallel(heap,

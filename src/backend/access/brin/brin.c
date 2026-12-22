@@ -1982,7 +1982,7 @@ brinsummarize(Relation index, Relation heapRel, BlockNumber pageRange,
 				state = initialize_brin_buildstate(index, revmap,
 												   pagesPerRange,
 												   InvalidBlockNumber);
-				indexInfo = BuildIndexInfo(index);
+				indexInfo = BuildIndexInfo(index, provenances, 0);
 			}
 			summarize_range(indexInfo, state, heapRel, startBlk, heapNumBlocks,
 							provenances);
@@ -2895,7 +2895,7 @@ _brin_parallel_scan_and_build(BrinBuildState *state,
 													 TUPLESORT_NONE);
 
 	/* Join parallel scan */
-	indexInfo = BuildIndexInfo(index);
+	indexInfo = BuildIndexInfo(index, provenances, 0);
 	indexInfo->ii_Concurrent = brinshared->isconcurrent;
 
 	scan = table_beginscan_parallel(heap,

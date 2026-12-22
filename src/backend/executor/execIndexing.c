@@ -156,10 +156,15 @@ static void ExecWithoutOverlapsNotEmpty(Relation rel, NameData attname, Datum at
  *
  *		At entry, caller has already opened and locked
  *		resultRelInfo->ri_RelationDesc.
+ *
+ *		'estate' is where the indexes will be used, and says what led to
+ *		that; it can be NULL if no index can have an expression or a
+ *		predicate.
  * ----------------------------------------------------------------
  */
 void
-ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative)
+ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative,
+				EState *estate)
 {
 	Relation	resultRelation = resultRelInfo->ri_RelationDesc;
 	List	   *indexoidlist;
@@ -168,6 +173,8 @@ ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative)
 				i;
 	RelationPtr relationDescs;
 	IndexInfo **indexInfoArray;
+	Provenances *provenances = NULL;
+	ProvenanceIndex pidx = 0;
 
 	resultRelInfo->ri_NumIndices = 0;
 
@@ -192,6 +199,12 @@ ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative)
 	relationDescs = palloc_array(Relation, len);
 	indexInfoArray = palloc_array(IndexInfo *, len);
 
+	if (estate != NULL)
+	{
+		provenances = estate->es_provenances;
+		pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
+	}
+
 	resultRelInfo->ri_NumIndices = len;
 	resultRelInfo->ri_IndexRelationDescs = relationDescs;
 	resultRelInfo->ri_IndexRelationInfo = indexInfoArray;
@@ -213,7 +226,7 @@ ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative)
 		indexDesc = index_open(indexOid, RowExclusiveLock);
 
 		/* extract index key information from the index's pg_index info */
-		ii = BuildIndexInfo(indexDesc);
+		ii = BuildIndexInfo(indexDesc, provenances, pidx);
 
 		/*
 		 * If the indexes are to be used for speculative insertion, add extra
@@ -1113,14 +1126,11 @@ index_unchanged_by_update(ResultRelInfo *resultRelInfo, EState *estate,
 	 * If we find any matching Vars, don't pass hint for index.  Otherwise
 	 * pass hint.
 	 *
-	 * We don't need the provenances list from RelationGetIndexExpressions
-	 * here, because we're only going to search the expression tree, not
-	 * execute it.
+	 * We're only going to search the expression tree, not execute it.
 	 */
-	idxExprs = RelationGetIndexExpressions(indexRelation);
+	idxExprs = indexInfo->ii_Expressions;
 	hasexpression = index_expression_changed_walker((Node *) idxExprs,
 													allUpdatedCols);
-	list_free(idxExprs);
 	if (extraUpdatedCols)
 		bms_free(allUpdatedCols);
 

@@ -7296,7 +7296,8 @@ plan_cluster_use_sort(Oid tableOid, Oid indexOid)
  * index.
  */
 int
-plan_create_index_workers(Oid tableOid, Oid indexOid)
+plan_create_index_workers(Oid tableOid, Oid indexOid,
+						  Provenances *provenances)
 {
 	PlannerInfo *root;
 	Query	   *query;
@@ -7309,6 +7310,8 @@ plan_create_index_workers(Oid tableOid, Oid indexOid)
 	BlockNumber heap_blocks;
 	double		reltuples;
 	double		allvisfrac;
+	List	   *index_expressions;
+	List	   *index_predicate;
 
 	/*
 	 * We don't allow performing parallel operation in standalone backend or
@@ -7367,9 +7370,15 @@ plan_create_index_workers(Oid tableOid, Oid indexOid)
 	 * Furthermore, any index predicate or index expressions must be parallel
 	 * safe.
 	 */
-	if (heap->rd_rel->relpersistence == RELPERSISTENCE_TEMP ||
-		!is_parallel_safe(root, (Node *) RelationGetIndexExpressions(index)) ||
-		!is_parallel_safe(root, (Node *) RelationGetIndexPredicate(index)))
+	if (heap->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
+	{
+		parallel_workers = 0;
+		goto done;
+	}
+	index_expressions = RelationGetIndexExpressions(index, provenances, 0);
+	index_predicate = RelationGetIndexPredicate(index, provenances, 0);
+	if (!is_parallel_safe(root, (Node *) index_expressions) ||
+		!is_parallel_safe(root, (Node *) index_predicate))
 	{
 		parallel_workers = 0;
 		goto done;

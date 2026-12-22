@@ -197,7 +197,8 @@ static void process_concurrent_changes(XLogRecPtr end_of_wal,
 									   bool done);
 static void initialize_change_context(ChangeContext *chgcxt,
 									  Relation relation,
-									  Oid ident_index_id);
+									  Oid ident_index_id,
+									  Provenances *provenances);
 static void release_change_context(ChangeContext *chgcxt);
 static void rebuild_relation_finish_concurrent(Relation NewHeap, Relation OldHeap,
 											   Oid identIdx,
@@ -3022,16 +3023,18 @@ process_concurrent_changes(XLogRecPtr end_of_wal, ChangeContext *chgcxt, bool do
  */
 static void
 initialize_change_context(ChangeContext *chgcxt,
-						  Relation relation, Oid ident_index_id)
+						  Relation relation, Oid ident_index_id,
+						  Provenances *provenances)
 {
 	chgcxt->cc_rel = relation;
 
 	/* Only initialize fields needed by ExecInsertIndexTuples(). */
 	chgcxt->cc_estate = CreateExecutorState();
+	chgcxt->cc_estate->es_provenances = provenances;
 
 	chgcxt->cc_rri = (ResultRelInfo *) palloc(sizeof(ResultRelInfo));
 	InitResultRelInfo(chgcxt->cc_rri, relation, 0, 0, 0);
-	ExecOpenIndices(chgcxt->cc_rri, false);
+	ExecOpenIndices(chgcxt->cc_rri, false, chgcxt->cc_estate);
 
 	/*
 	 * The table's relcache entry already has the relcache entry for the
@@ -3193,7 +3196,7 @@ rebuild_relation_finish_concurrent(Relation NewHeap, Relation OldHeap,
 			 get_rel_name(identIdx));
 
 	/* Gather information to apply concurrent changes. */
-	initialize_change_context(&chgcxt, NewHeap, ident_idx_new);
+	initialize_change_context(&chgcxt, NewHeap, ident_idx_new, provenances);
 
 	/*
 	 * During testing, wait for another backend to perform concurrent data

@@ -316,7 +316,12 @@ static uint64 tupledesc_id_counter = INVALID_TUPLEDESC_IDENTIFIER;
 static void load_typcache_tupdesc(TypeCacheEntry *typentry);
 static void load_rangetype_info(TypeCacheEntry *typentry);
 static void load_multirangetype_info(TypeCacheEntry *typentry);
-static void load_domaintype_info(TypeCacheEntry *typentry);
+static void load_domaintype_info(TypeCacheEntry *typentry,
+								 Provenances *provenances,
+								 ProvenanceIndex pidx);
+static TypeCacheEntry *lookup_domain_type_cache(Oid type_id,
+												Provenances *provenances,
+												ProvenanceIndex pidx);
 static int	dcs_cmp(const void *a, const void *b);
 static void decr_dcc_refcount(DomainConstraintCache *dcc);
 static void dccref_deletion_callback(void *arg);
@@ -950,7 +955,7 @@ lookup_type_cache(Oid type_id, int flags)
 		(typentry->flags & TCFLAGS_CHECKED_DOMAIN_CONSTRAINTS) == 0 &&
 		typentry->typtype == TYPTYPE_DOMAIN)
 	{
-		load_domaintype_info(typentry);
+		load_domaintype_info(typentry, NULL, 0);
 	}
 
 	INJECTION_POINT("typecache-before-rel-type-cache-insert", NULL);
@@ -1100,9 +1105,14 @@ load_multirangetype_info(TypeCacheEntry *typentry)
  * We build the new DomainConstraintCache data in a context underneath
  * CurrentMemoryContext, and reparent it under CacheMemoryContext when
  * complete.
+ *
+ * 'provenances' and 'pidx' say what led to the constraints being wanted.
+ * Any function evaluated in planning a CHECK expression is called on that
+ * account.  What we cache says only that the expression is the constraint's.
  */
 static void
-load_domaintype_info(TypeCacheEntry *typentry)
+load_domaintype_info(TypeCacheEntry *typentry, Provenances *provenances,
+					 ProvenanceIndex pidx)
 {
 	Oid			typeOid = typentry->type_id;
 	DomainConstraintCache *dcc;
@@ -1224,14 +1234,19 @@ load_domaintype_info(TypeCacheEntry *typentry)
 			 * extra overhead to do that.
 			 *
 			 * The provenances are rooted at the constraint, which is where
-			 * everything in the expression we just read came from.
+			 * everything in the expression we just read came from. While we
+			 * plan it, their chain continues with whatever led us here.
 			 */
 			check_provenances =
 				InitProvenancesForCache(PROVENANCE_CONSTRAINT,
 										c->oid,
 										typTup->typowner);
+			check_provenances->parent = provenances;
+			check_provenances->parent_index = pidx;
 			check_expr = expression_planner(check_expr,
 											check_provenances);
+			check_provenances->parent = NULL;
+			check_provenances->parent_index = 0;
 
 			/* Create only the minimally needed stuff in dccContext */
 			oldcxt = MemoryContextSwitchTo(dcc->dccContext);
@@ -1433,6 +1448,25 @@ prep_domain_constraints(List *constraints, MemoryContext execctx,
 }
 
 /*
+ * lookup_domain_type_cache --- look up a type with its domain constraint info
+ *
+ * This is lookup_type_cache() with TYPECACHE_DOMAIN_CONSTR_INFO, except that
+ * the caller says what led to the lookup, as for load_domaintype_info.
+ */
+static TypeCacheEntry *
+lookup_domain_type_cache(Oid type_id, Provenances *provenances,
+						 ProvenanceIndex pidx)
+{
+	TypeCacheEntry *typentry = lookup_type_cache(type_id, 0);
+
+	if ((typentry->flags & TCFLAGS_CHECKED_DOMAIN_CONSTRAINTS) == 0 &&
+		typentry->typtype == TYPTYPE_DOMAIN)
+		load_domaintype_info(typentry, provenances, pidx);
+
+	return typentry;
+}
+
+/*
  * InitDomainConstraintRef --- initialize a DomainConstraintRef struct
  *
  * Caller must tell us the MemoryContext in which the DomainConstraintRef
@@ -1441,9 +1475,10 @@ prep_domain_constraints(List *constraints, MemoryContext execctx,
  * Caller must also tell us whether it wants check_exprstate fields to be
  * computed in the DomainConstraintState nodes attached to this ref.
  * If it doesn't, we need not make a copy of the DomainConstraintState list.
- * If it does, it should also pass the provenance chain that explains why
- * the constraints are being checked; the provenances must live as long as
- * the ref does.
+ *
+ * 'provenances' and 'pidx' say why the constraints are wanted, and if they
+ * are to be checked, why that is; the provenances must live as long as the
+ * ref does.
  */
 void
 InitDomainConstraintRef(Oid type_id, DomainConstraintRef *ref,
@@ -1451,7 +1486,7 @@ InitDomainConstraintRef(Oid type_id, DomainConstraintRef *ref,
 						Provenances *provenances, ProvenanceIndex pidx)
 {
 	/* Look up the typcache entry --- we assume it survives indefinitely */
-	ref->tcache = lookup_type_cache(type_id, TYPECACHE_DOMAIN_CONSTR_INFO);
+	ref->tcache = lookup_domain_type_cache(type_id, provenances, pidx);
 	ref->need_exprstate = need_exprstate;
 	ref->provenances = provenances;
 	ref->pidx = pidx;
@@ -1496,7 +1531,7 @@ UpdateDomainConstraintRef(DomainConstraintRef *ref)
 	/* Make sure typcache entry's data is up to date */
 	if ((typentry->flags & TCFLAGS_CHECKED_DOMAIN_CONSTRAINTS) == 0 &&
 		typentry->typtype == TYPTYPE_DOMAIN)
-		load_domaintype_info(typentry);
+		load_domaintype_info(typentry, ref->provenances, ref->pidx);
 
 	/* Transfer to ref object if there's new info, adjusting refcounts */
 	if (ref->dcc != typentry->domainData)
@@ -1542,9 +1577,13 @@ UpdateDomainConstraintRef(DomainConstraintRef *ref)
  * expression and sets *has_volatile accordingly.
  *
  * This is defined to return false, not fail, if type is not a domain.
+ *
+ * 'provenances' and 'pidx' say what led to the question, as for
+ * load_domaintype_info.
  */
 bool
-DomainHasConstraints(Oid type_id, bool *has_volatile)
+DomainHasConstraints(Oid type_id, bool *has_volatile,
+					 Provenances *provenances, ProvenanceIndex pidx)
 {
 	TypeCacheEntry *typentry;
 
@@ -1552,7 +1591,7 @@ DomainHasConstraints(Oid type_id, bool *has_volatile)
 	 * Note: a side effect is to cause the typcache's domain data to become
 	 * valid.  This is fine since we'll likely need it soon if there is any.
 	 */
-	typentry = lookup_type_cache(type_id, TYPECACHE_DOMAIN_CONSTR_INFO);
+	typentry = lookup_domain_type_cache(type_id, provenances, pidx);
 
 	if (typentry->domainData == NULL)
 		return false;

@@ -293,7 +293,7 @@ tuplesort_begin_cluster(TupleDesc tupDesc,
 	base->freestate = freestate_cluster;
 	base->arg = arg;
 
-	arg->indexInfo = BuildIndexInfo(indexRel);
+	arg->indexInfo = BuildIndexInfo(indexRel, provenances, 0);
 
 	/*
 	 * If we don't have a simple leading attribute, we don't currently

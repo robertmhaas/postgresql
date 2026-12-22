@@ -312,7 +312,7 @@ statatt_get_index_expr(Relation rel, int attnum)
 		rel->rd_rel->relkind != RELKIND_PARTITIONED_INDEX)
 		return NULL;
 
-	index_exprs = RelationGetIndexExpressions(rel);
+	index_exprs = RelationGetDummyIndexExpressions(rel);
 
 	/* index has no expressions to give */
 	if (index_exprs == NIL)
@@ -325,11 +325,11 @@ statatt_get_index_expr(Relation rel, int attnum)
 	if (rel->rd_index->indkey.values[attnum - 1] != 0)
 		return NULL;
 
-	indexpr_item = list_head(rel->rd_indexprs);
+	indexpr_item = list_head(index_exprs);
 
 	for (int i = 0; i < attnum - 1; i++)
 		if (rel->rd_index->indkey.values[i] == 0)
-			indexpr_item = lnext(rel->rd_indexprs, indexpr_item);
+			indexpr_item = lnext(index_exprs, indexpr_item);
 
 	if (indexpr_item == NULL)	/* shouldn't happen */
 		elog(ERROR, "too few entries in indexprs list");

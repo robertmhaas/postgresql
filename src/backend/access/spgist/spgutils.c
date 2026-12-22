@@ -146,7 +146,7 @@ GetIndexInputType(Relation index, AttrNumber indexcol)
 	if (index->rd_indexprs)
 		indexprs = index->rd_indexprs;
 	else
-		indexprs = RelationGetIndexExpressions(index);
+		indexprs = RelationGetDummyIndexExpressions(index);
 	indexpr_item = list_head(indexprs);
 	for (int i = 1; i <= index->rd_index->indnkeyatts; i++)
 	{

@@ -132,7 +132,8 @@ extern ObjectAddress index_constraint_create(Relation heapRelation,
 
 extern void index_drop(Oid indexId, bool concurrent, bool concurrent_lock_mode);
 
-extern IndexInfo *BuildIndexInfo(Relation index);
+extern IndexInfo *BuildIndexInfo(Relation index, Provenances *provenances,
+								 ProvenanceIndex pidx);
 
 extern IndexInfo *BuildDummyIndexInfo(Relation index);
 

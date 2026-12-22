@@ -642,7 +642,8 @@ build_index_value_desc(EState *estate, Relation localrel, TupleTableSlot *slot,
 	 * the results of FormIndexDatum, which are the "raw" input to the index
 	 * AM.
 	 */
-	FormIndexDatum(BuildIndexInfo(indexDesc), tableslot, estate, values, isnull);
+	FormIndexDatum(BuildIndexInfo(indexDesc, estate->es_provenances, 0),
+				   tableslot, estate, values, isnull);
 
 	index_value = BuildIndexValueDescription(indexDesc, values, isnull,
 											 estate->es_provenances, 0);

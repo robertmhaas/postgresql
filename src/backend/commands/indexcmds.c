@@ -1378,7 +1378,7 @@ DefineIndex(ParseState *pstate,
 			 * it the same way, using BuildIndexInfo().
 			 */
 			parentIndex = index_open(indexRelationId, lockmode);
-			indexInfo = BuildIndexInfo(parentIndex);
+			indexInfo = BuildIndexInfo(parentIndex, provenances, 0);
 
 			parentDesc = RelationGetDescr(rel);
 
@@ -1450,7 +1450,7 @@ DefineIndex(ParseState *pstate,
 						continue;
 
 					cldidx = index_open(cldidxid, lockmode);
-					cldIdxInfo = BuildIndexInfo(cldidx);
+					cldIdxInfo = BuildIndexInfo(cldidx, provenances, 0);
 					if (CompareIndexInfo(cldIdxInfo, indexInfo,
 										 cldidx->rd_indcollation,
 										 parentIndex->rd_indcollation,

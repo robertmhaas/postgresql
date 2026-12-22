@@ -3547,8 +3547,11 @@ recheck_matched_pk_tuple(Relation idxrel, ScanKeyData *skeys, int nkeys,
 	 * This only fires on the concurrent-update path (tmfd.traversed), which
 	 * should be rare, so the cost is acceptable for now.  If profiling shows
 	 * otherwise, cache the IndexInfo in FastPathMeta.
+	 *
+	 * The index is that of a unique constraint, so it has no expressions or
+	 * predicate, and what led to this use of it does not come into it.
 	 */
-	IndexInfo  *indexInfo = BuildIndexInfo(idxrel);
+	IndexInfo  *indexInfo = BuildIndexInfo(idxrel, NULL, 0);
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 	bool		matched = true;

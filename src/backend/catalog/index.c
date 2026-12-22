@@ -1333,7 +1333,7 @@ index_create_copy(Relation heapRelation, uint16 flags,
 	indexRelation = index_open(oldIndexId, RowExclusiveLock);
 
 	/* The new index needs some information from the old index */
-	oldInfo = BuildIndexInfo(indexRelation);
+	oldInfo = BuildIndexInfo(indexRelation, provenances, 0);
 
 	/*
 	 * Concurrent build of an index with exclusion constraints is not
@@ -1549,7 +1549,7 @@ index_concurrently_build(Oid heapRelationId,
 	 * commit of the transaction where this concurrent index was created at
 	 * the catalog level.
 	 */
-	indexInfo = BuildIndexInfo(indexRelation);
+	indexInfo = BuildIndexInfo(indexRelation, provenances, 0);
 	Assert(!indexInfo->ii_ReadyForInserts);
 	indexInfo->ii_Concurrent = true;
 	indexInfo->ii_BrokenHotChain = false;
@@ -2456,10 +2456,13 @@ index_drop(Oid indexId, bool concurrent, bool concurrent_lock_mode)
  * FormIndexDatum, which is used for both index_build() and later insertion
  * of individual index tuples.  Normally we build an IndexInfo for an index
  * just once per command, and then use it for (potentially) many tuples.
+ *
+ * 'provenances' and 'pidx' say what led to this use of the index, as for
+ * RelationGetIndexExpressions.
  * ----------------
  */
 IndexInfo *
-BuildIndexInfo(Relation index)
+BuildIndexInfo(Relation index, Provenances *provenances, ProvenanceIndex pidx)
 {
 	IndexInfo  *ii;
 	Form_pg_index indexStruct = index->rd_index;
@@ -2480,10 +2483,10 @@ BuildIndexInfo(Relation index)
 	 * Create the node, fetching any expressions needed for expressional
 	 * indexes and index predicate if any.
 	 */
-	index_expressions = RelationGetIndexExpressions(index);
+	index_expressions = RelationGetIndexExpressions(index, provenances, pidx);
 	expression_provenances =
 		copyObject(index->rd_indexprs_provenances);
-	index_predicate = RelationGetIndexPredicate(index);
+	index_predicate = RelationGetIndexPredicate(index, provenances, pidx);
 	predicate_provenances =
 		copyObject(index->rd_indpred_provenances);
 	ii = makeIndexInfo(indexStruct->indnatts,
@@ -3166,7 +3169,8 @@ index_build(Relation heapRelation,
 		indexRelation->rd_indam->amcanbuildparallel)
 		indexInfo->ii_ParallelWorkers =
 			plan_create_index_workers(RelationGetRelid(heapRelation),
-									  RelationGetRelid(indexRelation));
+									  RelationGetRelid(indexRelation),
+									  provenances);
 
 	if (indexInfo->ii_ParallelWorkers == 0)
 		ereport(DEBUG1,
@@ -3538,7 +3542,7 @@ validate_index(Oid heapId, Oid indexId, Snapshot snapshot,
 	 * passed in from DefineIndex, but its copy is long gone due to having
 	 * been built in a previous transaction.)
 	 */
-	indexInfo = BuildIndexInfo(indexRelation);
+	indexInfo = BuildIndexInfo(indexRelation, provenances, 0);
 
 	/* mark build is concurrent just for consistency */
 	indexInfo->ii_Concurrent = true;
@@ -3935,7 +3939,7 @@ reindex_index(const ReindexStmt *stmt, Oid indexId,
 	TransferPredicateLocksToHeapRelation(iRel);
 
 	/* Fetch info needed for index_build */
-	indexInfo = BuildIndexInfo(iRel);
+	indexInfo = BuildIndexInfo(iRel, provenances, 0);
 
 	/* If requested, skip checking uniqueness/exclusion constraints */
 	if (skip_constraint_checks)

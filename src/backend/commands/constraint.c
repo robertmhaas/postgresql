@@ -47,6 +47,7 @@ unique_key_recheck(PG_FUNCTION_ARGS)
 	EState	   *estate;
 	ExprContext *econtext;
 	TupleTableSlot *slot;
+	Provenances *provenances;
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
 
@@ -131,7 +132,8 @@ unique_key_recheck(PG_FUNCTION_ARGS)
 	 */
 	indexRel = index_open(trigdata->tg_trigger->tgconstrindid,
 						  RowExclusiveLock);
-	indexInfo = BuildIndexInfo(indexRel);
+	provenances = InitProvenancesForFunctionCall(fcinfo);
+	indexInfo = BuildIndexInfo(indexRel, provenances, 0);
 
 	/*
 	 * Typically the index won't have expressions, but if it does we need an
@@ -142,6 +144,7 @@ unique_key_recheck(PG_FUNCTION_ARGS)
 		indexInfo->ii_ExclusionOps != NULL)
 	{
 		estate = CreateExecutorState();
+		estate->es_provenances = provenances;
 		econtext = GetPerTupleExprContext(estate);
 		econtext->ecxt_scantuple = slot;
 	}

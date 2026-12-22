@@ -1313,6 +1313,67 @@ ALTER TABLE fantastic_altered ALTER a TYPE int4 USING a + 0;
 ALTER TABLE fantastic_altered VALIDATE CONSTRAINT fantastic_altered_later;
 
 --
+-- When an index is first used after its definition has been read from the
+-- catalogs, a function that its expressions or its predicate call with
+-- constant arguments is evaluated once, ahead of time.  That happens on
+-- account of whatever is using the index just then: here, alice's INSERT,
+-- and then, once the definition has to be read again, the superuser's
+-- SELECT.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_folded (a int4) WITH (autovacuum_enabled = off);
+CREATE INDEX fantastic_folded_expr
+	ON fantastic_folded ((a + evil_immutable(1)));
+CREATE INDEX fantastic_folded_pred
+	ON fantastic_folded (a) WHERE a > evil_immutable(2);
+GRANT ALL ON fantastic_folded TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_folded VALUES (5);
+INSERT INTO fantastic_folded VALUES (6);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+ALTER INDEX fantastic_folded_expr SET (fillfactor = 90);
+ALTER INDEX fantastic_folded_pred SET (fillfactor = 90);
+RESET SESSION AUTHORIZATION;
+SELECT * FROM fantastic_folded WHERE a > 5;
+
+--
+-- The same goes for the expressions of an extended statistics object, which
+-- the planner reads whenever it plans a query on the table, and for a
+-- domain's CHECK constraints, which are read when the domain is first used
+-- after any constraint has changed.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE STATISTICS fantastic_folded_stat ON (a + evil_immutable(3)), a
+	FROM fantastic_folded;
+ANALYZE fantastic_folded;
+CREATE DOMAIN fantastic_folded_domain AS int4
+	CHECK (VALUE > evil_immutable(4));
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM fantastic_folded;
+SELECT 5::fantastic_folded_domain;
+SELECT 6::fantastic_folded_domain;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_unrelated (a int4 CHECK (a > 0));
+RESET SESSION AUTHORIZATION;
+SELECT count(*) FROM fantastic_folded;
+SELECT 7::fantastic_folded_domain;
+
+--
+-- Restoring statistics reads the statistics object's expressions as well, on
+-- account of the function call that does it.
+--
+SELECT pg_restore_extended_stats(
+	'schemaname', 'prov', 'relname', 'fantastic_folded',
+	'statistics_schemaname', 'prov',
+	'statistics_name', 'fantastic_folded_stat',
+	'inherited', false,
+	'n_distinct', '[{"attributes" : [1, -1], "ndistinct" : 2}]'::pg_ndistinct);
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

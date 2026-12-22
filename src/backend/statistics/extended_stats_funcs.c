@@ -122,7 +122,8 @@ static const char *extexprargname[NUM_ATTRIBUTE_STATS_ELEMS] =
 	"range_bounds_histogram"
 };
 
-static bool extended_statistics_update(FunctionCallInfo fcinfo);
+static bool extended_statistics_update(FunctionCallInfo fcinfo,
+									   Provenances *call_provenances);
 
 static HeapTuple get_pg_statistic_ext(Relation pg_stext, Oid nspoid,
 									  const char *stxname);
@@ -310,9 +311,12 @@ upsert_pg_statistic_ext_data(const Datum *values, const bool *nulls,
  * like when the statistics object or its schema do not exist, a conversion
  * failure on one statistic kind, or when other statistic kinds may still
  * be updated.
+ *
+ * 'call_provenances' is for the function call that asked for this.
  */
 static bool
-extended_statistics_update(FunctionCallInfo fcinfo)
+extended_statistics_update(FunctionCallInfo fcinfo,
+						   Provenances *call_provenances)
 {
 	char	   *relnspname;
 	char	   *relname;
@@ -452,10 +456,11 @@ extended_statistics_update(FunctionCallInfo fcinfo)
 		char	   *s;
 		Provenances *provenances;
 
-		/* PROVENANCE-TODO: Caller should pass down provenances */
+		/* The object's expressions, read on account of this call. */
 		provenances = InitProvenancesForCache(PROVENANCE_STATISTICS,
 											  stxform->oid,
 											  stxform->stxowner);
+		provenances->parent = call_provenances;
 
 		s = TextDatumGetCString(exprdatum);
 		exprs = (List *) stringToNode(s, 0);
@@ -1734,6 +1739,7 @@ pg_restore_extended_stats(PG_FUNCTION_ARGS)
 {
 	LOCAL_FCINFO(positional_fcinfo, NUM_EXTENDED_STATS_ARGS);
 	bool		result = true;
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	InitFunctionCallInfoData(*positional_fcinfo, NULL, NUM_EXTENDED_STATS_ARGS,
 							 InvalidOid, NULL, NULL);
@@ -1741,7 +1747,7 @@ pg_restore_extended_stats(PG_FUNCTION_ARGS)
 	if (!stats_fill_fcinfo_from_arg_pairs(fcinfo, positional_fcinfo, extarginfo))
 		result = false;
 
-	if (!extended_statistics_update(positional_fcinfo))
+	if (!extended_statistics_update(positional_fcinfo, provenances))
 		result = false;
 
 	PG_RETURN_BOOL(result);

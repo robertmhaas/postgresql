@@ -476,7 +476,8 @@ do_analyze_rel(Relation onerel, const VacuumParams *params,
 			AnlIndexData *thisdata = &indexdata[ind];
 			IndexInfo  *indexInfo;
 
-			thisdata->indexInfo = indexInfo = BuildIndexInfo(Irel[ind]);
+			indexInfo = BuildIndexInfo(Irel[ind], provenances, 0);
+			thisdata->indexInfo = indexInfo;
 			thisdata->tupleFract = 1.0; /* fix later if partial */
 			if (indexInfo->ii_Expressions != NIL && va_cols == NIL)
 			{

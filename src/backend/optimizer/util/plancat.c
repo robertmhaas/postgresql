@@ -124,6 +124,7 @@ get_relation_info(PlannerInfo *root, Oid relationObjectId, bool inhparent,
 				  RelOptInfo *rel)
 {
 	Index		varno = rel->relid;
+	ProvenanceIndex pidx = planner_rt_fetch(varno, root)->pidx;
 	Relation	relation;
 	bool		hasindex;
 	List	   *indexinfos = NIL;
@@ -435,11 +436,13 @@ get_relation_info(PlannerInfo *root, Oid relationObjectId, bool inhparent,
 			 * properly reduced.
 			 */
 			info->indexprs =
-				RelationGetIndexExpressions(indexRelation);
+				RelationGetIndexExpressions(indexRelation,
+											root->glob->provenances, pidx);
 			info->indexprs_provenances =
 				copyObject(indexRelation->rd_indexprs_provenances);
 			info->indpred =
-				RelationGetIndexPredicate(indexRelation);
+				RelationGetIndexPredicate(indexRelation,
+										  root->glob->provenances, pidx);
 			info->indpred_provenances =
 				copyObject(indexRelation->rd_indpred_provenances);
 			if (info->indexprs)
@@ -956,8 +959,14 @@ infer_arbiter_indexes(PlannerInfo *root)
 				 * We'll consider provenances below, but we need not consider
 				 * them here, as these values are not used for execution.
 				 */
-				inferElems = RelationGetIndexExpressions(idxRel);
-				inferIndexExprs = RelationGetIndexPredicate(idxRel);
+				inferElems =
+					RelationGetIndexExpressions(idxRel,
+												root->glob->provenances,
+												rte->pidx);
+				inferIndexExprs =
+					RelationGetIndexPredicate(idxRel,
+											  root->glob->provenances,
+											  rte->pidx);
 				break;
 			}
 		}
@@ -1088,7 +1097,9 @@ infer_arbiter_indexes(PlannerInfo *root)
 			continue;
 
 		/* Expression attributes (if any) must match */
-		idxExprs = RelationGetIndexExpressions(idxRel);
+		idxExprs = RelationGetIndexExpressions(idxRel,
+											   root->glob->provenances,
+											   rte->pidx);
 		provenances = copyObject(idxRel->rd_indexprs_provenances);
 		if (idxExprs)
 		{
@@ -1158,7 +1169,9 @@ infer_arbiter_indexes(PlannerInfo *root)
 		if (list_difference(idxExprs, inferElems) != NIL)
 			continue;
 
-		predExprs = RelationGetIndexPredicate(idxRel);
+		predExprs = RelationGetIndexPredicate(idxRel,
+											  root->glob->provenances,
+											  rte->pidx);
 		provenances = copyObject(idxRel->rd_indpred_provenances);
 		if (predExprs)
 		{
@@ -1834,16 +1847,19 @@ get_relation_statistics(PlannerInfo *root, RelOptInfo *rel,
 				Provenances *provenances;
 
 				/*
-				 * Provenance is the extended statistics object.
+				 * Provenance is the extended statistics object, on top of
+				 * whatever brought the relation into the query.
 				 *
 				 * These expressions never become part of the query being
-				 * planned, so root->glob->provenances should not be touched
-				 * here.
+				 * planned, so nothing is added to root->glob->provenances.
 				 */
 				provenances =
 					InitProvenancesForCache(PROVENANCE_STATISTICS,
 											statOid,
 											staForm->stxowner);
+				provenances->parent = root->glob->provenances;
+				provenances->parent_index =
+					planner_rt_fetch(varno, root)->pidx;
 
 				exprsString = TextDatumGetCString(datum);
 				exprs = (List *) stringToNode(exprsString, 0);

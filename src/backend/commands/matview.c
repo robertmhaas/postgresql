@@ -69,7 +69,8 @@ static void refresh_by_match_merge(Oid matviewOid, Oid tempOid,
 static void refresh_by_heap_swap(Oid matviewOid, Oid OIDNewHeap,
 								 char relpersistence,
 								 Provenances *provenances);
-static bool is_usable_unique_index(Relation indexRel);
+static bool is_usable_unique_index(Relation indexRel,
+								   Provenances *provenances);
 static void OpenMatViewIncrementalMaintenance(void);
 static void CloseMatViewIncrementalMaintenance(void);
 
@@ -267,7 +268,7 @@ RefreshMatViewByOid(Oid matviewOid, bool is_create, bool skipData,
 			Relation	indexRel;
 
 			indexRel = index_open(indexoid, AccessShareLock);
-			hasUniqueIndex = is_usable_unique_index(indexRel);
+			hasUniqueIndex = is_usable_unique_index(indexRel, provenances);
 			index_close(indexRel, AccessShareLock);
 			if (hasUniqueIndex)
 				break;
@@ -751,7 +752,7 @@ refresh_by_match_merge(Oid matviewOid, Oid tempOid, Oid relowner,
 		Relation	indexRel;
 
 		indexRel = index_open(indexoid, RowExclusiveLock);
-		if (is_usable_unique_index(indexRel))
+		if (is_usable_unique_index(indexRel, provenances))
 		{
 			Form_pg_index indexStruct = indexRel->rd_index;
 			int			indnkeyatts = indexStruct->indnkeyatts;
@@ -930,7 +931,7 @@ refresh_by_heap_swap(Oid matviewOid, Oid OIDNewHeap, char relpersistence,
  * Check whether specified index is usable for match merge.
  */
 static bool
-is_usable_unique_index(Relation indexRel)
+is_usable_unique_index(Relation indexRel, Provenances *provenances)
 {
 	Form_pg_index indexStruct = indexRel->rd_index;
 
@@ -947,7 +948,7 @@ is_usable_unique_index(Relation indexRel)
 	if (indexStruct->indisunique &&
 		indexStruct->indimmediate &&
 		indexStruct->indisvalid &&
-		RelationGetIndexPredicate(indexRel) == NIL &&
+		RelationGetIndexPredicate(indexRel, provenances, 0) == NIL &&
 		indexStruct->indnatts > 0)
 	{
 		/*

@@ -17,6 +17,7 @@
 #include "access/tupdesc.h"
 #include "common/relpath.h"
 #include "nodes/bitmapset.h"
+#include "nodes/provenance.h"
 
 
 /*
@@ -58,10 +59,14 @@ extern List *RelationGetStatExtList(Relation relation);
 extern Oid	RelationGetPrimaryKeyIndex(Relation relation, bool deferrable_ok);
 extern Oid	RelationGetReplicaIndex(Relation relation);
 extern bool RelationHasIndexExpressions(Relation relation);
-extern List *RelationGetIndexExpressions(Relation relation);
+extern List *RelationGetIndexExpressions(Relation relation,
+										 Provenances *provenances,
+										 ProvenanceIndex pidx);
 extern List *RelationGetDummyIndexExpressions(Relation relation);
 extern bool RelationHasIndexPredicate(Relation relation);
-extern List *RelationGetIndexPredicate(Relation relation);
+extern List *RelationGetIndexPredicate(Relation relation,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 extern bytea **RelationGetIndexAttOptions(Relation relation, bool copy);
 
 /*

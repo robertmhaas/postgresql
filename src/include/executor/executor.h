@@ -758,7 +758,8 @@ extern Bitmapset *ExecGetAllUpdatedCols(ResultRelInfo *relinfo, EState *estate);
 /*
  * prototypes from functions in execIndexing.c
  */
-extern void ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative);
+extern void ExecOpenIndices(ResultRelInfo *resultRelInfo, bool speculative,
+							EState *estate);
 extern void ExecCloseIndices(ResultRelInfo *resultRelInfo);
 
 /* flags for ExecInsertIndexTuples */
