@@ -2327,6 +2327,42 @@ INSERT INTO wonderful_unique_key VALUES ('1');
 RESET SESSION AUTHORIZATION;
 
 --
+-- When an aggregate is computed in two steps, here once per partition and
+-- then over the partitions, the second step calls the aggregate's combine
+-- function.  Like the transition function, it is there because of the
+-- aggregate.
+--
+CREATE FUNCTION evil_transition(int4, int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4_pl' LANGUAGE C STRICT;
+CREATE FUNCTION evil_combine(int4, int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4_pl' LANGUAGE C STRICT;
+ALTER FUNCTION evil_transition(int4, int4) OWNER TO regress_evil;
+ALTER FUNCTION evil_combine(int4, int4) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE AGGREGATE wonderful_two_step_sum(int4) (sfunc = evil_transition,
+	stype = int4, combinefunc = evil_combine, initcond = '0');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_two_step (a int4, b int4) PARTITION BY LIST (b);
+CREATE TABLE fantastic_two_step1 PARTITION OF fantastic_two_step
+	FOR VALUES IN (1);
+CREATE TABLE fantastic_two_step2 PARTITION OF fantastic_two_step
+	FOR VALUES IN (2);
+INSERT INTO fantastic_two_step VALUES (1, 1), (2, 1), (3, 2), (4, 2);
+CREATE VIEW fantastic_two_step_view AS
+	SELECT wonderful_two_step_sum(a) FROM fantastic_two_step;
+GRANT SELECT ON fantastic_two_step, fantastic_two_step_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SET enable_partitionwise_aggregate = on;
+EXPLAIN (COSTS OFF) SELECT wonderful_two_step_sum(a) FROM fantastic_two_step;
+SELECT wonderful_two_step_sum(a) FROM fantastic_two_step;
+SELECT * FROM fantastic_two_step_view;
+RESET enable_partitionwise_aggregate;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
