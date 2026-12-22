@@ -227,11 +227,12 @@ static int	partition_range_bsearch(int partnatts, FmgrInfo *partsupfunc,
 									PartitionBoundInfo boundinfo,
 									PartitionRangeBound *probe, int32 *cmpval);
 static Expr *make_partition_op_expr(PartitionKey key, int keynum,
-									uint16 strategy, Expr *arg1, Expr *arg2);
+									uint16 strategy, Expr *arg1, Expr *arg2,
+									ProvenanceIndex pidx);
 static Oid	get_partition_operator(PartitionKey key, int col,
 								   StrategyNumber strategy, bool *need_relabel);
-static List *get_qual_for_hash(Relation parent, PartitionBoundSpec *spec,
-							   Provenances *provenances);
+static Provenances *partition_key_provenances(Relation parent);
+static List *get_qual_for_hash(Relation parent, PartitionBoundSpec *spec);
 static List *get_qual_for_list(Relation parent, PartitionBoundSpec *spec,
 							   Provenances *provenances);
 static List *get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
@@ -245,48 +246,87 @@ static void get_range_key_properties(PartitionKey key, int keynum,
 static List *get_range_nulltest(PartitionKey key);
 
 /*
+ * partition_key_provenances
+ *		Make provenances for quals generated from a partition bound of
+ *		'parent'.
+ *
+ * The root is the parent's partition key, and the entries that go with the
+ * key's expressions are at the indexes those expressions use, so that copies
+ * of them can go into a qual as they stand.
+ */
+static Provenances *
+partition_key_provenances(Relation parent)
+{
+	PartitionKey key = RelationGetPartitionKey(parent);
+
+	if (key->partexprs_provenances != NULL)
+		return copyObject(key->partexprs_provenances);
+
+	return InitProvenancesForPartitionKeyCache(parent);
+}
+
+/*
  * get_qual_from_partbound
  *		Given a parser node for partition bound, return the list of executable
  *		expressions as partition constraint.
  *
- * Any provenances needed for the generated qual will be added to provenances
- * (which must therefore already be initialized when this function is called).
- *
- * PROVENANCE-TODO: The provenance handling of this function and its children
- * (get_qual_for_XXX) isn't really correct at the moment, and it's not
- * entirely clear how to make it so. When called from partcache.c, spec's
- * provenances are parent's partition key, and everything we add from
- * partexprs also has partition key provenances or something derived
- * therefrom. But when called from tablecmds.c, spec's provenances are the
- * ALTER TABLE statement's provenances, and the partexpr-based stuff we add
- * here should descend from those provenances. So even though all callers pass
- * provenances, the meaning of the provenances that are passed isn't the same
- * in all cases.
+ * The provenance chains of the generated qual end at the parent's partition
+ * key.  They are added to 'provenances' so as to continue with its root, and
+ * the qual's provenance indexes refer to 'provenances'.
  */
 List *
 get_qual_from_partbound(Relation parent, PartitionBoundSpec *spec,
 						Provenances *provenances)
+{
+	Provenances *key_provenances;
+	ProvenanceIndex offset;
+	List	   *my_qual;
+
+	my_qual = get_qual_from_partbound_internal(parent, spec,
+											   &key_provenances);
+
+	/* The qual can use one copy of a key expression in several places. */
+	my_qual = copyObject(my_qual);
+	offset = AppendProvenances(provenances, key_provenances, 0);
+	OffsetProvenances((Node *) my_qual, offset);
+
+	return my_qual;
+}
+
+/*
+ * get_qual_from_partbound_internal
+ *		As get_qual_from_partbound, but the qual's provenance indexes refer
+ *		to new provenances, returned in *provenances, whose root is the
+ *		parent's partition key.
+ *
+ * This is for a caller that keeps the qual for more than one use.
+ */
+List *
+get_qual_from_partbound_internal(Relation parent, PartitionBoundSpec *spec,
+								 Provenances **provenances)
 {
 	PartitionKey key = RelationGetPartitionKey(parent);
 	List	   *my_qual = NIL;
 
 	Assert(key != NULL);
 
+	*provenances = partition_key_provenances(parent);
+
 	switch (key->strategy)
 	{
 		case PARTITION_STRATEGY_HASH:
 			Assert(spec->strategy == PARTITION_STRATEGY_HASH);
-			my_qual = get_qual_for_hash(parent, spec, provenances);
+			my_qual = get_qual_for_hash(parent, spec);
 			break;
 
 		case PARTITION_STRATEGY_LIST:
 			Assert(spec->strategy == PARTITION_STRATEGY_LIST);
-			my_qual = get_qual_for_list(parent, spec, provenances);
+			my_qual = get_qual_for_list(parent, spec, *provenances);
 			break;
 
 		case PARTITION_STRATEGY_RANGE:
 			Assert(spec->strategy == PARTITION_STRATEGY_RANGE);
-			my_qual = get_qual_for_range(parent, spec, false, provenances);
+			my_qual = get_qual_for_range(parent, spec, false, *provenances);
 			break;
 	}
 
@@ -3269,9 +3309,8 @@ check_default_partition_contents(Relation parent, Relation default_rel,
 	List	   *all_parts;
 	ListCell   *lc;
 
-	new_part_constraints = (new_spec->strategy == PARTITION_STRATEGY_LIST)
-		? get_qual_for_list(parent, new_spec, provenances)
-		: get_qual_for_range(parent, new_spec, false, provenances);
+	new_part_constraints = get_qual_from_partbound(parent, new_spec,
+												   provenances);
 	def_part_constraints =
 		get_proposed_default_constraint(new_part_constraints, provenances);
 
@@ -3880,10 +3919,14 @@ get_partition_operator(PartitionKey key, int col, StrategyNumber strategy,
  * make_partition_op_expr
  *		Returns an Expr for the given partition key column with arg1 and
  *		arg2 as its leftop and rightop, respectively
+ *
+ * The operator comes from the key's operator class.  'pidx' is the provenance
+ * index for the expression, which says on whose account we looked there.
  */
 static Expr *
 make_partition_op_expr(PartitionKey key, int keynum,
-					   uint16 strategy, Expr *arg1, Expr *arg2)
+					   uint16 strategy, Expr *arg1, Expr *arg2,
+					   ProvenanceIndex pidx)
 {
 	Oid			operoid;
 	bool		need_relabel = false;
@@ -3942,7 +3985,7 @@ make_partition_op_expr(PartitionKey key, int keynum,
 					saopexpr->useOr = true;
 					saopexpr->inputcollid = key->partcollation[keynum];
 					saopexpr->args = list_make2(arg1, arrexpr);
-					saopexpr->pidx = 0; /* PROVENANCE-TODO */
+					saopexpr->pidx = pidx;
 					saopexpr->location = -1;
 
 					result = (Expr *) saopexpr;
@@ -3957,14 +4000,13 @@ make_partition_op_expr(PartitionKey key, int keynum,
 						Expr	   *elem = lfirst(lc),
 								   *elemop;
 
-						/* PROVENANCE-TODO: real index */
 						elemop = make_opclause(operoid,
 											   BOOLOID,
 											   false,
 											   arg1, elem,
 											   InvalidOid,
 											   key->partcollation[keynum],
-											   0);
+											   pidx);
 						elemops = lappend(elemops, elemop);
 					}
 
@@ -3974,13 +4016,12 @@ make_partition_op_expr(PartitionKey key, int keynum,
 			}
 
 		case PARTITION_STRATEGY_RANGE:
-			/* PROVENANCE-TODO: real index */
 			result = make_opclause(operoid,
 								   BOOLOID,
 								   false,
 								   arg1, arg2,
 								   InvalidOid,
-								   key->partcollation[keynum], 0);
+								   key->partcollation[keynum], pidx);
 			break;
 
 		case PARTITION_STRATEGY_HASH:
@@ -4001,8 +4042,7 @@ make_partition_op_expr(PartitionKey key, int keynum,
  * built-in function satisfies_hash_partition().
  */
 static List *
-get_qual_for_hash(Relation parent, PartitionBoundSpec *spec,
-				  Provenances *provenances)
+get_qual_for_hash(Relation parent, PartitionBoundSpec *spec)
 {
 	PartitionKey key = RelationGetPartitionKey(parent);
 	FuncExpr   *fexpr;
@@ -4012,19 +4052,14 @@ get_qual_for_hash(Relation parent, PartitionBoundSpec *spec,
 	List	   *args;
 	ListCell   *partexprs_item;
 	int			i;
-	ProvenanceIndex pidx;
 
 	/*
 	 * The qual we generate here will incorporate any partition expressions
 	 * that may exist, plus a call to satisfies_hash_partition(). We judge the
-	 * provenance of the latter to be the relation whose partitioning scheme
-	 * causes us to generate it.
-	 *
-	 * PROVENANCE-TODO: Something's wrong here.
+	 * provenance of the latter to be the partition key that causes us to
+	 * generate it, which is the root of the provenances that the qual goes
+	 * with; see partition_key_provenances().
 	 */
-	if (key->partexprs_provenances != NULL)
-		AppendProvenances(provenances, key->partexprs_provenances, 0);
-	pidx = ProvenanceForPartitionKey(provenances, parent, 0);
 
 	/* Fixed arguments. */
 	relidConst = (Node *) makeConst(OIDOID,
@@ -4084,7 +4119,7 @@ get_qual_for_hash(Relation parent, PartitionBoundSpec *spec,
 						 InvalidOid,
 						 InvalidOid,
 						 COERCE_EXPLICIT_CALL,
-						 pidx);
+						 0);
 
 	return list_make1(fexpr);
 }
@@ -4126,11 +4161,7 @@ get_qual_for_list(Relation parent, PartitionBoundSpec *spec,
 								  key->parttypcoll[0],
 								  0);
 	else
-	{
 		keyCol = (Expr *) copyObject(linitial(key->partexprs));
-		if (key->partexprs_provenances != NULL)
-			AppendProvenances(provenances, key->partexprs_provenances, 0);
-	}
 
 	/*
 	 * For default list partition, collect datums for all the partitions. The
@@ -4199,14 +4230,16 @@ get_qual_for_list(Relation parent, PartitionBoundSpec *spec,
 
 	if (elems)
 	{
+		ProvenanceKind kind = PROVENANCE_SYSTEM_PARTITIONING;
+		ProvenanceIndex pidx;
+
 		/*
-		 * The provenance for the portion of a partition qual that is
-		 * generated by the system itself is the relation that causes it to be
-		 * generated.
+		 * We take the operator from the key's operator class on account of
+		 * the partition key, which is the root of provenances.
 		 */
-		ProvenanceForPartitionKey(provenances, parent, 0);
+		pidx = ProvenanceForSystem(provenances, kind, 0);
 		opexpr = make_partition_op_expr(key, 0, BTEqualStrategyNumber,
-										keyCol, (Expr *) elems);
+										keyCol, (Expr *) elems, pidx);
 	}
 	else
 	{
@@ -4339,27 +4372,19 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 			   *upper_or_start_datum;
 	bool		need_next_lower_arm,
 				need_next_upper_arm;
+	ProvenanceKind kind = PROVENANCE_SYSTEM_PARTITIONING;
 	ProvenanceIndex pidx;
 
 	/*
-	 * If any of the partition keys are expressions, we must add the
-	 * associated provenances to the caller's list. Note that every path
-	 * through this function is guaranteed to add key->partexprs to the result
-	 * at least once, because at a very minimum, we're going to need to test
-	 * that the partitioning key is not null.
-	 */
-	if (key->partexprs_provenances != NULL)
-		AppendProvenances(provenances, key->partexprs_provenances, 0);
-
-	/*
 	 * It isn't 100% guaranteed that the expression tree will contain any
-	 * operators beyond what is present in key->partexprs_provenances; a
-	 * partition that runs from MINVALUE to MAXVALUE needs only the null test.
-	 * But, it's not worth optimizing for that case. Instead, add a provenance
-	 * entry unconditionally for the parent relation, which is responsible for
-	 * any operators that we introduce via make_partition_op_expr.
+	 * operators beyond what is present in the key's expressions; a partition
+	 * that runs from MINVALUE to MAXVALUE needs only the null test. But, it's
+	 * not worth optimizing for that case. Instead, add a provenance entry
+	 * unconditionally for any operators that we introduce via
+	 * make_partition_op_expr.  We take them from the key's operator classes
+	 * on account of the partition key, which is the root of provenances.
 	 */
-	pidx = ProvenanceForPartitionKey(provenances, parent, 0);
+	pidx = ProvenanceForSystem(provenances, kind, 0);
 
 	if (spec->is_default)
 	{
@@ -4383,7 +4408,7 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 			datum = SysCacheGetAttrNotNull(RELOID, tuple,
 										   Anum_pg_class_relpartbound);
 			bspec = (PartitionBoundSpec *)
-				stringToNode(TextDatumGetCString(datum), pidx);
+				stringToNode(TextDatumGetCString(datum), 0);
 			if (!IsA(bspec, PartitionBoundSpec))
 				elog(ERROR, "expected PartitionBoundSpec");
 
@@ -4461,7 +4486,6 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 		ExprState  *test_exprstate;
 		Datum		test_result;
 		bool		isNull;
-		ProvenanceKind kind = PROVENANCE_SYSTEM_PARTITIONING;
 		Provenances *test_provenances;
 
 		ldatum = lfirst_node(PartitionRangeDatum, cell1);
@@ -4493,7 +4517,7 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 		oldcxt = MemoryContextSwitchTo(estate->es_query_cxt);
 		test_expr = make_partition_op_expr(key, i, BTEqualStrategyNumber,
 										   (Expr *) lower_val,
-										   (Expr *) upper_val);
+										   (Expr *) upper_val, 0);
 		fix_opfuncids((Node *) test_expr);
 
 		/*
@@ -4525,7 +4549,8 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 		/* Equal, so generate keyCol = lower_val expression */
 		result = lappend(result,
 						 make_partition_op_expr(key, i, BTEqualStrategyNumber,
-												keyCol, (Expr *) lower_val));
+												keyCol, (Expr *) lower_val,
+												pidx));
 
 		i++;
 	}
@@ -4590,7 +4615,8 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 											make_partition_op_expr(key, j,
 																   strategy,
 																   keyCol,
-																   (Expr *) lower_val));
+																   (Expr *) lower_val,
+																   pidx));
 			}
 
 			if (need_next_upper_arm && upper_val)
@@ -4614,7 +4640,8 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 											make_partition_op_expr(key, j,
 																   strategy,
 																   keyCol,
-																   (Expr *) upper_val));
+																   (Expr *) upper_val,
+																   pidx));
 			}
 
 			/*

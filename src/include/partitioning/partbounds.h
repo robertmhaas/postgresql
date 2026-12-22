@@ -106,6 +106,9 @@ extern uint64 compute_partition_hash_value(int partnatts, FmgrInfo *partsupfunc,
 extern List *get_qual_from_partbound(Relation parent,
 									 PartitionBoundSpec *spec,
 									 Provenances *provenances);
+extern List *get_qual_from_partbound_internal(Relation parent,
+											  PartitionBoundSpec *spec,
+											  Provenances **provenances);
 extern PartitionBoundInfo partition_bounds_create(PartitionBoundSpec **boundspecs,
 												  int nparts, PartitionKey key, int **mapping);
 extern bool partition_bounds_equal(int partnatts, int16 *parttyplen,

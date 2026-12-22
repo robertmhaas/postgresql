@@ -1012,6 +1012,54 @@ SELECT * FROM fantastic_parted WHERE evil_immutable(a) = 2;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A partition key expression that calls a SQL function has the function's
+-- body inlined when the key is loaded, so what the body calls has a chain
+-- that goes through the function to the partition key.  That holds as well
+-- when ATTACH PARTITION checks the rows that the new partition already has.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE FUNCTION fantastic_key(int4) RETURNS int4
+	LANGUAGE sql IMMUTABLE AS 'SELECT evil_immutable($1)';
+CREATE TABLE fantastic_parted_inline (a int4)
+	PARTITION BY RANGE (fantastic_key(a));
+CREATE TABLE fantastic_inline1 PARTITION OF fantastic_parted_inline
+	FOR VALUES FROM (0) TO (10);
+GRANT ALL ON fantastic_parted_inline, fantastic_inline1 TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_parted_inline VALUES (1);
+INSERT INTO fantastic_inline1 VALUES (2);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_inline2 (a int4);
+INSERT INTO fantastic_inline2 VALUES (12);
+ALTER TABLE fantastic_parted_inline ATTACH PARTITION fantastic_inline2
+	FOR VALUES FROM (10) TO (20);
+RESET SESSION AUTHORIZATION;
+
+--
+-- The comparisons that route a row and that make up a partition constraint
+-- use the partition key's operator class.  Their chain says that partitioning
+-- chose them, on account of the partition key.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_parted_evil_int (v evil_int) PARTITION BY RANGE (v);
+CREATE TABLE fantastic_evil_int1 PARTITION OF fantastic_parted_evil_int
+	FOR VALUES FROM ('0') TO ('10');
+CREATE TABLE fantastic_listed_evil_int (v evil_int) PARTITION BY LIST (v);
+CREATE TABLE fantastic_listed_evil_int1
+	PARTITION OF fantastic_listed_evil_int FOR VALUES IN ('1', '2');
+GRANT ALL ON fantastic_parted_evil_int, fantastic_evil_int1,
+	fantastic_listed_evil_int, fantastic_listed_evil_int1 TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_parted_evil_int VALUES ('1');
+INSERT INTO fantastic_evil_int1 VALUES ('2');
+INSERT INTO fantastic_listed_evil_int VALUES ('1');
+INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

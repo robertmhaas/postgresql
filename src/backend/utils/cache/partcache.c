@@ -359,7 +359,7 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	bool		isnull;
 	List	   *my_qual = NIL,
 			   *result = NIL;
-	Provenances *my_provenances;
+	Provenances *my_provenances = NULL;
 	Oid			parentrelid;
 	Relation	parent;
 	ProvenanceIndex poffset;
@@ -391,12 +391,6 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	parentrelid = get_partition_parent(RelationGetRelid(rel), true);
 	parent = relation_open(parentrelid, AccessShareLock);
 
-	/*
-	 * Create initial provenances for this cache entry. The parent relation
-	 * controls this relation's partition bound.
-	 */
-	my_provenances = InitProvenancesForPartitionKeyCache(parent);
-
 	/* Get pg_class.relpartbound */
 	tuple = SearchSysCache1(RELOID,
 							ObjectIdGetDatum(RelationGetRelid(rel)));
@@ -414,10 +408,20 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 		bound = castNode(PartitionBoundSpec,
 						 stringToNode(TextDatumGetCString(boundDatum), 0));
 
-		my_qual = get_qual_from_partbound(parent, bound, my_provenances);
+		my_qual = get_qual_from_partbound_internal(parent, bound,
+												   &my_provenances);
 	}
 
 	ReleaseSysCache(tuple);
+
+	/*
+	 * The parent relation controls this relation's partition bound, so the
+	 * provenances for this cache entry have its partition key as their root.
+	 * If we have none yet, there is no qual of our own, but the parent's may
+	 * need them.
+	 */
+	if (my_provenances == NULL)
+		my_provenances = InitProvenancesForPartitionKeyCache(parent);
 
 	/* Add the parent's quals and provenances to the list (if any) */
 	if (parent->rd_rel->relispartition)
@@ -470,7 +474,11 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	/* Keep the parent locked until commit */
 	relation_close(parent, NoLock);
 
-	/* Adjust for caller's provenances in the returned copy. */
+	/*
+	 * Adjust for caller's provenances in the returned copy.  The qual can use
+	 * one copy of a key expression in several places, so copy it first.
+	 */
+	result = copyObject(result);
 	poffset = AppendProvenances(provenances, my_provenances, pidx);
 	OffsetProvenances((Node *) result, poffset);
 

@@ -1563,6 +1563,89 @@ NOTICE:  evil_immutable: session (role: regress_alice)
 
 RESET SESSION AUTHORIZATION;
 --
+-- A partition key expression that calls a SQL function has the function's
+-- body inlined when the key is loaded, so what the body calls has a chain
+-- that goes through the function to the partition key.  That holds as well
+-- when ATTACH PARTITION checks the rows that the new partition already has.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE FUNCTION fantastic_key(int4) RETURNS int4
+	LANGUAGE sql IMMUTABLE AS 'SELECT evil_immutable($1)';
+CREATE TABLE fantastic_parted_inline (a int4)
+	PARTITION BY RANGE (fantastic_key(a));
+CREATE TABLE fantastic_inline1 PARTITION OF fantastic_parted_inline
+	FOR VALUES FROM (0) TO (10);
+GRANT ALL ON fantastic_parted_inline, fantastic_inline1 TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_parted_inline VALUES (1);
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
+INSERT INTO fantastic_inline1 VALUES (2);
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_inline2 (a int4);
+INSERT INTO fantastic_inline2 VALUES (12);
+ALTER TABLE fantastic_parted_inline ATTACH PARTITION fantastic_inline2
+	FOR VALUES FROM (10) TO (20);
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_fantastic)
+RESET SESSION AUTHORIZATION;
+--
+-- The comparisons that route a row and that make up a partition constraint
+-- use the partition key's operator class.  Their chain says that partitioning
+-- chose them, on account of the partition key.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_parted_evil_int (v evil_int) PARTITION BY RANGE (v);
+CREATE TABLE fantastic_evil_int1 PARTITION OF fantastic_parted_evil_int
+	FOR VALUES FROM ('0') TO ('10');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  FOR VALUES FROM ('0') TO ('10');
+                          ^
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  FOR VALUES FROM ('0') TO ('10');
+                                   ^
+NOTICE:  evil_int_cmp: partitioning (bootstrap superuser)
+CREATE TABLE fantastic_listed_evil_int (v evil_int) PARTITION BY LIST (v);
+CREATE TABLE fantastic_listed_evil_int1
+	PARTITION OF fantastic_listed_evil_int FOR VALUES IN ('1', '2');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2: ...ITION OF fantastic_listed_evil_int FOR VALUES IN ('1', '2');
+                                                             ^
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2: ...ITION OF fantastic_listed_evil_int FOR VALUES IN ('1', '2');
+                                                                  ^
+GRANT ALL ON fantastic_parted_evil_int, fantastic_evil_int1,
+	fantastic_listed_evil_int, fantastic_listed_evil_int1 TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_parted_evil_int VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_parted_evil_int VALUES ('1');
+                                                      ^
+NOTICE:  evil_int_cmp: partitioning (bootstrap superuser)
+INSERT INTO fantastic_evil_int1 VALUES ('2');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_evil_int1 VALUES ('2');
+                                                ^
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser)
+NOTICE:  evil_int_lt: operator <(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_parted_evil_int (role: regress_fantastic) <- session (role: regress_alice)
+INSERT INTO fantastic_listed_evil_int VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_listed_evil_int VALUES ('1');
+                                                      ^
+NOTICE:  evil_int_cmp: partitioning (bootstrap superuser)
+INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
+                                                       ^
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_listed_evil_int (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -1583,7 +1666,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 113 other objects
+NOTICE:  drop cascades to 117 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1684,6 +1767,6 @@ drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
 drop cascades to operator =!=(integer,integer)
-and 13 other objects (see server log for list)
+and 17 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

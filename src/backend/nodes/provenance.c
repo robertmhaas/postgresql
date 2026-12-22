@@ -1429,6 +1429,10 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 
 /*
  * Offset all ProvenanceIndex fields in a node tree in place.
+ *
+ * A node that the tree reaches by more than one path would be adjusted more
+ * than once, so the tree must be one that has no such node, as the result of
+ * copyObject or stringToNode is.
  */
 void
 OffsetProvenances(Node *node, ProvenanceIndex offset)
