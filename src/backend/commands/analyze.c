@@ -940,12 +940,6 @@ compute_index_stats(Relation onerel, double totalrows,
 
 		/* Install provenances for index expression evaluation. */
 		estate->es_provenances = InitProvenances(provenances, 0);
-		if (indexInfo->ii_ExpressionProvenances != NULL)
-			AppendProvenances(estate->es_provenances,
-							  indexInfo->ii_ExpressionProvenances, 0);
-		if (indexInfo->ii_PredicateProvenances != NULL)
-			AppendProvenances(estate->es_provenances,
-							  indexInfo->ii_PredicateProvenances, 0);
 
 		econtext = GetPerTupleExprContext(estate);
 		/* Need a slot to hold the current heap tuple, too */
@@ -956,7 +950,7 @@ compute_index_stats(Relation onerel, double totalrows,
 		econtext->ecxt_scantuple = slot;
 
 		/* Set up execution state for predicate. */
-		predicate = ExecPrepareQual(indexInfo->ii_Predicate, estate);
+		predicate = PrepareIndexPredicate(indexInfo, estate);
 
 		/* Compute and save index expression values */
 		exprvals = (Datum *) palloc(numrows * attr_cnt * sizeof(Datum));

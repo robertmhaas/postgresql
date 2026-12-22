@@ -388,21 +388,7 @@ ExecInsertIndexTuples(ResultRelInfo *resultRelInfo,
 			predicate = indexInfo->ii_PredicateState;
 			if (predicate == NULL)
 			{
-				if (indexInfo->ii_PredicateProvenances != NULL)
-				{
-					/*
-					 * PROVENANCE-TODO: Once we have provenance indexes, we
-					 * will need to make a copy of ii_PredicateProvenances
-					 * here with the indexes offset by the return value of
-					 * AppendProvenances. (Be careful about which memory
-					 * context to use. Alternatively, should we have a version
-					 * of ExecPrepareQual that can handle this for us?)
-					 */
-					AppendProvenances(estate->es_provenances,
-									  indexInfo->ii_PredicateProvenances,
-									  0);
-				}
-				predicate = ExecPrepareQual(indexInfo->ii_Predicate, estate);
+				predicate = PrepareIndexPredicate(indexInfo, estate);
 				indexInfo->ii_PredicateState = predicate;
 			}
 
@@ -638,21 +624,7 @@ ExecCheckIndexConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
 			predicate = indexInfo->ii_PredicateState;
 			if (predicate == NULL)
 			{
-				if (indexInfo->ii_PredicateProvenances != NULL)
-				{
-					/*
-					 * PROVENANCE-TODO: Once we have provenance indexes, we
-					 * will need to make a copy of ii_PredicateProvenances
-					 * here with the indexes offset by the return value of
-					 * AppendProvenances. (Be careful about which memory
-					 * context to use. Alternatively, should we have a version
-					 * of ExecPrepareQual that can handle this for us?)
-					 */
-					AppendProvenances(estate->es_provenances,
-									  indexInfo->ii_PredicateProvenances,
-									  0);
-				}
-				predicate = ExecPrepareQual(indexInfo->ii_Predicate, estate);
+				predicate = PrepareIndexPredicate(indexInfo, estate);
 				indexInfo->ii_PredicateState = predicate;
 			}
 

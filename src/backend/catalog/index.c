@@ -125,6 +125,7 @@ static void UpdateIndexRelation(Oid indexoid, Oid heapoid,
 static void index_update_stats(Relation rel,
 							   bool hasindex,
 							   double reltuples);
+static Provenances *index_use_provenances(Provenances *kept, EState *estate);
 static void IndexCheckExclusion(Relation heapRelation,
 								Relation indexRelation,
 								IndexInfo *indexInfo,
@@ -2758,6 +2759,82 @@ BuildSpeculativeIndexInfo(Relation index, IndexInfo *ii)
 	}
 }
 
+/*
+ * index_use_provenances
+ *		Get the provenances that an IndexInfo's expressions or predicate go
+ *		with, for one use of them in 'estate'.
+ *
+ * 'kept' is what the IndexInfo has for them.  The result has the same entries
+ * at the same indexes, so the tree can be compiled against it as it stands,
+ * and whatever compiling adds stays out of 'kept'.
+ *
+ * If the tree came from the relcache, its provenance chains end at the index,
+ * and we continue them with what led to this use.  If it came from the
+ * command that is creating the index, they reach the session already.
+ *
+ * PROVENANCE-TODO: What led to this use is taken to be the root of the
+ * EState's provenances.  A caller that knows which range table entry the
+ * index's table came from could do better.
+ */
+static Provenances *
+index_use_provenances(Provenances *kept, EState *estate)
+{
+	Provenances *parent = estate->es_provenances;
+	Provenances *provenances;
+	MemoryContext oldcontext;
+
+	if (kept == NULL)
+		return parent;
+
+	if (ProvenanceKindCanEndChain(kept->entries[0].prov_kind))
+		parent = NULL;
+
+	oldcontext = MemoryContextSwitchTo(estate->es_query_cxt);
+	provenances = InitProvenancesFromCache(kept, parent, 0);
+	MemoryContextSwitchTo(oldcontext);
+
+	return provenances;
+}
+
+/*
+ * PrepareIndexExpressions
+ *		Set up to evaluate an IndexInfo's expressions in 'estate'.
+ *
+ * The result is a list of ExprStates, in the estate's per-query context.
+ */
+List *
+PrepareIndexExpressions(IndexInfo *indexInfo, EState *estate)
+{
+	Provenances *provenances;
+
+	provenances = index_use_provenances(indexInfo->ii_ExpressionProvenances,
+										estate);
+
+	return ExecPrepareExprListWithProvenances(indexInfo->ii_Expressions,
+											  estate, provenances);
+}
+
+/*
+ * PrepareIndexPredicate
+ *		Set up to evaluate an IndexInfo's predicate in 'estate'.
+ *
+ * As with ExecPrepareQual, there is a result even if there is no predicate.
+ */
+ExprState *
+PrepareIndexPredicate(IndexInfo *indexInfo, EState *estate)
+{
+	Provenances *provenances;
+
+	if (indexInfo->ii_Predicate == NIL)
+		return ExecPrepareQual(NIL, estate);
+
+	provenances = index_use_provenances(indexInfo->ii_PredicateProvenances,
+										estate);
+
+	return ExecPrepareQualWithProvenances(indexInfo->ii_Predicate, estate,
+										  provenances);
+}
+
 /* ----------------
  *		FormIndexDatum
  *			Construct values[] and isnull[] arrays for a new index tuple.
@@ -2791,15 +2868,8 @@ FormIndexDatum(IndexInfo *indexInfo,
 		indexInfo->ii_ExpressionsState == NIL)
 	{
 		/* First time through, set up expression evaluation state */
-		/*
-		 * PROVENANCE-TODO: Caller should have already initialized
-		 * estate->es_provenances, but we'll need to incorporate the
-		 * indexInfo's provenances and, once we have provenance indexes,
-		 * adjust the expression to be relative to the estate's indexes, or
-		 * get ExecPrepareExprList to do that for us.
-		 */
 		indexInfo->ii_ExpressionsState =
-			ExecPrepareExprList(indexInfo->ii_Expressions, estate);
+			PrepareIndexExpressions(indexInfo, estate);
 		/* Check caller has set up context correctly */
 		Assert(GetPerTupleExprContext(estate)->ecxt_scantuple == slot);
 	}
@@ -3289,13 +3359,8 @@ IndexCheckExclusion(Relation heapRelation,
 	/* Arrange for econtext's scan tuple to be the tuple under test */
 	econtext->ecxt_scantuple = slot;
 
-	/* Combine cached provenances with whatever caller supplied. */
-	if (indexInfo->ii_PredicateProvenances != NULL)
-		AppendProvenances(estate->es_provenances,
-						  indexInfo->ii_PredicateProvenances, 0);
-
 	/* Set up execution state for predicate, if any. */
-	predicate = ExecPrepareQual(indexInfo->ii_Predicate, estate);
+	predicate = PrepareIndexPredicate(indexInfo, estate);
 
 	/*
 	 * Scan all live tuples in the base relation.

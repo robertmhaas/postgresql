@@ -385,6 +385,10 @@ extern ExprState *ExecPrepareExpr(Expr *node, EState *estate);
 extern ExprState *ExecPrepareQual(List *qual, EState *estate);
 extern ExprState *ExecPrepareCheck(List *qual, EState *estate);
 extern List *ExecPrepareExprList(List *nodes, EState *estate);
+extern ExprState *ExecPrepareQualWithProvenances(List *qual, EState *estate,
+												 Provenances *provenances);
+extern List *ExecPrepareExprListWithProvenances(List *nodes, EState *estate,
+												Provenances *provenances);
 
 /*
  * ExecEvalExpr

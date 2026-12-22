@@ -1379,11 +1379,14 @@ brinoptions(Datum reloptions, bool validate)
 Datum
 brin_summarize_new_values(PG_FUNCTION_ARGS)
 {
-	Datum		relation = PG_GETARG_DATUM(0);
+	Oid			indexoid = PG_GETARG_OID(0);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
+	int32		result;
 
-	return DirectFunctionCall2(brin_summarize_range,
-							   relation,
-							   Int64GetDatum((int64) BRIN_ALL_BLOCKRANGES));
+	result = brin_summarize_range_internal(indexoid, BRIN_ALL_BLOCKRANGES,
+										   provenances);
+
+	PG_RETURN_INT32(result);
 }
 
 /*
@@ -1396,6 +1399,23 @@ brin_summarize_range(PG_FUNCTION_ARGS)
 {
 	Oid			indexoid = PG_GETARG_OID(0);
 	int64		heapBlk64 = PG_GETARG_INT64(1);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
+	int32		result;
+
+	result = brin_summarize_range_internal(indexoid, heapBlk64, provenances);
+
+	PG_RETURN_INT32(result);
+}
+
+/*
+ * Workhorse for brin_summarize_range, also called by autovacuum.
+ *
+ * The result is the number of ranges summarized.
+ */
+int32
+brin_summarize_range_internal(Oid indexoid, int64 heapBlk64,
+							  Provenances *provenances)
+{
 	BlockNumber heapBlk;
 	Oid			heapoid;
 	Relation	indexRel;
@@ -1479,16 +1499,8 @@ brin_summarize_range(PG_FUNCTION_ARGS)
 
 	/* see gin_clean_pending_list() */
 	if (indexRel->rd_index->indisvalid)
-	{
-		/* PROVENANCE-TODO: FIXME: provenances should be threaded from caller */
-		Provenances *provenances =
-			InitProvenancesForCache(PROVENANCE_FUNCTION,
-									RelationGetRelid(indexRel),
-									indexRel->rd_rel->relowner);
-
 		brinsummarize(indexRel, heapRel, heapBlk, true, &numSummarized,
 					  NULL, provenances);
-	}
 	else
 		ereport(DEBUG1,
 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
@@ -1504,7 +1516,7 @@ brin_summarize_range(PG_FUNCTION_ARGS)
 	index_close(indexRel, ShareUpdateExclusiveLock);
 	table_close(heapRel, ShareUpdateExclusiveLock);
 
-	PG_RETURN_INT32((int32) numSummarized);
+	return (int32) numSummarized;
 }
 
 /*

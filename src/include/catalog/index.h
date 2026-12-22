@@ -143,6 +143,9 @@ extern bool CompareIndexInfo(const IndexInfo *info1, const IndexInfo *info2,
 
 extern void BuildSpeculativeIndexInfo(Relation index, IndexInfo *ii);
 
+extern List *PrepareIndexExpressions(IndexInfo *indexInfo, EState *estate);
+extern ExprState *PrepareIndexPredicate(IndexInfo *indexInfo, EState *estate);
+
 extern void FormIndexDatum(IndexInfo *indexInfo,
 						   TupleTableSlot *slot,
 						   EState *estate,

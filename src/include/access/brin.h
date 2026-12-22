@@ -10,6 +10,7 @@
 #ifndef BRIN_H
 #define BRIN_H
 
+#include "nodes/provenance.h"
 #include "storage/block.h"
 #include "storage/dsm.h"
 #include "storage/shm_toc.h"
@@ -53,6 +54,8 @@ typedef struct BrinStatsData
 
 
 extern void brinGetStats(Relation index, BrinStatsData *stats);
+extern int32 brin_summarize_range_internal(Oid indexoid, int64 heapBlk64,
+										   Provenances *provenances);
 
 extern void _brin_parallel_build_main(dsm_segment *seg, shm_toc *toc);
 

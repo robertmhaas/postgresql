@@ -821,14 +821,26 @@ ExecPrepareExpr(Expr *node, EState *estate)
 ExprState *
 ExecPrepareQual(List *qual, EState *estate)
 {
+	return ExecPrepareQualWithProvenances(qual, estate,
+										  estate->es_provenances);
+}
+
+/*
+ * As ExecPrepareQual, for a qual whose provenance indexes refer to
+ * 'provenances' and not to the EState's own.
+ */
+ExprState *
+ExecPrepareQualWithProvenances(List *qual, EState *estate,
+							   Provenances *provenances)
+{
 	ExprState  *result;
 	MemoryContext oldcontext;
 
 	oldcontext = MemoryContextSwitchTo(estate->es_query_cxt);
 
-	qual = (List *) expression_planner((Expr *) qual, estate->es_provenances);
+	qual = (List *) expression_planner((Expr *) qual, provenances);
 
-	result = ExecInitQualInternal(qual, NULL, estate->es_provenances);
+	result = ExecInitQualInternal(qual, NULL, provenances);
 
 	MemoryContextSwitchTo(oldcontext);
 
@@ -886,6 +898,35 @@ ExecPrepareExprList(List *nodes, EState *estate)
 		Expr	   *e = (Expr *) lfirst(lc);
 
 		result = lappend(result, ExecPrepareExpr(e, estate));
+	}
+
+	MemoryContextSwitchTo(oldcontext);
+
+	return result;
+}
+
+/*
+ * As ExecPrepareExprList, for expressions whose provenance indexes refer to
+ * 'provenances' and not to the EState's own.
+ */
+List *
+ExecPrepareExprListWithProvenances(List *nodes, EState *estate,
+								   Provenances *provenances)
+{
+	List	   *result = NIL;
+	MemoryContext oldcontext;
+	ListCell   *lc;
+
+	oldcontext = MemoryContextSwitchTo(estate->es_query_cxt);
+
+	foreach(lc, nodes)
+	{
+		Expr	   *e = (Expr *) lfirst(lc);
+		ExprState  *state;
+
+		e = expression_planner(e, provenances);
+		state = ExecInitExprWithParams(e, NULL, provenances);
+		result = lappend(result, state);
 	}
 
 	MemoryContextSwitchTo(oldcontext);

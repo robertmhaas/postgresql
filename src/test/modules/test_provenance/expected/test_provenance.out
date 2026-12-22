@@ -458,7 +458,7 @@ NOTICE:  evil_f: default value for column b of table fantastic_default (role: re
 INSERT INTO fantastic_check VALUES (1);
 NOTICE:  evil_f: constraint fantastic_check_a_check on table fantastic_check (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_index VALUES (1);
-NOTICE:  evil_immutable: session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- fantastic's table with a stored generated column.  (A virtual one cannot

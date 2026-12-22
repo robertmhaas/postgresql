@@ -67,6 +67,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include "access/brin.h"
 #include "access/heapam.h"
 #include "access/htup_details.h"
 #include "access/multixact.h"
@@ -394,7 +395,8 @@ static void autovacuum_do_vac_analyze(autovac_table *tab,
 									  Provenances *provenances);
 static AutoVacOpts *extract_autovac_opts(HeapTuple tup,
 										 TupleDesc pg_class_desc);
-static void perform_work_item(AutoVacuumWorkItem *workitem);
+static void perform_work_item(AutoVacuumWorkItem *workitem,
+							  Provenances *provenances);
 static void autovac_report_activity(autovac_table *tab);
 static void autovac_report_workitem(AutoVacuumWorkItem *workitem,
 									const char *nspname, const char *relname);
@@ -2609,7 +2611,7 @@ deleted:
 		LWLockRelease(AutovacuumLock);
 
 		PushActiveSnapshot(GetTransactionSnapshot());
-		perform_work_item(workitem);
+		perform_work_item(workitem, provenances);
 		if (ActiveSnapshotSet())	/* transaction could have aborted */
 			PopActiveSnapshot();
 
@@ -2678,8 +2680,9 @@ deleted:
  * Execute a previously registered work item.
  */
 static void
-perform_work_item(AutoVacuumWorkItem *workitem)
+perform_work_item(AutoVacuumWorkItem *workitem, Provenances *provenances)
 {
+	BlockNumber blkno = workitem->avw_blockNumber;
 	char	   *cur_datname = NULL;
 	char	   *cur_nspname = NULL;
 	char	   *cur_relname = NULL;
@@ -2725,9 +2728,10 @@ perform_work_item(AutoVacuumWorkItem *workitem)
 		switch (workitem->avw_type)
 		{
 			case AVW_BRINSummarizeRange:
-				DirectFunctionCall2(brin_summarize_range,
-									ObjectIdGetDatum(workitem->avw_relation),
-									Int64GetDatum((int64) workitem->avw_blockNumber));
+				/* Keep what this adds out of the worker's own provenances. */
+				provenances = InitProvenances(provenances, 0);
+				(void) brin_summarize_range_internal(workitem->avw_relation,
+													 blkno, provenances);
 				break;
 			default:
 				elog(WARNING, "unrecognized work item found: type %d",
