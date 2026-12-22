@@ -1188,6 +1188,8 @@ CREATE OPERATOR =?= (leftarg = int4, rightarg = int4, function = evil_eq,
 	restrict = eqsel, join = eqjoinsel);
 CREATE OPERATOR <?< (leftarg = int4, rightarg = int4, function = evil_lt,
 	restrict = scalarltsel);
+CREATE OPERATOR <?> (leftarg = int4, rightarg = int4, function = evil_ne,
+	negator = =?=, restrict = neqsel, join = neqjoinsel);
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 CREATE TABLE alice_stats (a int4);
@@ -1216,6 +1218,27 @@ NOTICE:  evil_eq: operator =?=(integer,integer) (role: regress_evil) <- function
 ---------------------------------------
  Nested Loop
    Join Filter: (x.a =?= y.a)
+   ->  Seq Scan on alice_stats x
+   ->  Materialize
+         ->  Seq Scan on alice_stats y
+(5 rows)
+
+-- the estimators for <> use the negator
+EXPLAIN (COSTS OFF) SELECT * FROM alice_stats WHERE a <?> 1;
+NOTICE:  evil_eq: operator =?=(integer,integer) (role: regress_evil) <- operator <?>(integer,integer) (role: regress_evil) <- function neqsel(internal,oid,internal,integer) (bootstrap superuser) <- operator <?>(integer,integer) (role: regress_evil) <- session (role: regress_alice)
+       QUERY PLAN        
+-------------------------
+ Seq Scan on alice_stats
+   Filter: (a <?> 1)
+(2 rows)
+
+EXPLAIN (COSTS OFF)
+	SELECT * FROM alice_stats x, alice_stats y WHERE x.a <?> y.a;
+NOTICE:  evil_eq: operator =?=(integer,integer) (role: regress_evil) <- function eqjoinsel(internal,oid,internal,smallint,internal) (bootstrap superuser) <- operator <?>(integer,integer) (role: regress_evil) <- function neqjoinsel(internal,oid,internal,smallint,internal) (bootstrap superuser) <- operator <?>(integer,integer) (role: regress_evil) <- session (role: regress_alice)
+              QUERY PLAN               
+---------------------------------------
+ Nested Loop
+   Join Filter: (x.a <?> y.a)
    ->  Seq Scan on alice_stats x
    ->  Materialize
          ->  Seq Scan on alice_stats y
@@ -1273,7 +1296,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 97 other objects
+NOTICE:  drop cascades to 98 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1367,6 +1390,7 @@ drop cascades to view fantastic_pk_view
 drop cascades to function evil_int4_cast(integer)
 drop cascades to operator =?=(integer,integer)
 drop cascades to operator <?<(integer,integer)
+drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
 drop cascades to operator =!=(integer,integer)

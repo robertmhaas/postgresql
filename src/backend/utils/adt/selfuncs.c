@@ -354,13 +354,19 @@ eqsel_internal(PG_FUNCTION_ARGS, bool negate)
 	if (negate)
 	{
 		Oid			oprowner;
+		Oid			negator = get_negator(operator, &oprowner);
 
-		operator = get_negator(operator, &oprowner);
-		if (!OidIsValid(operator))
+		if (!OidIsValid(negator))
 		{
 			/* Use default selectivity (should we raise an error instead?) */
 			return 1.0 - DEFAULT_EQ_SEL;
 		}
+
+		/* The = operator is used because it is the negator of ours. */
+		if (provenances != NULL)
+			pidx = ProvenanceForOperator(provenances, operator, oprowner,
+										 pidx);
+		operator = negator;
 	}
 
 	/*
@@ -3309,17 +3315,30 @@ neqjoinsel(PG_FUNCTION_ARGS)
 		 */
 		Oid			oprowner;
 		Oid			eqop = get_negator(operator, &oprowner);
+		Provenances *provenances;
+		ProvenanceIndex pidx;
+		FmgrInfo	flinfo;
 
 		if (eqop)
 		{
+			/*
+			 * The = operator is used because it is the negator of ours, so
+			 * tell eqjoinsel that.
+			 */
+			provenances = estimator_provenances(fcinfo, &pidx);
+			if (provenances != NULL)
+				pidx = ProvenanceForOperator(provenances, operator, oprowner,
+											 pidx);
+			fmgr_info(F_EQJOINSEL, &flinfo, provenances, pidx);
+
 			result =
-				DatumGetFloat8(DirectFunctionCall5Coll(eqjoinsel,
-													   collation,
-													   PointerGetDatum(root),
-													   ObjectIdGetDatum(eqop),
-													   PointerGetDatum(args),
-													   Int16GetDatum(jointype),
-													   PointerGetDatum(sjinfo)));
+				DatumGetFloat8(FunctionCall5Coll(&flinfo,
+												 collation,
+												 PointerGetDatum(root),
+												 ObjectIdGetDatum(eqop),
+												 PointerGetDatum(args),
+												 Int16GetDatum(jointype),
+												 PointerGetDatum(sjinfo)));
 		}
 		else
 		{

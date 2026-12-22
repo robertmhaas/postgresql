@@ -825,6 +825,8 @@ CREATE OPERATOR =?= (leftarg = int4, rightarg = int4, function = evil_eq,
 	restrict = eqsel, join = eqjoinsel);
 CREATE OPERATOR <?< (leftarg = int4, rightarg = int4, function = evil_lt,
 	restrict = scalarltsel);
+CREATE OPERATOR <?> (leftarg = int4, rightarg = int4, function = evil_ne,
+	negator = =?=, restrict = neqsel, join = neqjoinsel);
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
@@ -835,6 +837,10 @@ EXPLAIN (COSTS OFF) SELECT * FROM alice_stats WHERE a =?= 1;
 EXPLAIN (COSTS OFF) SELECT * FROM alice_stats WHERE a <?< 1;
 EXPLAIN (COSTS OFF)
 	SELECT * FROM alice_stats x, alice_stats y WHERE x.a =?= y.a;
+-- the estimators for <> use the negator
+EXPLAIN (COSTS OFF) SELECT * FROM alice_stats WHERE a <?> 1;
+EXPLAIN (COSTS OFF)
+	SELECT * FROM alice_stats x, alice_stats y WHERE x.a <?> y.a;
 DROP TABLE alice_stats;
 RESET SESSION AUTHORIZATION;
 
