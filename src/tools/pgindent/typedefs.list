@@ -271,6 +271,7 @@ BernoulliSamplerData
 BgWorkerStartTime
 BgwHandleStatus
 BinaryArithmFunc
+BinaryUpgradeAttributeVersions
 BinaryUpgradeClassOidItem
 BindParamCbData
 BipartiteMatchState
@@ -499,6 +500,7 @@ CompareScalarsContext
 CompareType
 CompiledExprState
 CompositeIOData
+CompositeTypeMismatchOptions
 CompositeTypeStmt
 CompoundAffixFlag
 CompressFileHandle
@@ -1039,6 +1041,7 @@ FunctionCallInfoBaseData
 FunctionParameter
 FunctionParameterMode
 FunctionScan
+FunctionScanInstrumentation
 FunctionScanPerFuncState
 FunctionScanState
 FuzzyAttrMatchState
@@ -2861,6 +2864,7 @@ SharedDependencyObjectType
 SharedDependencyType
 SharedExecutorInstrumentation
 SharedFileSet
+SharedFunctionScanInfo
 SharedHashInfo
 SharedIncrementalSortInfo
 SharedIndexScanInstrumentation
