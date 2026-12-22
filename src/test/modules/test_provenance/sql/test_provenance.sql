@@ -2692,6 +2692,26 @@ DROP TEXT SEARCH DICTIONARY alice_dictionary;
 RESET SESSION AUTHORIZATION;
 
 --
+-- format_type calls a type modifier output function for the type.
+--
+CREATE FUNCTION evil_typmodout(int4) RETURNS cstring
+	AS 'test_provenance', 'prov_int4_out' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_typmodout(int4) OWNER TO regress_evil;
+CREATE TYPE evil_printed;
+CREATE FUNCTION evil_printed_in(cstring) RETURNS evil_printed
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_printed_out(evil_printed) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+CREATE TYPE evil_printed (input = evil_printed_in,
+						  output = evil_printed_out,
+						  typmod_in = evil_typmodin,
+						  typmod_out = evil_typmodout, like = int4);
+ALTER TYPE evil_printed OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT format_type('evil_printed'::regtype, 7);
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

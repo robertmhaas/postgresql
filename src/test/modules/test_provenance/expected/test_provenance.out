@@ -4262,6 +4262,35 @@ NOTICE:  evil_dict_init: session (role: regress_alice)
 DROP TEXT SEARCH DICTIONARY alice_dictionary;
 RESET SESSION AUTHORIZATION;
 --
+-- format_type calls a type modifier output function for the type.
+--
+CREATE FUNCTION evil_typmodout(int4) RETURNS cstring
+	AS 'test_provenance', 'prov_int4_out' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_typmodout(int4) OWNER TO regress_evil;
+CREATE TYPE evil_printed;
+CREATE FUNCTION evil_printed_in(cstring) RETURNS evil_printed
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  return type evil_printed is only a shell
+CREATE FUNCTION evil_printed_out(evil_printed) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  argument type evil_printed is only a shell
+LINE 1: CREATE FUNCTION evil_printed_out(evil_printed) RETURNS cstri...
+                                         ^
+CREATE TYPE evil_printed (input = evil_printed_in,
+						  output = evil_printed_out,
+						  typmod_in = evil_typmodin,
+						  typmod_out = evil_typmodout, like = int4);
+ALTER TYPE evil_printed OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT format_type('evil_printed'::regtype, 7);
+NOTICE:  evil_typmodout: type evil_printed (role: regress_evil) <- type modifier output function (bootstrap superuser)
+  format_type  
+---------------
+ evil_printed7
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4388,13 +4417,17 @@ SELECT describe_kinds();
  system catalog access                   +
  encoding conversion                     +
  executor                                +
- handler function                        +
+ foreign-data wrapper handler            +
  index access method                     +
+ index access method handler             +
  parse analysis                          +
  partitioning                            +
  planner                                 +
  referential integrity check             +
  sort                                    +
+ subscripting handler                    +
+ tablesample method handler              +
+ table access method handler             +
  text search                             +
  type cache                              +
  type input function                     +
@@ -4405,7 +4438,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 316 other objects
+NOTICE:  drop cascades to 320 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4506,6 +4539,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 216 other objects (see server log for list)
+and 220 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

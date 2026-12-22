@@ -3587,7 +3587,8 @@ getSubscriptingRoutines(Oid typid, Oid *typelemp)
 	if (!OidIsValid(typsubscript))
 		return NULL;
 
-	fmgr_info_system(typsubscript, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	fmgr_info_system(typsubscript, &flinfo,
+					 PROVENANCE_SYSTEM_SUBSCRIPTING_HANDLER);
 
 	return (const struct SubscriptRoutines *)
 		DatumGetPointer(FunctionCall0Coll(&flinfo, InvalidOid));

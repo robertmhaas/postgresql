@@ -116,13 +116,20 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SYSTEM_CATALOG,	/* called to look in a system catalog */
 	PROVENANCE_SYSTEM_ENCODING_CONVERSION,	/* converts encodings */
 	PROVENANCE_SYSTEM_EXECUTOR, /* chosen by the executor */
-	PROVENANCE_SYSTEM_HANDLER,	/* called as a handler function */
+	PROVENANCE_SYSTEM_FOREIGN_DATA_WRAPPER_HANDLER, /* called as an FDW
+													 * handler */
 	PROVENANCE_SYSTEM_INDEX_AM, /* chosen by an index access method */
+	PROVENANCE_SYSTEM_INDEX_AM_HANDLER, /* called as an index AM handler */
 	PROVENANCE_SYSTEM_PARSE_ANALYSIS,	/* chosen by parse analysis */
 	PROVENANCE_SYSTEM_PARTITIONING, /* called for a partition key */
 	PROVENANCE_SYSTEM_PLANNER,	/* chosen by the planner */
 	PROVENANCE_SYSTEM_RI,		/* called by a referential integrity check */
 	PROVENANCE_SYSTEM_SORT,		/* called to sort */
+	PROVENANCE_SYSTEM_SUBSCRIPTING_HANDLER, /* called as a type's subscripting
+											 * handler */
+	PROVENANCE_SYSTEM_TABLESAMPLE_HANDLER,	/* called as a tablesample method
+											 * handler */
+	PROVENANCE_SYSTEM_TABLE_AM_HANDLER, /* called as a table AM handler */
 	PROVENANCE_SYSTEM_TEXT_SEARCH,	/* called by text search */
 	PROVENANCE_SYSTEM_TYPE_CACHE,	/* found through the type cache */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */

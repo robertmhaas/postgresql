@@ -37,7 +37,7 @@ GetIndexAmRoutine(Oid amhandler)
 	const IndexAmRoutine *routine;
 	FmgrInfo	flinfo;
 
-	fmgr_info_system(amhandler, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	fmgr_info_system(amhandler, &flinfo, PROVENANCE_SYSTEM_INDEX_AM_HANDLER);
 	datum = FunctionCall0Coll(&flinfo, InvalidOid);
 	routine = (const IndexAmRoutine *) DatumGetPointer(datum);
 

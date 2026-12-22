@@ -27,7 +27,8 @@
 #include "utils/numeric.h"
 #include "utils/syscache.h"
 
-static char *printTypmod(const char *typname, int32 typmod, Oid typmodout);
+static char *printTypmod(const char *typname, int32 typmod,
+						 Form_pg_type typeform);
 
 
 /*
@@ -187,7 +188,7 @@ format_type_extended(Oid type_oid, int32 typemod, uint16 flags)
 	{
 		case BITOID:
 			if (with_typemod)
-				buf = printTypmod("bit", typemod, typeform->typmodout);
+				buf = printTypmod("bit", typemod, typeform);
 			else if ((flags & FORMAT_TYPE_TYPEMOD_GIVEN) != 0)
 			{
 				/*
@@ -206,7 +207,7 @@ format_type_extended(Oid type_oid, int32 typemod, uint16 flags)
 
 		case BPCHAROID:
 			if (with_typemod)
-				buf = printTypmod("character", typemod, typeform->typmodout);
+				buf = printTypmod("character", typemod, typeform);
 			else if ((flags & FORMAT_TYPE_TYPEMOD_GIVEN) != 0)
 			{
 				/*
@@ -241,56 +242,56 @@ format_type_extended(Oid type_oid, int32 typemod, uint16 flags)
 
 		case NUMERICOID:
 			if (with_typemod)
-				buf = printTypmod("numeric", typemod, typeform->typmodout);
+				buf = printTypmod("numeric", typemod, typeform);
 			else
 				buf = pstrdup("numeric");
 			break;
 
 		case INTERVALOID:
 			if (with_typemod)
-				buf = printTypmod("interval", typemod, typeform->typmodout);
+				buf = printTypmod("interval", typemod, typeform);
 			else
 				buf = pstrdup("interval");
 			break;
 
 		case TIMEOID:
 			if (with_typemod)
-				buf = printTypmod("time", typemod, typeform->typmodout);
+				buf = printTypmod("time", typemod, typeform);
 			else
 				buf = pstrdup("time without time zone");
 			break;
 
 		case TIMETZOID:
 			if (with_typemod)
-				buf = printTypmod("time", typemod, typeform->typmodout);
+				buf = printTypmod("time", typemod, typeform);
 			else
 				buf = pstrdup("time with time zone");
 			break;
 
 		case TIMESTAMPOID:
 			if (with_typemod)
-				buf = printTypmod("timestamp", typemod, typeform->typmodout);
+				buf = printTypmod("timestamp", typemod, typeform);
 			else
 				buf = pstrdup("timestamp without time zone");
 			break;
 
 		case TIMESTAMPTZOID:
 			if (with_typemod)
-				buf = printTypmod("timestamp", typemod, typeform->typmodout);
+				buf = printTypmod("timestamp", typemod, typeform);
 			else
 				buf = pstrdup("timestamp with time zone");
 			break;
 
 		case VARBITOID:
 			if (with_typemod)
-				buf = printTypmod("bit varying", typemod, typeform->typmodout);
+				buf = printTypmod("bit varying", typemod, typeform);
 			else
 				buf = pstrdup("bit varying");
 			break;
 
 		case VARCHAROID:
 			if (with_typemod)
-				buf = printTypmod("character varying", typemod, typeform->typmodout);
+				buf = printTypmod("character varying", typemod, typeform);
 			else
 				buf = pstrdup("character varying");
 			break;
@@ -322,7 +323,7 @@ format_type_extended(Oid type_oid, int32 typemod, uint16 flags)
 		buf = quote_qualified_identifier(nspname, typname);
 
 		if (with_typemod)
-			buf = printTypmod(buf, typemod, typeform->typmodout);
+			buf = printTypmod(buf, typemod, typeform);
 	}
 
 	if (is_array)
@@ -368,14 +369,14 @@ format_type_with_typemod(Oid type_oid, int32 typemod)
  * Add typmod decoration to the basic type name
  */
 static char *
-printTypmod(const char *typname, int32 typmod, Oid typmodout)
+printTypmod(const char *typname, int32 typmod, Form_pg_type typeform)
 {
 	char	   *res;
 
 	/* Shouldn't be called if typmod is -1 */
 	Assert(typmod >= 0);
 
-	if (typmodout == InvalidOid)
+	if (typeform->typmodout == InvalidOid)
 	{
 		/* Default behavior: just print the integer typmod with parens */
 		res = psprintf("%s(%d)", typname, typmod);
@@ -385,9 +386,15 @@ printTypmod(const char *typname, int32 typmod, Oid typmodout)
 		/* Use the type-specific typmodout procedure */
 		char	   *tmstr;
 		FmgrInfo	flinfo;
+		Provenances *provenances;
+		ProvenanceIndex pidx;
+		ProvenanceKind kind = PROVENANCE_SYSTEM_TYPE_MODIFIER_OUTPUT;
 
-		fmgr_info_system(typmodout, &flinfo,
-						 PROVENANCE_SYSTEM_TYPE_MODIFIER_OUTPUT);
+		/* Our callers cannot say what led here, but we can name the type. */
+		provenances = InitProvenancesForSystem(kind);
+		pidx = ProvenanceForType(provenances, typeform->oid,
+								 typeform->typowner, 0);
+		fmgr_info(typeform->typmodout, &flinfo, provenances, pidx);
 		tmstr = DatumGetCString(FunctionCall1(&flinfo,
 											  Int32GetDatum(typmod)));
 		res = psprintf("%s%s", typname, tmstr);

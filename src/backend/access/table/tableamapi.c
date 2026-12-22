@@ -30,7 +30,7 @@ GetTableAmRoutine(Oid amhandler)
 	const TableAmRoutine *routine;
 	FmgrInfo	flinfo;
 
-	fmgr_info_system(amhandler, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	fmgr_info_system(amhandler, &flinfo, PROVENANCE_SYSTEM_TABLE_AM_HANDLER);
 	datum = FunctionCall0Coll(&flinfo, InvalidOid);
 	routine = (const TableAmRoutine *) DatumGetPointer(datum);
 
