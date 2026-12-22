@@ -838,8 +838,16 @@ extern Datum ReceiveFunctionCall(FmgrInfo *flinfo, StringInfo buf,
 								 Oid typioparam, int32 typmod);
 extern Datum OidReceiveFunctionCall(Oid functionId, StringInfo buf,
 									Oid typioparam, int32 typmod);
+extern Datum OidTypeReceiveFunctionCall(Oid functionId, Oid typid,
+										StringInfo buf, Oid typioparam,
+										int32 typmod,
+										Provenances *provenances,
+										ProvenanceIndex pidx);
 extern bytea *SendFunctionCall(FmgrInfo *flinfo, Datum val);
 extern bytea *OidSendFunctionCall(Oid functionId, Datum val);
+extern bytea *OidTypeSendFunctionCall(Oid functionId, Oid typid, Datum val,
+									  Provenances *provenances,
+									  ProvenanceIndex pidx);
 
 
 /*

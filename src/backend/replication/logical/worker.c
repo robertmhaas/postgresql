@@ -1081,8 +1081,11 @@ slot_store_data(TupleTableSlot *slot, LogicalRepRelMapEntry *rel,
 
 				getTypeBinaryInputInfo(att->atttypid, &typreceive, &typioparam);
 				slot->tts_values[i] =
-					OidReceiveFunctionCall(typreceive, colvalue,
-										   typioparam, att->atttypmod);
+					OidTypeReceiveFunctionCall(typreceive, att->atttypid,
+											   colvalue, typioparam,
+											   att->atttypmod,
+											   MySubscription->provenances,
+											   0);
 
 				/* Trouble if it didn't eat the whole buffer */
 				if (colvalue->cursor != colvalue->len)
@@ -1200,8 +1203,11 @@ slot_modify_data(TupleTableSlot *slot, TupleTableSlot *srcslot,
 
 				getTypeBinaryInputInfo(att->atttypid, &typreceive, &typioparam);
 				slot->tts_values[i] =
-					OidReceiveFunctionCall(typreceive, colvalue,
-										   typioparam, att->atttypmod);
+					OidTypeReceiveFunctionCall(typreceive, att->atttypid,
+											   colvalue, typioparam,
+											   att->atttypmod,
+											   MySubscription->provenances,
+											   0);
 
 				/* Trouble if it didn't eat the whole buffer */
 				if (colvalue->cursor != colvalue->len)

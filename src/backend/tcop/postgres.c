@@ -1671,6 +1671,7 @@ exec_bind_message(StringInfo input_message)
 	int16	   *rformats = NULL;
 	CachedPlanSource *psrc;
 	Provenances *stmt_provenances = NULL;
+	Provenances *param_provenances;
 	CachedPlan *cplan;
 	Portal		portal;
 	char	   *query_string;
@@ -1850,6 +1851,17 @@ exec_bind_message(StringInfo input_message)
 
 		params = makeParamList(numParams);
 
+		/*
+		 * A parameter sent in binary is read because the statement has the
+		 * parameter, so the receive function's provenance starts from the
+		 * statement's, which continues with what led to PREPARE if there was
+		 * one.
+		 */
+		param_provenances = psrc->parse_provenances;
+		if (param_provenances != NULL && stmt_provenances != NULL)
+			param_provenances = InitProvenancesFromCache(param_provenances,
+														 stmt_provenances, 0);
+
 		for (int paramno = 0; paramno < numParams; paramno++)
 		{
 			Oid			ptype = psrc->param_types[paramno];
@@ -1974,7 +1986,9 @@ exec_bind_message(StringInfo input_message)
 				else
 					bufptr = &pbuf;
 
-				pval = OidReceiveFunctionCall(typreceive, bufptr, typioparam, -1);
+				pval = OidTypeReceiveFunctionCall(typreceive, ptype, bufptr,
+												  typioparam, -1,
+												  param_provenances, 0);
 
 				/* Trouble if it didn't eat the whole buffer */
 				if (!isNull && pbuf.cursor != pbuf.len)

@@ -2414,6 +2414,34 @@ OidReceiveFunctionCall(Oid functionId, StringInfo buf,
 	return ReceiveFunctionCall(&flinfo, buf, typioparam, typmod);
 }
 
+/*
+ * As OidReceiveFunctionCall, for the receive function of type 'typid', where
+ * 'provenances' and 'pidx' say why the value is being converted.  See
+ * OidTypeOutputFunctionCall.
+ */
+Datum
+OidTypeReceiveFunctionCall(Oid functionId, Oid typid, StringInfo buf,
+						   Oid typioparam, int32 typmod,
+						   Provenances *provenances, ProvenanceIndex pidx)
+{
+	FmgrInfo	flinfo;
+	Datum		result;
+
+	/* PROVENANCE-TODO: Every caller should have provenances to give us. */
+	if (provenances == NULL)
+		return OidReceiveFunctionCall(functionId, buf, typioparam, typmod);
+
+	provenances = InitProvenancesNoCopy(provenances, pidx);
+	pidx = ProvenanceForTypeIOFunction(provenances, typid,
+									   get_typowner(typid), 0);
+	fmgr_info(functionId, &flinfo, provenances, pidx);
+	result = ReceiveFunctionCall(&flinfo, buf, typioparam, typmod);
+	pfree(provenances->entries);
+	pfree(provenances);
+
+	return result;
+}
+
 bytea *
 OidSendFunctionCall(Oid functionId, Datum val)
 {
@@ -2421,6 +2449,33 @@ OidSendFunctionCall(Oid functionId, Datum val)
 
 	fmgr_info_no_provenance(functionId, &flinfo);
 	return SendFunctionCall(&flinfo, val);
+}
+
+/*
+ * As OidSendFunctionCall, for the send function of type 'typid', where
+ * 'provenances' and 'pidx' say why the value is being converted.  See
+ * OidTypeOutputFunctionCall.
+ */
+bytea *
+OidTypeSendFunctionCall(Oid functionId, Oid typid, Datum val,
+						Provenances *provenances, ProvenanceIndex pidx)
+{
+	FmgrInfo	flinfo;
+	bytea	   *result;
+
+	/* PROVENANCE-TODO: Every caller should have provenances to give us. */
+	if (provenances == NULL)
+		return OidSendFunctionCall(functionId, val);
+
+	provenances = InitProvenancesNoCopy(provenances, pidx);
+	pidx = ProvenanceForTypeIOFunction(provenances, typid,
+									   get_typowner(typid), 0);
+	fmgr_info(functionId, &flinfo, provenances, pidx);
+	result = SendFunctionCall(&flinfo, val);
+	pfree(provenances->entries);
+	pfree(provenances);
+
+	return result;
 }
 
 

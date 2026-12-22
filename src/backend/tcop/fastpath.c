@@ -57,14 +57,16 @@ struct fp_info
 
 
 static int16 parse_fcall_arguments(StringInfo msgBuf, struct fp_info *fip,
-								   FunctionCallInfo fcinfo);
+								   FunctionCallInfo fcinfo,
+								   Provenances *provenances);
 
 /* ----------------
  *		SendFunctionResult
  * ----------------
  */
 static void
-SendFunctionResult(Datum retval, bool isnull, Oid rettype, int16 format)
+SendFunctionResult(Datum retval, bool isnull, Oid rettype, int16 format,
+				   Provenances *provenances)
 {
 	StringInfoData buf;
 
@@ -83,7 +85,8 @@ SendFunctionResult(Datum retval, bool isnull, Oid rettype, int16 format)
 			char	   *outputstr;
 
 			getTypeOutputInfo(rettype, &typoutput, &typisvarlena);
-			outputstr = OidOutputFunctionCall(typoutput, retval);
+			outputstr = OidTypeOutputFunctionCall(typoutput, rettype, retval,
+												  provenances, 0);
 			pq_sendcountedtext(&buf, outputstr, strlen(outputstr));
 			pfree(outputstr);
 		}
@@ -94,7 +97,8 @@ SendFunctionResult(Datum retval, bool isnull, Oid rettype, int16 format)
 			bytea	   *outputbytes;
 
 			getTypeBinaryOutputInfo(rettype, &typsend, &typisvarlena);
-			outputbytes = OidSendFunctionCall(typsend, retval);
+			outputbytes = OidTypeSendFunctionCall(typsend, rettype, retval,
+												  provenances, 0);
 			pq_sendint32(&buf, VARSIZE(outputbytes) - VARHDRSZ);
 			pq_sendbytes(&buf, VARDATA(outputbytes),
 						 VARSIZE(outputbytes) - VARHDRSZ);
@@ -197,6 +201,7 @@ HandleFunctionRequest(StringInfo msgBuf)
 	bool		callit;
 	bool		was_logged = false;
 	char		msec_str[32];
+	Provenances *provenances;
 
 	/*
 	 * We only accept COMMIT/ABORT if we are in an aborted transaction, and
@@ -224,7 +229,8 @@ HandleFunctionRequest(StringInfo msgBuf)
 	 * just do the lookups on every call.
 	 */
 	fip = &my_fp;
-	fetch_fp_info(fid, fip, InitProvenancesForSession());
+	provenances = InitProvenancesForSession();
+	fetch_fp_info(fid, fip, provenances);
 
 	/* Log as soon as we have the function OID and name */
 	if (log_statement == LOGSTMT_ALL)
@@ -260,7 +266,7 @@ HandleFunctionRequest(StringInfo msgBuf)
 	 */
 	InitFunctionCallInfoData(*fcinfo, &fip->flinfo, 0, InvalidOid, NULL, NULL);
 
-	rformat = parse_fcall_arguments(msgBuf, fip, fcinfo);
+	rformat = parse_fcall_arguments(msgBuf, fip, fcinfo, provenances);
 
 	/* Verify we reached the end of the message where expected. */
 	pq_getmsgend(msgBuf);
@@ -297,7 +303,8 @@ HandleFunctionRequest(StringInfo msgBuf)
 	/* ensure we do at least one CHECK_FOR_INTERRUPTS per function call */
 	CHECK_FOR_INTERRUPTS();
 
-	SendFunctionResult(retval, fcinfo->isnull, fip->rettype, rformat);
+	SendFunctionResult(retval, fcinfo->isnull, fip->rettype, rformat,
+					   provenances);
 
 	/* We no longer need the snapshot */
 	PopActiveSnapshot();
@@ -327,7 +334,8 @@ HandleFunctionRequest(StringInfo msgBuf)
  */
 static int16
 parse_fcall_arguments(StringInfo msgBuf, struct fp_info *fip,
-					  FunctionCallInfo fcinfo)
+					  FunctionCallInfo fcinfo,
+					  Provenances *provenances)
 {
 	int			nargs;
 	int			i;
@@ -437,8 +445,10 @@ parse_fcall_arguments(StringInfo msgBuf, struct fp_info *fip,
 			else
 				bufptr = &abuf;
 
-			fcinfo->args[i].value = OidReceiveFunctionCall(typreceive, bufptr,
-														   typioparam, -1);
+			fcinfo->args[i].value =
+				OidTypeReceiveFunctionCall(typreceive, fip->argtypes[i],
+										   bufptr, typioparam, -1,
+										   provenances, 0);
 
 			/* Trouble if it didn't eat the whole buffer */
 			if (argsize != -1 && abuf.cursor != abuf.len)
