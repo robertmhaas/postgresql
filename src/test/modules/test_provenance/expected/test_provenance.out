@@ -3873,6 +3873,16 @@ WARNING:  subscription was created, but is not connected
 HINT:  To initiate replication, you must manually create the replication slot, enable the subscription, and alter the subscription to refresh publications.
 ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
 NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- session (role: regress_fantastic)
+-- To drop a subscription that has a slot, the connection string is built for
+-- the subscription, whose row is gone by then, so it cannot be named.  The
+-- connection then fails.
+ALTER SUBSCRIPTION fantastic_subscription SET (slot_name = 'fantastic_slot');
+DROP SUBSCRIPTION fantastic_subscription;
+NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- subscription with OID NNN (role: regress_fantastic) <- session (role: regress_fantastic)
+ERROR:  could not connect to publisher when attempting to drop replication slot "fantastic_slot": connection to server on socket "/nowhere/.s.PGSQL.1" failed: No such file or directory
+	Is the server running locally and accepting connections on that socket?
+HINT:  Use ALTER SUBSCRIPTION ... DISABLE to disable the subscription, and then use ALTER SUBSCRIPTION ... SET (slot_name = NONE) to disassociate it from the slot.
+ALTER SUBSCRIPTION fantastic_subscription SET (slot_name = NONE);
 DROP SUBSCRIPTION fantastic_subscription;
 RESET SESSION AUTHORIZATION;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;

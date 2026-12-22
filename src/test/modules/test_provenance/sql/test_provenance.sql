@@ -2462,6 +2462,12 @@ ALTER FOREIGN TABLE fantastic_foreign ALTER a OPTIONS (ADD e 'f');
 CREATE SUBSCRIPTION fantastic_subscription SERVER fantastic_server
 	PUBLICATION nothing WITH (connect = false, slot_name = NONE);
 ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
+-- To drop a subscription that has a slot, the connection string is built for
+-- the subscription, whose row is gone by then, so it cannot be named.  The
+-- connection then fails.
+ALTER SUBSCRIPTION fantastic_subscription SET (slot_name = 'fantastic_slot');
+DROP SUBSCRIPTION fantastic_subscription;
+ALTER SUBSCRIPTION fantastic_subscription SET (slot_name = NONE);
 DROP SUBSCRIPTION fantastic_subscription;
 RESET SESSION AUTHORIZATION;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;

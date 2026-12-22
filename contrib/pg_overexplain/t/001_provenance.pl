@@ -250,6 +250,19 @@ is(0+@do_lines, 1, "DO block: provenance count");
 is($do_lines[0], "Provenance 0: session (role: p_superuser)",
    "DO block: session provenance pass-through");
 
+# Clause built by the planner — an equality derived from an equivalence
+# class is in the query on account of the planner.
+run_psql('p_superuser', <<EOM);
+CREATE TABLE t_derived1 (a int);
+CREATE TABLE t_derived2 (a int);
+EOM
+check_explain('planner-built clause', 'p_superuser', <<EOQ, <<EOP);
+EXPLAIN (PROVENANCE, COSTS OFF) SELECT * FROM t_derived1 JOIN t_derived2 USING (a) WHERE t_derived1.a = 1
+EOQ
+Provenance 0: session (role: p_superuser)
+Provenance 1: planner (role: BOOTSTRAP_SUPERUSER)
+EOP
+
 # Expression index — indexprs provenance appears because expression indexes
 # are always processed by create_index_paths().
 run_psql('p_normaluser', <<EOM);

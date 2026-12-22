@@ -142,7 +142,7 @@ Datum
 prov_conninfo(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
-	PG_RETURN_TEXT_P(cstring_to_text("dbname=nowhere password=none"));
+	PG_RETURN_TEXT_P(cstring_to_text("host=/nowhere port=1 dbname=nowhere password=none"));
 }
 
 /*
