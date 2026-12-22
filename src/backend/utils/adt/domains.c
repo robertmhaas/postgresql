@@ -177,9 +177,10 @@ domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt,
  * that is the same for every check made with my_extra, or isn't known.
  * Otherwise my_extra may outlive the chain it was set up with and be used on
  * behalf of something else, so we make each constraint's provenance chain
- * continue with the one we are given for the duration of the check.  That
- * leaves pointers to our caller's provenances behind if we exit by an error,
- * but the next check replaces them before anything can look.
+ * continue with the one we are given for the duration of the check.  The
+ * constraint reference, which rebuilds the constraints if they have changed,
+ * is pointed at that chain too and is left pointing at it when we return; the
+ * next check given a chain points it elsewhere before rebuilding anything.
  */
 static void
 domain_check_input(Datum value, bool isnull, DomainIOData *my_extra,
