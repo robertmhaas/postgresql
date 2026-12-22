@@ -2534,7 +2534,7 @@ NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- session (role: regress_alice)
 NOTICE:  evil_int_hash: executor (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- session (role: regress_alice)
  count 
 -------
      8
