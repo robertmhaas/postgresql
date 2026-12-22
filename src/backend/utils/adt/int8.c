@@ -23,6 +23,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/supportnodes.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/plancat.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 
@@ -855,6 +856,8 @@ int8inc_support(PG_FUNCTION_ARGS)
 				newagg = makeNode(Aggref);
 				memcpy(newagg, agg, sizeof(Aggref));
 				newagg->aggfnoid = F_COUNT_;
+				newagg->pidx = derived_clause_pidx(req->provenances,
+												   (Node *) agg);
 
 				/* count(*) has no args */
 				newagg->aggargtypes = NULL;

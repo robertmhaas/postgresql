@@ -86,6 +86,9 @@ typedef struct SupportRequestSimplify
  * conversion is to take place.  When no conversion is possible, a NULL
  * pointer should be returned.
  *
+ * A new Aggref calls a function the query did not name, so it must not keep
+ * the provenance index of the original: see derived_clause_pidx.
+ *
  * It is important to consider that implementing support functions can receive
  * Aggrefs with agglevelsup > 0.  Careful consideration should be given to
  * whether the simplification is still possible at levels above 0.
@@ -96,6 +99,7 @@ typedef struct SupportRequestSimplifyAggref
 
 	PlannerInfo *root;			/* Planner's infrastructure */
 	Aggref	   *aggref;			/* Aggref to be simplified */
+	Provenances *provenances;	/* What provenance indexes refer to */
 } SupportRequestSimplifyAggref;
 
 /*

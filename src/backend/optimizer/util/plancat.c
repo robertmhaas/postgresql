@@ -2516,6 +2516,8 @@ function_node_own_pidx(Node *node)
 		return ((FuncExpr *) node)->pidx;
 	if (IsA(node, WindowFunc))
 		return ((WindowFunc *) node)->pidx;
+	if (IsA(node, Aggref))
+		return ((Aggref *) node)->pidx;
 	if (IsA(node, OpExpr) || IsA(node, DistinctExpr) || IsA(node, NullIfExpr))
 		return ((OpExpr *) node)->pidx;
 
@@ -2535,7 +2537,8 @@ function_node_extend(Provenances *provenances, Node *node,
 {
 	OpExpr	   *opexpr;
 
-	if (node != NULL && (IsA(node, FuncExpr) || IsA(node, WindowFunc)))
+	if (node != NULL && (IsA(node, FuncExpr) || IsA(node, WindowFunc) ||
+						 IsA(node, Aggref)))
 		return pidx;
 	if (node != NULL && (IsA(node, OpExpr) || IsA(node, DistinctExpr) ||
 						 IsA(node, NullIfExpr)))
@@ -2614,6 +2617,8 @@ derived_clause_pidx(Provenances *provenances, Node *node)
 		funcid = ((FuncExpr *) node)->funcid;
 	else if (IsA(node, WindowFunc))
 		funcid = ((WindowFunc *) node)->winfnoid;
+	else if (IsA(node, Aggref))
+		funcid = ((Aggref *) node)->aggfnoid;
 	else if (IsA(node, OpExpr) || IsA(node, DistinctExpr) ||
 			 IsA(node, NullIfExpr))
 		funcid = ((OpExpr *) node)->opfuncid;

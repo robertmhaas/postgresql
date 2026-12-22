@@ -4744,6 +4744,7 @@ simplify_aggref(Aggref *aggref, eval_const_expressions_context *context)
 		req.type = T_SupportRequestSimplifyAggref;
 		req.root = context->root;
 		req.aggref = aggref;
+		req.provenances = context->provenances;
 
 		provenances = support_function_provenances(context, aggref->pidx);
 		newnode = call_support_function(prosupport, aggref->aggfnoid,
