@@ -25,4 +25,9 @@ tests += {
       'test_provenance',
     ],
   },
+  'isolation': {
+    'specs': [
+      'recheck',
+    ],
+  },
 }

@@ -7,6 +7,7 @@ OBJS = \
 PGFILEDESC = "test_provenance - report the provenance of function calls"
 
 REGRESS = test_provenance
+ISOLATION = recheck
 EXTRA_INSTALL = src/test/modules/plsample
 
 ifdef USE_PGXS

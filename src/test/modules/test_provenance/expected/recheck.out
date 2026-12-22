@@ -1,0 +1,18 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1_begin s1_update s2_update s1_commit s2_select
+step s1_begin: BEGIN;
+step s1_update: UPDATE rechecked SET v = v + 1;
+s2: NOTICE:  evil_eq: operator ===(integer,integer) (role: regress_evil) <- rule _RETURN on view wonderful_rechecked (role: regress_wonderful) <- session (bootstrap superuser)
+s2: NOTICE:  evil_f: session (bootstrap superuser)
+step s2_update: UPDATE wonderful_rechecked SET v = evil_f(v); <waiting ...>
+step s1_commit: COMMIT;
+s2: NOTICE:  evil_eq: operator ===(integer,integer) (role: regress_evil) <- rule _RETURN on view wonderful_rechecked (role: regress_wonderful) <- session (bootstrap superuser)
+s2: NOTICE:  evil_f: session (bootstrap superuser)
+step s2_update: <... completed>
+step s2_select: SELECT k, v FROM rechecked;
+k| v
+-+--
+1|11
+(1 row)
+
