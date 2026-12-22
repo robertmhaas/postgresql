@@ -302,10 +302,17 @@ domain_check_constraint(DomainConstraintState *con, ExprContext *econtext,
 	check_provenances->parent = provenances;
 	check_provenances->parent_index = pidx;
 
-	result = ExecCheck(con->check_exprstate, econtext);
-
-	check_provenances->parent = save_parent;
-	check_provenances->parent_index = save_parent_index;
+	/* The check may run code that gets back here, so always restore. */
+	PG_TRY();
+	{
+		result = ExecCheck(con->check_exprstate, econtext);
+	}
+	PG_FINALLY();
+	{
+		check_provenances->parent = save_parent;
+		check_provenances->parent_index = save_parent_index;
+	}
+	PG_END_TRY();
 
 	return result;
 }
