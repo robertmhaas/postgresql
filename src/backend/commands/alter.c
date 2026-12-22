@@ -830,7 +830,7 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
  * type, the function appropriate to that type is executed.
  */
 ObjectAddress
-ExecAlterOwnerStmt(AlterOwnerStmt *stmt)
+ExecAlterOwnerStmt(AlterOwnerStmt *stmt, Provenances *provenances)
 {
 	Oid			newowner = get_rolespec_oid(stmt->newowner, false);
 
@@ -865,7 +865,7 @@ ExecAlterOwnerStmt(AlterOwnerStmt *stmt)
 
 		case OBJECT_SUBSCRIPTION:
 			return AlterSubscriptionOwner(strVal(stmt->object),
-										  newowner);
+										  newowner, provenances);
 
 			/* Generic cases */
 		case OBJECT_AGGREGATE:

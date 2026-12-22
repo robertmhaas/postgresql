@@ -1621,7 +1621,7 @@ DropOwnedObjects(DropOwnedStmt *stmt)
  * Give the objects owned by a given list of roles away to another user.
  */
 void
-ReassignOwnedObjects(ReassignOwnedStmt *stmt)
+ReassignOwnedObjects(ReassignOwnedStmt *stmt, Provenances *provenances)
 {
 	List	   *role_ids = roleSpecsToIds(stmt->roles);
 	ListCell   *cell;
@@ -1651,7 +1651,7 @@ ReassignOwnedObjects(ReassignOwnedStmt *stmt)
 						   GetUserNameFromId(newrole, false))));
 
 	/* Ok, do it */
-	shdepReassignOwned(role_ids, newrole);
+	shdepReassignOwned(role_ids, newrole, provenances);
 }
 
 /*
