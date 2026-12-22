@@ -1106,7 +1106,8 @@ CREATE INDEX CONCURRENTLY fantastic_index_concurrently
 -- copy is built, its expressions are evaluated with a chain that names the
 -- index they were copied from.  CREATE TABLE LIKE copies an index too, but
 -- builds it on an empty table, so that the expressions are first evaluated
--- as the copy's own.
+-- as the copy's own.  That is so even when someone else's table is copied:
+-- nothing says where alice's index came from.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE INDEX fantastic_parted_idx ON fantastic_parted (evil_immutable(b));
@@ -1116,7 +1117,18 @@ ALTER TABLE fantastic_parted ATTACH PARTITION fantastic_part3
 	FOR VALUES FROM (20) TO (30);
 CREATE TABLE fantastic_index_like (LIKE fantastic_index INCLUDING INDEXES);
 INSERT INTO fantastic_index_like VALUES (1);
+GRANT SELECT ON fantastic_index TO regress_alice;
 RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_index_like (LIKE fantastic_index INCLUDING INDEXES);
+INSERT INTO alice_index_like VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- ALTER TABLE ... ALTER COLUMN ... TYPE builds the table's indexes again,
+-- and evaluates their expressions as it does.
+--
+ALTER TABLE fantastic_index ALTER a TYPE int4 USING a + 0;
 
 --
 -- An exclusion constraint looks for conflicting rows with an operator from

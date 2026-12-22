@@ -1738,7 +1738,8 @@ NOTICE:  evil_immutable: index expressions on prov.fantastic_index_concurrently 
 -- copy is built, its expressions are evaluated with a chain that names the
 -- index they were copied from.  CREATE TABLE LIKE copies an index too, but
 -- builds it on an empty table, so that the expressions are first evaluated
--- as the copy's own.
+-- as the copy's own.  That is so even when someone else's table is copied:
+-- nothing says where alice's index came from.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE INDEX fantastic_parted_idx ON fantastic_parted (evil_immutable(b));
@@ -1756,7 +1757,21 @@ CREATE TABLE fantastic_index_like (LIKE fantastic_index INCLUDING INDEXES);
 INSERT INTO fantastic_index_like VALUES (1);
 NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_idx (role: regress_fantastic) <- session (role: regress_fantastic)
 NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_idx1 (role: regress_fantastic) <- session (role: regress_fantastic)
+GRANT SELECT ON fantastic_index TO regress_alice;
 RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_index_like (LIKE fantastic_index INCLUDING INDEXES);
+INSERT INTO alice_index_like VALUES (1);
+NOTICE:  evil_immutable: index expressions on alice_index_like_evil_immutable_idx (role: regress_alice) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on alice_index_like_evil_immutable_idx1 (role: regress_alice) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- ALTER TABLE ... ALTER COLUMN ... TYPE builds the table's indexes again,
+-- and evaluates their expressions as it does.
+--
+ALTER TABLE fantastic_index ALTER a TYPE int4 USING a + 0;
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_concurrently (role: regress_fantastic) <- session (bootstrap superuser)
 --
 -- An exclusion constraint looks for conflicting rows with an operator from
 -- the index's operator class, on the executor's own account.
@@ -1827,7 +1842,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 127 other objects
+NOTICE:  drop cascades to 128 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1928,6 +1943,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 27 other objects (see server log for list)
+and 28 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
