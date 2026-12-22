@@ -3966,7 +3966,6 @@ NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser
 WARNING:  subscription was created, but is not connected
 HINT:  To initiate replication, you must manually create the replication slot, enable the subscription, and alter the subscription to refresh publications.
 ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
-NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- subscription fantastic_subscription (role: regress_fantastic) <- session (role: regress_fantastic)
 NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- session (role: regress_fantastic)
 DROP SUBSCRIPTION fantastic_subscription;
 NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- subscription fantastic_subscription (role: regress_fantastic) <- session (role: regress_fantastic)
