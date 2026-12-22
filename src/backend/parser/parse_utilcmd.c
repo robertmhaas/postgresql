@@ -2155,7 +2155,7 @@ generateClonedExtStatsStmt(RangeVar *heapRel, Oid heapRelid,
 		char	   *exprsString;
 
 		exprsString = TextDatumGetCString(datum);
-		/* PROVENANCE-TODO: no provenances available?! */
+		/* These are only stored in the new statistics object, not executed. */
 		exprs = (List *) stringToNode(exprsString, -2);
 
 		foreach(lc, exprs)

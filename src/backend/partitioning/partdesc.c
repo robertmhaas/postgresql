@@ -194,8 +194,8 @@ retry:
 			datum = SysCacheGetAttr(RELOID, tuple,
 									Anum_pg_class_relpartbound,
 									&isnull);
+			/* A stored bound holds only Consts: no provenance indexes. */
 			if (!isnull)
-				/* PROVENANCE-TODO: no provenances available?! */
 				boundspec = stringToNode(TextDatumGetCString(datum), -2);
 			ReleaseSysCache(tuple);
 		}
@@ -249,8 +249,8 @@ retry:
 
 				datum = heap_getattr(tuple, Anum_pg_class_relpartbound,
 									 RelationGetDescr(pg_class), &isnull);
+				/* As above, there are no provenance indexes to set. */
 				if (!isnull)
-					/* PROVENANCE-TODO: no provenances available?! */
 					boundspec = stringToNode(TextDatumGetCString(datum), -2);
 			}
 			systable_endscan(scan);

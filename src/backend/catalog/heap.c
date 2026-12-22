@@ -2528,8 +2528,8 @@ AddRelationNewConstraints(Relation rel,
 				 * Here, we assume the parser will only pass us valid CHECK
 				 * expressions, so we do no particular checking.
 				 *
-				 * PROVENANCE-TODO: It is entirely unclear to me what value to
-				 * pass here.
+				 * The expression is only compared and stored here, never
+				 * executed, so its provenance indexes are left as written.
 				 */
 				expr = stringToNode(cdef->cooked_expr, -2);
 			}

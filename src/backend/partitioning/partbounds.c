@@ -5182,7 +5182,7 @@ get_partition_bound_spec(Oid partOid)
 		elog(ERROR, "partition bound for relation %u is null",
 			 partOid);
 
-	/* PROVENANCE-TODO: no provenances available? */
+	/* A stored bound holds only Consts, which have no provenance index. */
 	boundspec = stringToNode(TextDatumGetCString(datum), -2);
 
 	if (!IsA(boundspec, PartitionBoundSpec))

@@ -1642,12 +1642,7 @@ boolvarsel(PlannerInfo *root, Node *arg, int varRelid)
 		Provenances *provenances = planner_lookup_provenances(root, 0);
 		ProvenanceIndex pidx;
 
-		/*
-		 * The equality operator is our own choice.
-		 *
-		 * PROVENANCE-TODO: This should go on top of what led to the variable
-		 * being tested, but we are not told that.
-		 */
+		/* The equality operator is our own choice. */
 		pidx = ProvenanceForSystem(provenances, kind, 0);
 
 		/*

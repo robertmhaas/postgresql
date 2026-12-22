@@ -21599,7 +21599,7 @@ CloneRowTriggersToPartition(Relation parent, Relation partition)
 							 RelationGetDescr(pg_trigger), &isnull);
 		if (!isnull)
 		{
-			/* PROVENANCE-TODO: no provenances available?! */
+			/* This is only stored in the partition's trigger, not executed. */
 			qual = stringToNode(TextDatumGetCString(value), -2);
 			qual = (Node *) map_partition_varattnos((List *) qual, PRS2_OLD_VARNO,
 													partition, parent);

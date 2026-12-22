@@ -1628,8 +1628,8 @@ func_get_detail(List *funcname,
 					Oid			cfuncid;
 
 					/*
-					 * PROVENANCE-TODO: this should pass provenances, and the
-					 * result should be exfiltrated to our caller
+					 * No provenances are needed: we only want to know whether
+					 * there is a coercion, and our caller builds it.
 					 */
 					cpathtype = find_coercion_pathway(targetType, sourceType,
 													  COERCION_EXPLICIT,
@@ -1777,7 +1777,11 @@ func_get_detail(List *funcname,
 			proargdefaults = SysCacheGetAttrNotNull(PROCOID, ftup,
 													Anum_pg_proc_proargdefaults);
 			str = TextDatumGetCString(proargdefaults);
-			/* PROVENANCE-TODO: no provenances available?! */
+
+			/*
+			 * No caller executes these: the parser wants only their types,
+			 * and the planner reads them again when it inserts them.
+			 */
 			defaults = castNode(List, stringToNode(str, -2));
 			pfree(str);
 
