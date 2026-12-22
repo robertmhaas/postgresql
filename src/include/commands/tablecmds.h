@@ -32,7 +32,8 @@ extern ObjectAddress DefineRelation(ParseState *pstate, CreateStmt *stmt,
 									char relkind, Oid ownerId,
 									ObjectAddress *typaddress, const char *queryString);
 
-extern TupleDesc BuildDescForRelation(const List *columns);
+extern TupleDesc BuildDescForRelation(const List *columns,
+									  Provenances *provenances);
 
 extern void RemoveRelations(DropStmt *drop);
 

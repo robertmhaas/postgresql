@@ -127,7 +127,7 @@ DefineVirtualRelation(ParseState *pstate, RangeVar *relation, List *tlist,
 		 * verify that the old column list is an initial prefix of the new
 		 * column list.
 		 */
-		descriptor = BuildDescForRelation(attrList);
+		descriptor = BuildDescForRelation(attrList, pstate->p_provenances);
 		checkViewColumns(descriptor, rel->rd_att);
 
 		/*

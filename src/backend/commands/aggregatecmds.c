@@ -468,7 +468,9 @@ DefineAggregate(ParseState *pstate,
 						   mtransSpace, /* transition space */
 						   initval, /* initial condition */
 						   minitval,	/* initial condition */
-						   proparallel);	/* parallel safe? */
+						   proparallel, /* parallel safe? */
+						   pstate->p_provenances,
+						   pstate->p_pidx);
 }
 
 /*

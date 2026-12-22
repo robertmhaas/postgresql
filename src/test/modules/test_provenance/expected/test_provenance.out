@@ -3858,6 +3858,65 @@ NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_idx (role: 
 NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- A language names its validator and its inline handler, and a type names its
+-- type modifier input function, so a call to any of them has the language or
+-- the type in its chain.  CREATE CONVERSION calls the function it is given,
+-- to see whether it accepts the two encodings.
+--
+CREATE FUNCTION evil_validator(oid) RETURNS void
+	AS 'test_provenance', 'prov_void' LANGUAGE C;
+CREATE FUNCTION evil_inline(internal) RETURNS void
+	AS 'test_provenance', 'prov_void' LANGUAGE C;
+CREATE FUNCTION evil_typmodin(cstring[]) RETURNS int4
+	AS 'test_provenance', 'prov_zero' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_conversion(int4, int4, cstring, internal, int4, bool)
+	RETURNS int4 AS 'test_provenance', 'prov_zero' LANGUAGE C STRICT;
+ALTER FUNCTION evil_validator(oid) OWNER TO regress_evil;
+ALTER FUNCTION evil_inline(internal) OWNER TO regress_evil;
+ALTER FUNCTION evil_typmodin(cstring[]) OWNER TO regress_evil;
+ALTER FUNCTION evil_conversion(int4, int4, cstring, internal, int4, bool)
+	OWNER TO regress_evil;
+CREATE TRUSTED LANGUAGE wonderful_language HANDLER plpgsql_call_handler
+	INLINE evil_inline VALIDATOR evil_validator;
+ALTER LANGUAGE wonderful_language OWNER TO regress_wonderful;
+CREATE TYPE evil_modified;
+CREATE FUNCTION evil_modified_in(cstring) RETURNS evil_modified
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  return type evil_modified is only a shell
+CREATE FUNCTION evil_modified_out(evil_modified) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  argument type evil_modified is only a shell
+LINE 1: CREATE FUNCTION evil_modified_out(evil_modified) RETURNS cst...
+                                          ^
+CREATE TYPE evil_modified (input = evil_modified_in,
+						   output = evil_modified_out,
+						   typmod_in = evil_typmodin, like = int4);
+ALTER TYPE evil_modified OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+CREATE FUNCTION alice_validated() RETURNS int4 LANGUAGE wonderful_language
+	AS 'BEGIN RETURN 1; END';
+NOTICE:  evil_validator: language wonderful_language (role: regress_wonderful) <- session (role: regress_alice)
+DO LANGUAGE wonderful_language 'ignored';
+NOTICE:  evil_inline: language wonderful_language (role: regress_wonderful) <- session (role: regress_alice)
+SELECT NULL::evil_modified(3);
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: SELECT NULL::evil_modified(3);
+                     ^
+ evil_modified 
+---------------
+ 
+(1 row)
+
+CREATE TABLE alice_modified (m evil_modified(3));
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: CREATE TABLE alice_modified (m evil_modified(3));
+                                       ^
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+CREATE CONVERSION alice_conversion FOR 'LATIN1' TO 'UTF8'
+	FROM evil_conversion;
+NOTICE:  evil_conversion: session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3965,6 +4024,7 @@ SELECT describe_kinds();
  index expressions on relation with OID 1+
  index predicate of relation with OID 1  +
  parent table with OID 1                 +
+ language with OID 1                     +
  materialized view with OID 1            +
  operator class with OID 1               +
  operator with OID 1                     +
@@ -3998,7 +4058,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 277 other objects
+NOTICE:  drop cascades to 288 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4099,6 +4159,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 177 other objects (see server log for list)
+and 188 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

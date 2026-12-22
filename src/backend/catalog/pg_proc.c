@@ -123,7 +123,9 @@ ProcedureCreate(const char *procedureName,
 				Datum proconfig,
 				Oid prosupport,
 				float4 procost,
-				float4 prorows)
+				float4 prorows,
+				Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	Oid			retval;
 	int			parameterCount;
@@ -723,6 +725,9 @@ ProcedureCreate(const char *procedureName,
 	{
 		ArrayType  *set_items = NULL;
 		int			save_nestlevel = 0;
+		HeapTuple	languageTuple;
+		Form_pg_language languageStruct;
+		FmgrInfo	flinfo;
 
 		/* Advance command counter so new tuple can be seen by validator */
 		CommandCounterIncrement();
@@ -750,7 +755,23 @@ ProcedureCreate(const char *procedureName,
 			}
 		}
 
-		OidFunctionCall1(languageValidator, ObjectIdGetDatum(retval));
+		/*
+		 * The validator is called because the language names it.  Keep that
+		 * out of the caller's provenances, which nothing else here adds to.
+		 */
+		provenances = InitProvenances(provenances, pidx);
+		languageTuple = SearchSysCache1(LANGOID,
+										ObjectIdGetDatum(languageObjectId));
+		if (!HeapTupleIsValid(languageTuple))
+			elog(ERROR, "cache lookup failed for language %u",
+				 languageObjectId);
+		languageStruct = (Form_pg_language) GETSTRUCT(languageTuple);
+		pidx = ProvenanceForLanguage(provenances, languageObjectId,
+									 languageStruct->lanowner, 0);
+		ReleaseSysCache(languageTuple);
+
+		fmgr_info(languageValidator, &flinfo, provenances, pidx);
+		FunctionCall1(&flinfo, ObjectIdGetDatum(retval));
 
 		if (set_items)
 			AtEOXact_GUC(true, save_nestlevel);

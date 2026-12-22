@@ -23,6 +23,7 @@
 #include "catalog/pg_constraint_d.h"
 #include "catalog/pg_event_trigger_d.h"
 #include "catalog/pg_foreign_server_d.h"
+#include "catalog/pg_language_d.h"
 #include "catalog/pg_opclass_d.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_opfamily_d.h"
@@ -1246,6 +1247,7 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_EVENT_TRIGGER:
 		case PROVENANCE_FOREIGN_SERVER:
 		case PROVENANCE_FUNCTION:
+		case PROVENANCE_LANGUAGE:
 		case PROVENANCE_OPCLASS:
 		case PROVENANCE_OPERATOR:
 		case PROVENANCE_OPFAMILY:
@@ -1390,6 +1392,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_FUNCTION:
 			class_id = ProcedureRelationId;
 			break;
+		case PROVENANCE_LANGUAGE:
+			class_id = LanguageRelationId;
+			break;
 		case PROVENANCE_OPCLASS:
 			class_id = OperatorClassRelationId;
 			break;
@@ -1451,6 +1456,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 							object_id);
 		case PROVENANCE_FUNCTION:
 			return psprintf(_("function with OID %u"),
+							object_id);
+		case PROVENANCE_LANGUAGE:
+			return psprintf(_("language with OID %u"),
 							object_id);
 		case PROVENANCE_OPCLASS:
 			return psprintf(_("operator class with OID %u"),

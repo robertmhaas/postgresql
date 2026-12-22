@@ -22,6 +22,10 @@
 #include "catalog/pg_proc_d.h"	/* IWYU pragma: export */
 #include "nodes/pg_list.h"
 
+/* avoid including provenance.h here */
+typedef struct Provenances Provenances;
+typedef int ProvenanceIndex;
+
 /* ----------------
  *		pg_proc definition.  cpp turns this into
  *		typedef struct FormData_pg_proc
@@ -219,7 +223,9 @@ extern ObjectAddress ProcedureCreate(const char *procedureName,
 									 Datum proconfig,
 									 Oid prosupport,
 									 float4 procost,
-									 float4 prorows);
+									 float4 prorows,
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 
 extern bool function_parse_error_transpose(const char *prosrc);
 

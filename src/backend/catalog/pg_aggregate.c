@@ -74,7 +74,9 @@ AggregateCreate(const char *aggName,
 				int32 aggmTransSpace,
 				const char *agginitval,
 				const char *aggminitval,
-				char proparallel)
+				char proparallel,
+				Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	Relation	aggdesc;
 	HeapTuple	tup;
@@ -641,7 +643,9 @@ AggregateCreate(const char *aggName,
 							 PointerGetDatum(NULL), /* proconfig */
 							 InvalidOid,	/* no prosupport */
 							 1, /* procost */
-							 0);	/* prorows */
+							 0, /* prorows */
+							 provenances,
+							 pidx);
 	procOid = myself.objectId;
 
 	/*

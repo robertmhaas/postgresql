@@ -19,7 +19,8 @@
 typedef struct AttrMap AttrMap; /* avoid including attmap.h here */
 
 
-extern List *transformCreateStmt(CreateStmt *stmt, const char *queryString);
+extern List *transformCreateStmt(CreateStmt *stmt, const char *queryString,
+								 Provenances *provenances);
 extern AlterTableStmt *transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 											   const char *queryString,
 											   List **beforeStmts,

@@ -47,6 +47,8 @@
 PG_MODULE_MAGIC;
 
 PG_FUNCTION_INFO_V1(prov_datum);
+PG_FUNCTION_INFO_V1(prov_void);
+PG_FUNCTION_INFO_V1(prov_zero);
 PG_FUNCTION_INFO_V1(prov_int4);
 PG_FUNCTION_INFO_V1(prov_int4_diff);
 PG_FUNCTION_INFO_V1(prov_int4_eq);
@@ -103,6 +105,27 @@ prov_datum(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	PG_RETURN_DATUM(PG_GETARG_DATUM(0));
+}
+
+/*
+ * Report and do nothing, for use as a validator or an inline handler.
+ */
+Datum
+prov_void(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_VOID();
+}
+
+/*
+ * Report and return zero, for use as a type modifier input function or an
+ * encoding conversion function.
+ */
+Datum
+prov_zero(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_INT32(0);
 }
 
 /*

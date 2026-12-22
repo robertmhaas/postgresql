@@ -17,7 +17,9 @@
 
 #include "catalog/objectaddress.h"
 #include "nodes/parsenodes.h"
+#include "parser/parse_node.h"
 
-extern ObjectAddress CreateConversionCommand(CreateConversionStmt *stmt);
+extern ObjectAddress CreateConversionCommand(ParseState *pstate,
+											 CreateConversionStmt *stmt);
 
 #endif							/* CONVERSIONCMDS_H */

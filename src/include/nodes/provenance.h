@@ -97,6 +97,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_INDEX_EXPRESSION,	/* pg_index.indxexprs */
 	PROVENANCE_INDEX_PREDICATE, /* pg_index.indpred */
 	PROVENANCE_INHERITANCE_PARENT,	/* pg_inherits.inhparent */
+	PROVENANCE_LANGUAGE,		/* pg_language */
 	PROVENANCE_MATERIALIZED_VIEW,	/* pg_class with RELKIND_MATVIEW */
 	PROVENANCE_OPCLASS,			/* pg_opclass */
 	PROVENANCE_OPERATOR,		/* pg_operator */
@@ -389,6 +390,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 #define ProvenanceForInheritanceParent(provenances, rel, pidx) \
 	GetProvenance((provenances), PROVENANCE_INHERITANCE_PARENT, \
 				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
+#define ProvenanceForLanguage(provenances, oid, owner, pidx) \
+	GetProvenance((provenances), PROVENANCE_LANGUAGE, \
+				  (oid), (owner), (pidx))
 #define ProvenanceForMaterializedView(provenances, rel, pidx) \
 	GetProvenance((provenances), PROVENANCE_MATERIALIZED_VIEW, \
 				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))

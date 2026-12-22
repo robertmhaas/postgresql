@@ -160,7 +160,8 @@ static Const *transformPartitionBoundValue(ParseState *pstate, Node *val,
  *	  - thomas 1997-12-02
  */
 List *
-transformCreateStmt(CreateStmt *stmt, const char *queryString)
+transformCreateStmt(CreateStmt *stmt, const char *queryString,
+					Provenances *provenances)
 {
 	ParseState *pstate;
 	CreateStmtContext cxt;
@@ -174,6 +175,7 @@ transformCreateStmt(CreateStmt *stmt, const char *queryString)
 	/* Set up pstate */
 	pstate = make_parsestate(NULL);
 	pstate->p_sourcetext = queryString;
+	pstate->p_provenances = provenances;
 
 	/*
 	 * Look up the creation namespace.  This also checks permissions on the

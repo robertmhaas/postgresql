@@ -113,11 +113,15 @@ Oid			binary_upgrade_next_mrng_array_pg_type_oid = InvalidOid;
 
 static void makeRangeConstructors(const char *name, Oid namespace,
 								  Oid rangeOid, Oid subtype,
-								  Oid *rangeConstruct2_p, Oid *rangeConstruct3_p);
+								  Oid *rangeConstruct2_p, Oid *rangeConstruct3_p,
+								  Provenances *provenances,
+								  ProvenanceIndex pidx);
 static void makeMultirangeConstructors(const char *name, Oid namespace,
 									   Oid multirangeOid, Oid rangeOid,
 									   Oid rangeArrayOid,
-									   Oid *mltrngConstruct0_p, Oid *mltrngConstruct1_p, Oid *mltrngConstruct2_p);
+									   Oid *mltrngConstruct0_p, Oid *mltrngConstruct1_p, Oid *mltrngConstruct2_p,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 static Oid	findTypeInputFunction(List *procname, Oid typeOid);
 static Oid	findTypeOutputFunction(List *procname, Oid typeOid);
 static Oid	findTypeReceiveFunction(List *procname, Oid typeOid);
@@ -1764,10 +1768,12 @@ DefineRange(ParseState *pstate, CreateRangeStmt *stmt)
 
 	/* And create the constructor functions for this range type */
 	makeRangeConstructors(typeName, typeNamespace, typoid, rangeSubtype,
-						  &rangeConstruct2Oid, &rangeConstruct3Oid);
+						  &rangeConstruct2Oid, &rangeConstruct3Oid,
+						  pstate->p_provenances, pstate->p_pidx);
 	makeMultirangeConstructors(multirangeTypeName, typeNamespace,
 							   multirangeOid, typoid, rangeArrayOid,
-							   &mltrngConstruct0Oid, &mltrngConstruct1Oid, &mltrngConstruct2Oid);
+							   &mltrngConstruct0Oid, &mltrngConstruct1Oid, &mltrngConstruct2Oid,
+							   pstate->p_provenances, pstate->p_pidx);
 	castFuncOid = mltrngConstruct1Oid;
 
 	/* Create the entry in pg_range */
@@ -1801,7 +1807,8 @@ DefineRange(ParseState *pstate, CreateRangeStmt *stmt)
 static void
 makeRangeConstructors(const char *name, Oid namespace,
 					  Oid rangeOid, Oid subtype,
-					  Oid *rangeConstruct2_p, Oid *rangeConstruct3_p)
+					  Oid *rangeConstruct2_p, Oid *rangeConstruct3_p,
+					  Provenances *provenances, ProvenanceIndex pidx)
 {
 	static const char *const prosrc[2] = {"range_constructor2",
 	"range_constructor3"};
@@ -1854,7 +1861,9 @@ makeRangeConstructors(const char *name, Oid namespace,
 								 PointerGetDatum(NULL), /* proconfig */
 								 InvalidOid,	/* prosupport */
 								 1.0,	/* procost */
-								 0.0);	/* prorows */
+								 0.0,	/* prorows */
+								 provenances,
+								 pidx);
 
 		/*
 		 * Make the constructors internally-dependent on the range type so
@@ -1882,7 +1891,8 @@ makeRangeConstructors(const char *name, Oid namespace,
 static void
 makeMultirangeConstructors(const char *name, Oid namespace,
 						   Oid multirangeOid, Oid rangeOid, Oid rangeArrayOid,
-						   Oid *mltrngConstruct0_p, Oid *mltrngConstruct1_p, Oid *mltrngConstruct2_p)
+						   Oid *mltrngConstruct0_p, Oid *mltrngConstruct1_p, Oid *mltrngConstruct2_p,
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	ObjectAddress myself,
 				referenced;
@@ -1925,7 +1935,9 @@ makeMultirangeConstructors(const char *name, Oid namespace,
 							 PointerGetDatum(NULL), /* proconfig */
 							 InvalidOid,	/* prosupport */
 							 1.0,	/* procost */
-							 0.0);	/* prorows */
+							 0.0,	/* prorows */
+							 provenances,
+							 pidx);
 
 	/*
 	 * Make the constructor internally-dependent on the multirange type so
@@ -1971,7 +1983,9 @@ makeMultirangeConstructors(const char *name, Oid namespace,
 							 PointerGetDatum(NULL), /* proconfig */
 							 InvalidOid,	/* prosupport */
 							 1.0,	/* procost */
-							 0.0);	/* prorows */
+							 0.0,	/* prorows */
+							 provenances,
+							 pidx);
 	/* ditto */
 	recordDependencyOn(&myself, &referenced, DEPENDENCY_INTERNAL);
 	*mltrngConstruct1_p = myself.objectId;
@@ -2010,7 +2024,9 @@ makeMultirangeConstructors(const char *name, Oid namespace,
 							 PointerGetDatum(NULL), /* proconfig */
 							 InvalidOid,	/* prosupport */
 							 1.0,	/* procost */
-							 0.0);	/* prorows */
+							 0.0,	/* prorows */
+							 provenances,
+							 pidx);
 	/* ditto */
 	recordDependencyOn(&myself, &referenced, DEPENDENCY_INTERNAL);
 	*mltrngConstruct2_p = myself.objectId;

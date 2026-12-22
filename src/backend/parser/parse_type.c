@@ -19,6 +19,7 @@
 #include "catalog/pg_type.h"
 #include "lib/stringinfo.h"
 #include "nodes/makefuncs.h"
+#include "nodes/provenance.h"
 #include "parser/parse_type.h"
 #include "parser/parser.h"
 #include "utils/array.h"
@@ -331,8 +332,13 @@ typenameTypeIdAndMod(ParseState *pstate, const TypeName *typeName,
 static int32
 typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 {
+	Form_pg_type typform = (Form_pg_type) GETSTRUCT(typ);
 	int32		result;
 	Oid			typmodin;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+	int			saved_length;
+	FmgrInfo	flinfo;
 	Datum	   *datums;
 	int			n;
 	ListCell   *l;
@@ -416,8 +422,31 @@ typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 	/* arrange to report location if type's typmodin function fails */
 	setup_parser_errposition_callback(&pcbstate, pstate, typeName->location);
 
-	result = DatumGetInt32(OidFunctionCall1(typmodin,
-											PointerGetDatum(arrtypmod)));
+	/*
+	 * The function is called for its type, on behalf of whatever named the
+	 * type.  Nothing else will refer to the type's entry, so remove it again
+	 * if it is new.
+	 */
+	if (pstate != NULL && pstate->p_provenances != NULL)
+	{
+		provenances = pstate->p_provenances;
+		pidx = pstate->p_pidx;
+	}
+	else
+	{
+		provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_PARSER);
+		pidx = 0;
+	}
+	saved_length = provenances->length;
+	pidx = ProvenanceForType(provenances, typform->oid, typform->typowner,
+							 pidx);
+	fmgr_info(typmodin, &flinfo, provenances, pidx);
+
+	result = DatumGetInt32(FunctionCall1(&flinfo,
+										 PointerGetDatum(arrtypmod)));
+
+	if (pidx == saved_length)
+		RemoveLastProvenance(provenances, pidx);
 
 	cancel_parser_errposition_callback(&pcbstate);
 

@@ -1304,7 +1304,9 @@ CreateFunction(ParseState *pstate, CreateFunctionStmt *stmt)
 						   PointerGetDatum(proconfig),
 						   prosupport,
 						   procost,
-						   prorows);
+						   prorows,
+						   pstate->p_provenances,
+						   pstate->p_pidx);
 }
 
 /*
@@ -2090,6 +2092,9 @@ void
 ExecuteDoStmt(ParseState *pstate, DoStmt *stmt, bool atomic)
 {
 	InlineCodeBlock *codeblock = makeNode(InlineCodeBlock);
+	Provenances *handler_provenances;
+	ProvenanceIndex language_pidx;
+	FmgrInfo	flinfo;
 	ListCell   *arg;
 	DefElem    *as_item = NULL;
 	DefElem    *language_item = NULL;
@@ -2148,6 +2153,16 @@ ExecuteDoStmt(ParseState *pstate, DoStmt *stmt, bool atomic)
 	codeblock->atomic = atomic;
 	codeblock->provenances = pstate->p_provenances;
 
+	/*
+	 * The handler is called because the language names it, which is no part
+	 * of how the code block's own statements come to run.
+	 */
+	handler_provenances = InitProvenances(pstate->p_provenances,
+										  pstate->p_pidx);
+	language_pidx = ProvenanceForLanguage(handler_provenances,
+										  languageStruct->oid,
+										  languageStruct->lanowner, 0);
+
 	if (languageStruct->lanpltrusted)
 	{
 		/* if trusted language, need USAGE privilege */
@@ -2178,7 +2193,8 @@ ExecuteDoStmt(ParseState *pstate, DoStmt *stmt, bool atomic)
 	ReleaseSysCache(languageTuple);
 
 	/* execute the inline handler */
-	OidFunctionCall1(laninline, PointerGetDatum(codeblock));
+	fmgr_info(laninline, &flinfo, handler_provenances, language_pidx);
+	FunctionCall1(&flinfo, PointerGetDatum(codeblock));
 }
 
 /*

@@ -30,8 +30,9 @@
  * CREATE CONVERSION
  */
 ObjectAddress
-CreateConversionCommand(CreateConversionStmt *stmt)
+CreateConversionCommand(ParseState *pstate, CreateConversionStmt *stmt)
 {
+	FmgrInfo	flinfo;
 	Oid			namespaceId;
 	char	   *conversion_name;
 	AclResult	aclresult;
@@ -108,13 +109,14 @@ CreateConversionCommand(CreateConversionStmt *stmt)
 	 * string; the conversion function should throw an error if it can't
 	 * perform the requested conversion.
 	 */
-	funcresult = OidFunctionCall6(funcoid,
-								  Int32GetDatum(from_encoding),
-								  Int32GetDatum(to_encoding),
-								  CStringGetDatum(""),
-								  CStringGetDatum(result),
-								  Int32GetDatum(0),
-								  BoolGetDatum(false));
+	fmgr_info(funcoid, &flinfo, pstate->p_provenances, pstate->p_pidx);
+	funcresult = FunctionCall6(&flinfo,
+							   Int32GetDatum(from_encoding),
+							   Int32GetDatum(to_encoding),
+							   CStringGetDatum(""),
+							   CStringGetDatum(result),
+							   Int32GetDatum(0),
+							   BoolGetDatum(false));
 
 	/*
 	 * The function should return 0 for empty input. Might as well check that,

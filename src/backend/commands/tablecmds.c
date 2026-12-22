@@ -1089,7 +1089,7 @@ DefineRelation(ParseState *pstate, CreateStmt *stmt, char relkind, Oid ownerId,
 	 * not default values, NOT NULL or CHECK constraints; we handle those
 	 * below.
 	 */
-	descriptor = BuildDescForRelation(stmt->tableElts);
+	descriptor = BuildDescForRelation(stmt->tableElts, provenances);
 
 	/*
 	 * Find columns with default values and prepare for insertion of the
@@ -1501,8 +1501,9 @@ DefineRelation(ParseState *pstate, CreateStmt *stmt, char relkind, Oid ownerId,
  * the relcache.
  */
 TupleDesc
-BuildDescForRelation(const List *columns)
+BuildDescForRelation(const List *columns, Provenances *provenances)
 {
+	ParseState *pstate = NULL;
 	int			natts;
 	AttrNumber	attnum;
 	ListCell   *l;
@@ -1512,6 +1513,13 @@ BuildDescForRelation(const List *columns)
 	int32		atttypmod;
 	Oid			attcollation;
 	int			attdim;
+
+	/* dummy parse state to carry provenances */
+	if (provenances != NULL)
+	{
+		pstate = make_parsestate(NULL);
+		pstate->p_provenances = provenances;
+	}
 
 	/*
 	 * allocate a new tuple descriptor
@@ -1535,7 +1543,7 @@ BuildDescForRelation(const List *columns)
 		attnum++;
 
 		attname = entry->colname;
-		typenameTypeIdAndMod(NULL, entry->typeName, &atttypid, &atttypmod);
+		typenameTypeIdAndMod(pstate, entry->typeName, &atttypid, &atttypmod);
 
 		aclresult = object_aclcheck(TypeRelationId, atttypid, GetUserId(), ACL_USAGE);
 		if (aclresult != ACLCHECK_OK)
@@ -7619,7 +7627,7 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 	/*
 	 * Construct new attribute's pg_attribute entry.
 	 */
-	tupdesc = BuildDescForRelation(list_make1(colDef));
+	tupdesc = BuildDescForRelation(list_make1(colDef), provenances);
 
 	attribute = TupleDescAttr(tupdesc, 0);
 
@@ -23216,7 +23224,7 @@ createPartitionTable(List **wqueue, RangeVar *newPartName,
 	colList = getAttributesList(parent_rel);
 
 	/* Create a tuple descriptor from the relation schema. */
-	descriptor = BuildDescForRelation(colList);
+	descriptor = BuildDescForRelation(colList, NULL);
 
 	/* Look up the access method for the new relation. */
 	relamId = (parent_relform->relam != InvalidOid) ? parent_relform->relam : HEAP_TABLE_AM_OID;

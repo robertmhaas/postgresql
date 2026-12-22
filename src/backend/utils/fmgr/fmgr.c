@@ -319,6 +319,17 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 		case PROVENANCE_PARTITION_KEY:
 			classid = RelationRelationId;
 			break;
+		case PROVENANCE_LANGUAGE:
+			tuple = SearchSysCache1(LANGOID, ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_language lang = (Form_pg_language) GETSTRUCT(tuple);
+
+				result = (lang->laninline == functionId ||
+						  lang->lanvalidator == functionId);
+				ReleaseSysCache(tuple);
+			}
+			break;
 		case PROVENANCE_OPERATOR:
 			tuple = SearchSysCache1(OPEROID, ObjectIdGetDatum(object));
 			if (HeapTupleIsValid(tuple))

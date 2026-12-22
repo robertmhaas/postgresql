@@ -2460,6 +2460,48 @@ INSERT INTO fantastic_copied VALUES (2, 1);
 RESET SESSION AUTHORIZATION;
 
 --
+-- A language names its validator and its inline handler, and a type names its
+-- type modifier input function, so a call to any of them has the language or
+-- the type in its chain.  CREATE CONVERSION calls the function it is given,
+-- to see whether it accepts the two encodings.
+--
+CREATE FUNCTION evil_validator(oid) RETURNS void
+	AS 'test_provenance', 'prov_void' LANGUAGE C;
+CREATE FUNCTION evil_inline(internal) RETURNS void
+	AS 'test_provenance', 'prov_void' LANGUAGE C;
+CREATE FUNCTION evil_typmodin(cstring[]) RETURNS int4
+	AS 'test_provenance', 'prov_zero' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_conversion(int4, int4, cstring, internal, int4, bool)
+	RETURNS int4 AS 'test_provenance', 'prov_zero' LANGUAGE C STRICT;
+ALTER FUNCTION evil_validator(oid) OWNER TO regress_evil;
+ALTER FUNCTION evil_inline(internal) OWNER TO regress_evil;
+ALTER FUNCTION evil_typmodin(cstring[]) OWNER TO regress_evil;
+ALTER FUNCTION evil_conversion(int4, int4, cstring, internal, int4, bool)
+	OWNER TO regress_evil;
+CREATE TRUSTED LANGUAGE wonderful_language HANDLER plpgsql_call_handler
+	INLINE evil_inline VALIDATOR evil_validator;
+ALTER LANGUAGE wonderful_language OWNER TO regress_wonderful;
+CREATE TYPE evil_modified;
+CREATE FUNCTION evil_modified_in(cstring) RETURNS evil_modified
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_modified_out(evil_modified) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+CREATE TYPE evil_modified (input = evil_modified_in,
+						   output = evil_modified_out,
+						   typmod_in = evil_typmodin, like = int4);
+ALTER TYPE evil_modified OWNER TO regress_evil;
+
+SET SESSION AUTHORIZATION regress_alice;
+CREATE FUNCTION alice_validated() RETURNS int4 LANGUAGE wonderful_language
+	AS 'BEGIN RETURN 1; END';
+DO LANGUAGE wonderful_language 'ignored';
+SELECT NULL::evil_modified(3);
+CREATE TABLE alice_modified (m evil_modified(3));
+CREATE CONVERSION alice_conversion FOR 'LATIN1' TO 'UTF8'
+	FROM evil_conversion;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

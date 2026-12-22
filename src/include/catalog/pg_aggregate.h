@@ -24,6 +24,10 @@
 #include "catalog/objectaddress.h"
 #include "nodes/pg_list.h"
 
+/* avoid including provenance.h here */
+typedef struct Provenances Provenances;
+typedef int ProvenanceIndex;
+
 /* ----------------------------------------------------------------
  *		pg_aggregate definition.
  *		cpp turns this into typedef struct FormData_pg_aggregate
@@ -181,6 +185,8 @@ extern ObjectAddress AggregateCreate(const char *aggName,
 									 int32 aggmTransSpace,
 									 const char *agginitval,
 									 const char *aggminitval,
-									 char proparallel);
+									 char proparallel,
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 
 #endif							/* PG_AGGREGATE_H */

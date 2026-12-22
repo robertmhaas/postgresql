@@ -1147,7 +1147,8 @@ ProcessUtilitySlow(ParseState *pstate,
 
 					/* Run parse analysis ... */
 					stmts = transformCreateStmt((CreateStmt *) parsetree,
-												queryString);
+												queryString,
+												pstate->p_provenances);
 
 					/*
 					 * ... and do it.  We can't use foreach() because we may
@@ -1737,7 +1738,8 @@ ProcessUtilitySlow(ParseState *pstate,
 				break;
 
 			case T_CreateConversionStmt:
-				address = CreateConversionCommand((CreateConversionStmt *) parsetree);
+				address = CreateConversionCommand(pstate,
+												  (CreateConversionStmt *) parsetree);
 				break;
 
 			case T_CreateCastStmt:
