@@ -4317,16 +4317,17 @@ QUERY:  NULL::evil_modified(3) IS NULL
 
 RESET SESSION AUTHORIZATION;
 --
--- An extension's script is read from a file on the server.  This one calls
--- evil's function, and it is trusted, so alice can create it too.
+-- An extension's script is read from a file on the server, so what it runs
+-- has a chain that ends there, whoever asked for the extension.  This one
+-- calls evil's function, and it is trusted, so alice can create it too.
 --
 CREATE EXTENSION test_provenance_script;
-NOTICE:  evil_f: filesystem (bootstrap superuser) <- session (bootstrap superuser)
+NOTICE:  evil_f: extension script (bootstrap superuser)
 DROP EXTENSION test_provenance_script;
 GRANT CREATE ON DATABASE :DBNAME TO regress_alice;
 SET SESSION AUTHORIZATION regress_alice;
 CREATE EXTENSION test_provenance_script;
-NOTICE:  evil_f: filesystem (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_f: extension script (bootstrap superuser)
 RESET SESSION AUTHORIZATION;
 DROP EXTENSION test_provenance_script;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_alice;
@@ -4430,7 +4431,6 @@ SELECT describe_kinds();
  column property of relation with OID 1  +
  constraint with OID 1                   +
  event trigger with OID 1                +
- filesystem                              +
  foreign-data wrapper with OID 1         +
  foreign server with OID 1               +
  foreign table with OID 1                +
@@ -4456,6 +4456,7 @@ SELECT describe_kinds();
  system catalog access                   +
  encoding conversion                     +
  executor                                +
+ extension script                        +
  foreign-data wrapper handler            +
  index access method                     +
  index access method handler             +

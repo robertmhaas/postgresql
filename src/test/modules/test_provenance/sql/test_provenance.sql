@@ -2706,8 +2706,9 @@ RESET SESSION AUTHORIZATION;
 
 
 --
--- An extension's script is read from a file on the server.  This one calls
--- evil's function, and it is trusted, so alice can create it too.
+-- An extension's script is read from a file on the server, so what it runs
+-- has a chain that ends there, whoever asked for the extension.  This one
+-- calls evil's function, and it is trusted, so alice can create it too.
 --
 CREATE EXTENSION test_provenance_script;
 DROP EXTENSION test_provenance_script;

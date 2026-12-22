@@ -1159,9 +1159,7 @@ execute_sql_string(const char *sql, const char *filename)
 
 		/* extension script source is ultimately trusted */
 		provenances =
-			InitProvenancesForCache(PROVENANCE_FILESYSTEM,
-									InvalidOid,
-									BOOTSTRAP_SUPERUSERID);
+			InitProvenancesForSystem(PROVENANCE_SYSTEM_EXTENSION_SCRIPT);
 		stmt_list =
 			pg_analyze_and_rewrite_fixedparams(parsetree,
 											   sql,

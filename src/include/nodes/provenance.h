@@ -67,8 +67,7 @@
  * which is at issue.
  *
  * A few of these provenance kinds do not correspond to catalog objects at all.
- * In particular, PROVENANCE_SESSION is for top-level user inputs, and
- * PROVENANCE_FILESYSTEM is for queries read from disk.
+ * In particular, PROVENANCE_SESSION is for top-level user inputs.
  *
  * The PROVENANCE_SYSTEM_* kinds are system provenances. They label something
  * that originates from C code and the trusted computing base, and each is
@@ -89,7 +88,6 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_COLUMN,			/* pg_class, but per-column property */
 	PROVENANCE_CONSTRAINT,		/* pg_constraint */
 	PROVENANCE_EVENT_TRIGGER,	/* pg_event_trigger */
-	PROVENANCE_FILESYSTEM,		/* server filesystem */
 	PROVENANCE_FOREIGN_DATA_WRAPPER,	/* pg_foreign_data_wrapper */
 	PROVENANCE_FOREIGN_SERVER,	/* pg_foreign_server */
 	PROVENANCE_FOREIGN_TABLE,	/* pg_class with RELKIND_FOREIGN_TABLE */
@@ -115,6 +113,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SYSTEM_CATALOG,	/* called to look in a system catalog */
 	PROVENANCE_SYSTEM_ENCODING_CONVERSION,	/* converts encodings */
 	PROVENANCE_SYSTEM_EXECUTOR, /* chosen by the executor */
+	PROVENANCE_SYSTEM_EXTENSION_SCRIPT, /* run by an extension's script */
 	PROVENANCE_SYSTEM_FOREIGN_DATA_WRAPPER_HANDLER, /* called as an FDW
 													 * handler */
 	PROVENANCE_SYSTEM_INDEX_AM, /* chosen by an index access method */
@@ -168,7 +167,7 @@ typedef Oid ProvenanceOwner;
  *
  * prov_object_id is the OID of the relevant catalog entry (e.g. a pg_proc
  * OID for PROVENANCE_FUNCTION, a pg_class OID for relation-based kinds).
- * For PROVENANCE_SESSION and PROVENANCE_FILESYSTEM, it is InvalidOid.
+ * For PROVENANCE_SESSION and the system provenances, it is InvalidOid.
  *
  * prov_role_id is the OID of the PostgreSQL role that we judge to be in
  * control of that origin.
@@ -371,9 +370,6 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 #define ProvenanceForEventTrigger(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_EVENT_TRIGGER, \
 				  (oid), (owner), (pidx))
-#define ProvenanceForFileSystem(provenances, pidx) \
-	GetProvenance((provenances), PROVENANCE_FILESYSTEM, \
-				  InvalidOid, BOOTSTRAP_SUPERUSERID, pidx)
 #define ProvenanceForForeignDataWrapper(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_FOREIGN_DATA_WRAPPER, \
 				  (oid), (owner), (pidx))
