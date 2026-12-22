@@ -134,7 +134,6 @@ static Oid	findRangeSubOpclass(List *opcname, Oid subtype);
 static Oid	findRangeCanonicalFunction(List *procname, Oid typeOid);
 static Oid	findRangeSubtypeDiffFunction(List *procname, Oid subtype);
 static void validateDomainCheckConstraint(Oid domainoid, Expr *expr,
-										  LOCKMODE lockmode,
 										  Provenances *provenances);
 static void validateDomainNotNullConstraint(Oid domainoid);
 static List *get_rels_with_domain(Oid domainOid, LOCKMODE lockmode);
@@ -3043,8 +3042,7 @@ AlterDomainAddConstraint(List *names, Node *newConstraint,
 		{
 			Provenances *exec_provenances = copyObject(provenances);
 
-			validateDomainCheckConstraint(domainoid, expr, ShareLock,
-										  exec_provenances);
+			validateDomainCheckConstraint(domainoid, expr, exec_provenances);
 		}
 
 		/*
@@ -3176,14 +3174,8 @@ AlterDomainValidateConstraint(List *names, const char *constrName,
 		pidx = ProvenanceForConstraint(exec_provenances, con->oid,
 									   typTup->typowner, 0);
 
-		/*
-		 * Locking related relations with ShareUpdateExclusiveLock is ok
-		 * because not-yet-valid constraints are still enforced against
-		 * concurrent inserts or updates.
-		 */
 		validateDomainCheckConstraint(domainoid,
 									  (Expr *) stringToNode(conbin, pidx),
-									  ShareUpdateExclusiveLock,
 									  exec_provenances);
 
 		/*
@@ -3280,19 +3272,12 @@ validateDomainNotNullConstraint(Oid domainoid)
  * Verify that all columns currently using the domain satisfy the given check
  * constraint expression.
  *
- * It is used to validate existing constraints and to add newly created check
- * constraints to a domain.
- *
- * The lockmode is used for relations using the domain.  It should be
- * ShareLock when adding a new constraint to domain.  It can be
- * ShareUpdateExclusiveLock when validating an existing constraint.
- *
  * The supplied provenances object should be the correct execution context
  * for the constraint expression.
  */
 static void
 validateDomainCheckConstraint(Oid domainoid, Expr *expr,
-							  LOCKMODE lockmode, Provenances *provenances)
+							  Provenances *provenances)
 {
 	List	   *rels;
 	ListCell   *rt;
@@ -3309,7 +3294,9 @@ validateDomainCheckConstraint(Oid domainoid, Expr *expr,
 	exprstate = ExecPrepareExpr(expr, estate);
 
 	/* Fetch relation list with attributes based on this domain */
-	rels = get_rels_with_domain(domainoid, lockmode);
+	/* ShareLock is sufficient to prevent concurrent data changes */
+
+	rels = get_rels_with_domain(domainoid, ShareLock);
 
 	foreach(rt, rels)
 	{
