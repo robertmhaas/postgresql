@@ -786,6 +786,29 @@ DELETE FROM fantastic_pk_view WHERE n = 3;
 RESET SESSION AUTHORIZATION;
 
 --
+-- An error message that quotes a row or a key calls the output functions of
+-- the types involved.  For a row that fails a constraint, that is on account
+-- of whatever brought the table into the query.  A foreign key's message is
+-- on account of the constraint.  A unique index is not told what led to the
+-- insertion.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_checked (v evil_int, n int4 CHECK (n > 0));
+GRANT ALL ON wonderful_checked TO regress_fantastic, regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_checked_view AS SELECT * FROM wonderful_checked;
+GRANT ALL ON fantastic_checked_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_checked VALUES ('5', 0);
+INSERT INTO fantastic_checked_view VALUES ('5', 0);
+INSERT INTO fantastic_fk VALUES ('7');
+INSERT INTO wonderful_pk VALUES ('1', 10);
+RESET SESSION AUTHORIZATION;
+
+--
 -- The same, but fantastic's column is an int4, which evil's cast has to turn
 -- into an evil_int before it can be compared with wonderful's key.  When
 -- alice adds rows, the system looks for the keys in the index directly,

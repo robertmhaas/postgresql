@@ -217,7 +217,9 @@ extern IndexScanDesc RelationGetIndexScan(Relation indexRelation,
 										  int nkeys, int norderbys);
 extern void IndexScanEnd(IndexScanDesc scan);
 extern char *BuildIndexValueDescription(Relation indexRelation,
-										const Datum *values, const bool *isnull);
+										const Datum *values, const bool *isnull,
+										Provenances *provenances,
+										ProvenanceIndex pidx);
 extern TransactionId index_compute_xid_horizon_for_tuples(Relation irel,
 														  Relation hrel,
 														  Buffer ibuf,

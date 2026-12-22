@@ -173,10 +173,14 @@ IndexScanEnd(IndexScanDesc scan)
  * Note: if you change anything here, check whether
  * ExecBuildSlotPartitionKeyDescription() in execMain.c needs a similar
  * change.
+ *
+ * 'provenances' and 'pidx' say what led to the values being described, for
+ * the output functions we call.
  */
 char *
 BuildIndexValueDescription(Relation indexRelation,
-						   const Datum *values, const bool *isnull)
+						   const Datum *values, const bool *isnull,
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	StringInfoData buf;
 	Form_pg_index idxrec;
@@ -262,7 +266,9 @@ BuildIndexValueDescription(Relation indexRelation,
 			 */
 			getTypeOutputInfo(indexRelation->rd_opcintype[i],
 							  &foutoid, &typisvarlena);
-			val = OidOutputFunctionCall(foutoid, values[i]);
+			val = OidTypeOutputFunctionCall(foutoid,
+											indexRelation->rd_opcintype[i],
+											values[i], provenances, pidx);
 		}
 
 		if (i > 0)

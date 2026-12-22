@@ -3218,7 +3218,9 @@ pltcl_set_tuple_values(Tcl_Interp *interp, const char *arrayname,
 		if (!isnull)
 		{
 			getTypeOutputInfo(att->atttypid, &typoutput, &typisvarlena);
-			outputstr = OidOutputFunctionCall(typoutput, attr);
+			outputstr =
+				OidTypeOutputFunctionCall(typoutput, att->atttypid, attr,
+										  pltcl_output_provenances(), 0);
 			UTF_BEGIN;
 			Tcl_SetVar2Ex(interp, *arrptr, *nameptr,
 						  Tcl_NewStringObj(UTF_E2U(outputstr), -1), 0);
@@ -3289,7 +3291,9 @@ pltcl_build_tuple_argument(HeapTuple tuple, TupleDesc tupdesc, bool include_gene
 		{
 			getTypeOutputInfo(att->atttypid,
 							  &typoutput, &typisvarlena);
-			outputstr = OidOutputFunctionCall(typoutput, attr);
+			outputstr =
+				OidTypeOutputFunctionCall(typoutput, att->atttypid, attr,
+										  pltcl_output_provenances(), 0);
 			UTF_BEGIN;
 			Tcl_ListObjAppendElement(NULL, retobj,
 									 Tcl_NewStringObj(UTF_E2U(attname), -1));

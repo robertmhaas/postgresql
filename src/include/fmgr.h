@@ -831,6 +831,9 @@ extern Datum OidInputFunctionCall(Oid functionId, char *str,
 								  Oid typioparam, int32 typmod);
 extern char *OutputFunctionCall(FmgrInfo *flinfo, Datum val);
 extern char *OidOutputFunctionCall(Oid functionId, Datum val);
+extern char *OidTypeOutputFunctionCall(Oid functionId, Oid typid, Datum val,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 extern Datum ReceiveFunctionCall(FmgrInfo *flinfo, StringInfo buf,
 								 Oid typioparam, int32 typmod);
 extern Datum OidReceiveFunctionCall(Oid functionId, StringInfo buf,

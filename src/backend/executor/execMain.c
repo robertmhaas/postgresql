@@ -2005,7 +2005,8 @@ ExecPartitionCheckEmitError(ResultRelInfo *resultRelInfo,
 											 slot,
 											 tupdesc,
 											 modifiedCols,
-											 64);
+											 64,
+											 estate, resultRelInfo);
 	ereport(ERROR,
 			(errcode(ERRCODE_CHECK_VIOLATION),
 			 errmsg("new row for relation \"%s\" violates partition constraint",
@@ -2117,7 +2118,8 @@ ExecConstraints(ResultRelInfo *resultRelInfo,
 													 slot,
 													 tupdesc,
 													 modifiedCols,
-													 64);
+													 64,
+													 estate, resultRelInfo);
 			ereport(ERROR,
 					(errcode(ERRCODE_CHECK_VIOLATION),
 					 errmsg("new row for relation \"%s\" violates check constraint \"%s\"",
@@ -2259,7 +2261,8 @@ ReportNotNullViolationError(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
 											 slot,
 											 tupdesc,
 											 modifiedCols,
-											 64);
+											 64,
+											 estate, resultRelInfo);
 	ereport(ERROR,
 			errcode(ERRCODE_NOT_NULL_VIOLATION),
 			errmsg("null value in column \"%s\" of relation \"%s\" violates not-null constraint",
@@ -2367,7 +2370,8 @@ ExecWithCheckOptions(WCOKind kind, ResultRelInfo *resultRelInfo,
 															 slot,
 															 tupdesc,
 															 modifiedCols,
-															 64);
+															 64,
+															 estate, resultRelInfo);
 
 					ereport(ERROR,
 							(errcode(ERRCODE_WITH_CHECK_OPTION_VIOLATION),
@@ -2440,14 +2444,21 @@ ExecWithCheckOptions(WCOKind kind, ResultRelInfo *resultRelInfo,
  * BuildIndexValueDescription, if the user has access to view a subset of the
  * column involved, that subset will be returned with a key identifying which
  * columns they are.
+ *
+ * The values are for a row of 'resultRelInfo', so each type's output function
+ * is called on account of whatever brought that relation into the query.
  */
 char *
 ExecBuildSlotValueDescription(Oid reloid,
 							  TupleTableSlot *slot,
 							  TupleDesc tupdesc,
 							  Bitmapset *modifiedCols,
-							  int maxfieldlen)
+							  int maxfieldlen,
+							  EState *estate,
+							  ResultRelInfo *resultRelInfo)
 {
+	Provenances *provenances = estate->es_provenances;
+	ProvenanceIndex pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 	StringInfoData buf;
 	StringInfoData collist;
 	bool		write_comma = false;
@@ -2537,7 +2548,9 @@ ExecBuildSlotValueDescription(Oid reloid,
 
 				getTypeOutputInfo(att->atttypid,
 								  &foutoid, &typisvarlena);
-				val = OidOutputFunctionCall(foutoid, slot->tts_values[i]);
+				val = OidTypeOutputFunctionCall(foutoid, att->atttypid,
+												slot->tts_values[i],
+												provenances, pidx);
 			}
 
 			if (write_comma)

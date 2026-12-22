@@ -1669,6 +1669,7 @@ comparetup_index_btree_tiebreak(const SortTuple *a, const SortTuple *b,
 	 */
 	if (arg->enforceUnique && !(!arg->uniqueNullsNotDistinct && equal_hasnull))
 	{
+		Provenances *provenances;
 		Datum		values[INDEX_MAX_KEYS];
 		bool		isnull[INDEX_MAX_KEYS];
 		char	   *key_desc;
@@ -1683,7 +1684,10 @@ comparetup_index_btree_tiebreak(const SortTuple *a, const SortTuple *b,
 
 		index_deform_tuple(tuple1, tupDes, values, isnull);
 
-		key_desc = BuildIndexValueDescription(arg->index.indexRel, values, isnull);
+		/* We aren't told what led to the sort. */
+		provenances = GetSystemProvenances(PROVENANCE_SYSTEM_SORT);
+		key_desc = BuildIndexValueDescription(arg->index.indexRel, values,
+											  isnull, provenances, 0);
 
 		ereport(ERROR,
 				(errcode(ERRCODE_UNIQUE_VIOLATION),

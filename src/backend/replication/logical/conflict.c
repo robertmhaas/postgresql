@@ -536,7 +536,7 @@ get_tuple_desc(EState *estate, ResultRelInfo *relinfo, ConflictType type,
 		 * NULL for the local row.
 		 */
 		desc = ExecBuildSlotValueDescription(relid, localslot, tupdesc,
-											 NULL, 64);
+											 NULL, 64, estate, relinfo);
 
 		if (desc)
 			*local_desc = psprintf(_("local row %s"), desc);
@@ -557,7 +557,7 @@ get_tuple_desc(EState *estate, ResultRelInfo *relinfo, ConflictType type,
 								 ExecGetUpdatedCols(relinfo, estate));
 		desc = ExecBuildSlotValueDescription(relid, remoteslot,
 											 tupdesc, modifiedCols,
-											 64);
+											 64, estate, relinfo);
 
 		if (desc)
 			*remote_desc = psprintf(_("remote row %s"), desc);
@@ -584,7 +584,8 @@ get_tuple_desc(EState *estate, ResultRelInfo *relinfo, ConflictType type,
 		if (OidIsValid(replica_index))
 			desc = build_index_value_desc(estate, localrel, searchslot, replica_index);
 		else
-			desc = ExecBuildSlotValueDescription(relid, searchslot, tupdesc, NULL, 64);
+			desc = ExecBuildSlotValueDescription(relid, searchslot, tupdesc,
+												 NULL, 64, estate, relinfo);
 
 		if (desc)
 		{
@@ -643,7 +644,8 @@ build_index_value_desc(EState *estate, Relation localrel, TupleTableSlot *slot,
 	 */
 	FormIndexDatum(BuildIndexInfo(indexDesc), tableslot, estate, values, isnull);
 
-	index_value = BuildIndexValueDescription(indexDesc, values, isnull);
+	index_value = BuildIndexValueDescription(indexDesc, values, isnull,
+											 estate->es_provenances, 0);
 
 	index_close(indexDesc, NoLock);
 

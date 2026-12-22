@@ -1140,6 +1140,53 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- cons
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- rule _RETURN on view fantastic_pk_view (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- An error message that quotes a row or a key calls the output functions of
+-- the types involved.  For a row that fails a constraint, that is on account
+-- of whatever brought the table into the query.  A foreign key's message is
+-- on account of the constraint.  A unique index is not told what led to the
+-- insertion.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_checked (v evil_int, n int4 CHECK (n > 0));
+GRANT ALL ON wonderful_checked TO regress_fantastic, regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_checked_view AS SELECT * FROM wonderful_checked;
+GRANT ALL ON fantastic_checked_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_checked VALUES ('5', 0);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_checked VALUES ('5', 0);
+                                              ^
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+ERROR:  new row for relation "wonderful_checked" violates check constraint "wonderful_checked_n_check"
+DETAIL:  Failing row contains (5, 0).
+INSERT INTO fantastic_checked_view VALUES ('5', 0);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_checked_view VALUES ('5', 0);
+                                                   ^
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view fantastic_checked_view (role: regress_fantastic) <- session (role: regress_alice)
+ERROR:  new row for relation "wonderful_checked" violates check constraint "wonderful_checked_n_check"
+DETAIL:  Failing row contains (5, 0).
+INSERT INTO fantastic_fk VALUES ('7');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_fk VALUES ('7');
+                                         ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk (role: regress_fantastic) <- session (role: regress_alice)
+ERROR:  insert or update on table "fantastic_fk" violates foreign key constraint "fantastic_fk_k_fkey"
+DETAIL:  Key (k)=(7) is not present in table "wonderful_pk".
+INSERT INTO wonderful_pk VALUES ('1', 10);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_pk VALUES ('1', 10);
+                                         ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index access method (bootstrap superuser)
+ERROR:  duplicate key value violates unique constraint "wonderful_pk_pkey"
+DETAIL:  Key (k)=(1) already exists.
+RESET SESSION AUTHORIZATION;
+--
 -- The same, but fantastic's column is an int4, which evil's cast has to turn
 -- into an evil_int before it can be compared with wonderful's key.  When
 -- alice adds rows, the system looks for the keys in the index directly,
@@ -1335,7 +1382,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 100 other objects
+NOTICE:  drop cascades to 102 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1427,6 +1474,8 @@ drop cascades to operator family evil_int_btree_ops for access method btree
 drop cascades to table wonderful_pk
 drop cascades to table fantastic_fk
 drop cascades to view fantastic_pk_view
+drop cascades to table wonderful_checked
+drop cascades to view fantastic_checked_view
 drop cascades to function evil_int4_cast(integer)
 drop cascades to operator =?=(integer,integer)
 drop cascades to operator <?<(integer,integer)
@@ -1434,7 +1483,6 @@ drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
 drop cascades to operator =!=(integer,integer)
-drop cascades to type evil_int_range
-drop cascades to function registered_round_trip(text)
+and 2 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

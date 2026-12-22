@@ -391,7 +391,9 @@ static void ri_ExtractValues(Relation rel, TupleTableSlot *slot,
 pg_noreturn static void ri_ReportViolation(const RI_ConstraintInfo *riinfo,
 										   Relation pk_rel, Relation fk_rel,
 										   TupleTableSlot *violatorslot, TupleDesc tupdesc,
-										   int queryno, bool is_restrict, bool partgone);
+										   int queryno, bool is_restrict, bool partgone,
+										   Provenances *provenances,
+										   ProvenanceIndex pidx);
 static RI_FastPathEntry *ri_FastPathGetEntry(const RI_ConstraintInfo *riinfo,
 											 Relation fk_rel);
 static void ri_FastPathEndBatch(void *arg);
@@ -2000,7 +2002,8 @@ RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
 		ri_ReportViolation(&fake_riinfo,
 						   pk_rel, fk_rel,
 						   slot, tupdesc,
-						   RI_PLAN_CHECK_LOOKUPPK, false, false);
+						   RI_PLAN_CHECK_LOOKUPPK, false, false,
+						   provenances, 0);
 
 		ExecDropSingleTupleTableSlot(slot);
 	}
@@ -2223,7 +2226,8 @@ RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
 			fake_riinfo.pk_attnums[i] = i + 1;
 
 		ri_ReportViolation(&fake_riinfo, pk_rel, fk_rel,
-						   slot, tupdesc, 0, false, true);
+						   slot, tupdesc, 0, false, true,
+						   provenances, 0);
 	}
 
 	if (SPI_finish() != SPI_OK_FINISH)
@@ -2868,11 +2872,19 @@ ri_PerformCheck(const RI_ConstraintInfo *riinfo,
 	if (qkey->constr_queryno != RI_PLAN_CHECK_LOOKUPPK_FROM_PK &&
 		expect_OK == SPI_OK_SELECT &&
 		(SPI_processed == 0) == (qkey->constr_queryno == RI_PLAN_CHECK_LOOKUPPK))
+	{
+		Provenances *provenances;
+		ProvenanceIndex pidx;
+
+		/* The key is described on account of the constraint. */
+		provenances = ri_CastProvenances(riinfo, fk_rel, fcinfo, &pidx);
 		ri_ReportViolation(riinfo,
 						   pk_rel, fk_rel,
 						   newslot ? newslot : oldslot,
 						   NULL,
-						   qkey->constr_queryno, is_restrict, false);
+						   qkey->constr_queryno, is_restrict, false,
+						   provenances, pidx);
+	}
 
 	return SPI_processed != 0;
 }
@@ -2951,9 +2963,15 @@ ri_FastPathCheck(RI_ConstraintInfo *riinfo,
 	UnregisterSnapshot(snapshot);
 
 	if (!found)
+	{
+		/* The key is described on account of the constraint. */
+		if (provenances == NULL)
+			provenances = ri_CastProvenances(riinfo, fk_rel, fcinfo, &pidx);
 		ri_ReportViolation(riinfo, pk_rel, fk_rel,
 						   newslot, NULL,
-						   RI_PLAN_CHECK_LOOKUPPK, false, false);
+						   RI_PLAN_CHECK_LOOKUPPK, false, false,
+						   provenances, pidx);
+	}
 
 	index_close(idx_rel, NoLock);
 	table_close(pk_rel, NoLock);
@@ -3131,9 +3149,15 @@ ri_FastPathBatchFlush(RI_FastPathEntry *fpentry, Relation fk_rel,
 	if (violation_index >= 0)
 	{
 		ExecStoreHeapTuple(fpentry->batch[violation_index], fk_slot, false);
+
+		/*
+		 * PROVENANCE-TODO: The batch has a chain only if a cast was needed;
+		 * see ri_FastPathSaveProvenances().
+		 */
 		ri_ReportViolation(riinfo, pk_rel, fk_rel,
 						   fk_slot, NULL,
-						   RI_PLAN_CHECK_LOOKUPPK, false, false);
+						   RI_PLAN_CHECK_LOOKUPPK, false, false,
+						   fpentry->call_provenances, fpentry->call_pidx);
 	}
 
 	MemoryContextReset(fpentry->flush_cxt);
@@ -3784,7 +3808,8 @@ static void
 ri_ReportViolation(const RI_ConstraintInfo *riinfo,
 				   Relation pk_rel, Relation fk_rel,
 				   TupleTableSlot *violatorslot, TupleDesc tupdesc,
-				   int queryno, bool is_restrict, bool partgone)
+				   int queryno, bool is_restrict, bool partgone,
+				   Provenances *provenances, ProvenanceIndex pidx)
 {
 	StringInfoData key_names;
 	StringInfoData key_values;
@@ -3876,7 +3901,8 @@ ri_ReportViolation(const RI_ConstraintInfo *riinfo,
 				bool		typisvarlena;
 
 				getTypeOutputInfo(att->atttypid, &foutoid, &typisvarlena);
-				val = OidOutputFunctionCall(foutoid, datum);
+				val = OidTypeOutputFunctionCall(foutoid, att->atttypid, datum,
+												provenances, pidx);
 			}
 			else
 				val = "null";

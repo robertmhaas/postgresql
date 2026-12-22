@@ -1992,6 +1992,36 @@ OidOutputFunctionCall(Oid functionId, Datum val)
 	return OutputFunctionCall(&flinfo, val);
 }
 
+/*
+ * As OidOutputFunctionCall, for the output function of type 'typid', where
+ * 'provenances' and 'pidx' say why the value is being converted.
+ *
+ * The function is called because the type names it, so its chain is that one
+ * extended by the type.  The type goes into an object of our own, so that
+ * the caller's provenances do not grow with every value converted.
+ */
+char *
+OidTypeOutputFunctionCall(Oid functionId, Oid typid, Datum val,
+						  Provenances *provenances, ProvenanceIndex pidx)
+{
+	FmgrInfo	flinfo;
+	char	   *result;
+
+	/* PROVENANCE-TODO: Every caller should have provenances to give us. */
+	if (provenances == NULL)
+		return OidOutputFunctionCall(functionId, val);
+
+	provenances = InitProvenancesNoCopy(provenances, pidx);
+	pidx = ProvenanceForTypeIOFunction(provenances, typid,
+									   get_typowner(typid), 0);
+	fmgr_info(functionId, &flinfo, provenances, pidx);
+	result = OutputFunctionCall(&flinfo, val);
+	pfree(provenances->entries);
+	pfree(provenances);
+
+	return result;
+}
+
 Datum
 OidReceiveFunctionCall(Oid functionId, StringInfo buf,
 					   Oid typioparam, int32 typmod)

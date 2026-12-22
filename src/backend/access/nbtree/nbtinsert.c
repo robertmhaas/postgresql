@@ -656,6 +656,7 @@ _bt_check_unique(Relation rel, BTInsertState insertstate, Relation heapRel,
 					insertstate->bounds_valid = false;
 
 					{
+						ProvenanceKind kind = PROVENANCE_SYSTEM_INDEX_AM;
 						Datum		values[INDEX_MAX_KEYS];
 						bool		isnull[INDEX_MAX_KEYS];
 						char	   *key_desc;
@@ -663,8 +664,11 @@ _bt_check_unique(Relation rel, BTInsertState insertstate, Relation heapRel,
 						index_deform_tuple(itup, RelationGetDescr(rel),
 										   values, isnull);
 
-						key_desc = BuildIndexValueDescription(rel, values,
-															  isnull);
+						/* We aren't told what led to the insertion. */
+						key_desc =
+							BuildIndexValueDescription(rel, values, isnull,
+													   GetSystemProvenances(kind),
+													   0);
 
 						ereport(ERROR,
 								(errcode(ERRCODE_UNIQUE_VIOLATION),

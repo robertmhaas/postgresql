@@ -268,6 +268,7 @@ static SV  *plperl_hash_from_tuple(HeapTuple tuple, TupleDesc tupdesc, bool incl
 static SV  *plperl_hash_from_datum(Datum attr);
 static void check_spi_usage_allowed(void);
 static SV  *plperl_ref_from_pg_array(Datum arg, Oid typid);
+static Provenances *plperl_output_provenances(void);
 static Provenances *plperl_transform_provenances(void);
 static Datum plperl_call_transform(Oid funcid, Oid typid, Datum arg);
 static SV  *split_array(plperl_array_info *info, int first, int last, int nest);
@@ -1479,7 +1480,8 @@ plperl_sv_to_literal(SV *sv, char *fqtypename)
 	getTypeOutputInfo(typid,
 					  &typoutput, &typisvarlena);
 
-	return OidOutputFunctionCall(typoutput, datum);
+	return OidTypeOutputFunctionCall(typoutput, typid, datum,
+									 plperl_output_provenances(), 0);
 }
 
 /*
@@ -3193,7 +3195,9 @@ plperl_hash_from_tuple(HeapTuple tuple, TupleDesc tupdesc, bool include_generate
 				/* XXX should have a way to cache these lookups */
 				getTypeOutputInfo(att->atttypid, &typoutput, &typisvarlena);
 
-				outputstr = OidOutputFunctionCall(typoutput, attr);
+				outputstr =
+					OidTypeOutputFunctionCall(typoutput, att->atttypid, attr,
+											  plperl_output_provenances(), 0);
 				sv = cstr2sv(outputstr);
 				pfree(outputstr);
 			}

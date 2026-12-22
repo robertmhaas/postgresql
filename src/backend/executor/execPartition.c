@@ -181,7 +181,9 @@ static int	get_partition_for_tuple(PartitionDispatch pd, const Datum *values,
 static char *ExecBuildSlotPartitionKeyDescription(Relation rel,
 												  const Datum *values,
 												  const bool *isnull,
-												  int maxfieldlen);
+												  int maxfieldlen,
+												  Provenances *provenances,
+												  ProvenanceIndex pidx);
 static List *adjust_partition_colnos(List *colnos, ResultRelInfo *leaf_part_rri);
 static List *adjust_partition_colnos_using_map(List *colnos, AttrMap *attrMap);
 static PartitionPruneState *CreatePartitionPruneState(EState *estate,
@@ -324,9 +326,14 @@ ExecFindPartition(ModifyTableState *mtstate,
 			(partidx = get_partition_for_tuple(dispatch, values, isnull)) < 0)
 		{
 			char	   *val_desc;
+			ProvenanceIndex pidx;
 
+			/* The row was to go into the table the query names. */
+			pidx = ExecGetResultRelProvenance(rootResultRelInfo, estate);
 			val_desc = ExecBuildSlotPartitionKeyDescription(rel,
-															values, isnull, 64);
+															values, isnull, 64,
+															estate->es_provenances,
+															pidx);
 			Assert(OidIsValid(RelationGetRelid(rel)));
 			ereport(ERROR,
 					(errcode(ERRCODE_CHECK_VIOLATION),
@@ -1807,7 +1814,9 @@ static char *
 ExecBuildSlotPartitionKeyDescription(Relation rel,
 									 const Datum *values,
 									 const bool *isnull,
-									 int maxfieldlen)
+									 int maxfieldlen,
+									 Provenances *provenances,
+									 ProvenanceIndex pidx)
 {
 	StringInfoData buf;
 	PartitionKey key = RelationGetPartitionKey(rel);
@@ -1856,12 +1865,13 @@ ExecBuildSlotPartitionKeyDescription(Relation rel,
 			val = "null";
 		else
 		{
+			Oid			typid = get_partition_col_typid(key, i);
 			Oid			foutoid;
 			bool		typisvarlena;
 
-			getTypeOutputInfo(get_partition_col_typid(key, i),
-							  &foutoid, &typisvarlena);
-			val = OidOutputFunctionCall(foutoid, values[i]);
+			getTypeOutputInfo(typid, &foutoid, &typisvarlena);
+			val = OidTypeOutputFunctionCall(foutoid, typid, values[i],
+											provenances, pidx);
 		}
 
 		if (i > 0)

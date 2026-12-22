@@ -913,9 +913,12 @@ retry:
 			break;
 		}
 
-		error_new = BuildIndexValueDescription(index, values, isnull);
+		error_new = BuildIndexValueDescription(index, values, isnull,
+											   estate->es_provenances, 0);
 		error_existing = BuildIndexValueDescription(index, existing_values,
-													existing_isnull);
+													existing_isnull,
+													estate->es_provenances,
+													0);
 		if (newIndex)
 			ereport(ERROR,
 					(errcode(ERRCODE_EXCLUSION_VIOLATION),
