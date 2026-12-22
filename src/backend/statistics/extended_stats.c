@@ -110,6 +110,18 @@ static StatsBuildData *make_build_data(Relation rel, StatExtEntry *stat,
 									   VacAttrStats **stats, int stattarget,
 									   Provenances *provenances);
 
+static inline void
+report_ext_stats_not_computed(Relation onerel, StatExtEntry *stat)
+{
+	if (!AmAutoVacuumWorkerProcess())
+		ereport(WARNING,
+				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
+				 errmsg("statistics object \"%s.%s\" could not be computed for relation \"%s.%s\"",
+						stat->schema, stat->name,
+						get_namespace_name(onerel->rd_rel->relnamespace),
+						RelationGetRelationName(onerel)),
+				 errtable(onerel)));
+}
 
 /*
  * Compute requested extended stats, using the rows sampled for the plain
@@ -184,14 +196,7 @@ BuildRelationExtStatistics(Relation onerel, bool inh, double totalrows,
 									  provenances, stat->pidx);
 		if (!stats)
 		{
-			if (!AmAutoVacuumWorkerProcess())
-				ereport(WARNING,
-						(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
-						 errmsg("statistics object \"%s.%s\" could not be computed for relation \"%s.%s\"",
-								stat->schema, stat->name,
-								get_namespace_name(onerel->rd_rel->relnamespace),
-								RelationGetRelationName(onerel)),
-						 errtable(onerel)));
+			report_ext_stats_not_computed(onerel, stat);
 			continue;
 		}
 
@@ -211,6 +216,11 @@ BuildRelationExtStatistics(Relation onerel, bool inh, double totalrows,
 		/* evaluate expressions (if the statistics object has any) */
 		data = make_build_data(onerel, stat, numrows, rows, stats,
 							   stattarget, provenances);
+		if (!data)
+		{
+			report_ext_stats_not_computed(onerel, stat);
+			continue;
+		}
 
 		/* compute statistic of each requested type */
 		foreach(lc2, stat->types)
@@ -234,6 +244,12 @@ BuildRelationExtStatistics(Relation onerel, bool inh, double totalrows,
 
 				exprdata = build_expr_data(stat->exprs, stattarget,
 										   provenances, stat->pidx);
+				if (!exprdata)
+				{
+					report_ext_stats_not_computed(onerel, stat);
+					data = NULL;
+					break;
+				}
 				nexprs = list_length(stat->exprs);
 
 				compute_expr_stats(onerel, exprdata, nexprs, rows, numrows,
@@ -242,6 +258,9 @@ BuildRelationExtStatistics(Relation onerel, bool inh, double totalrows,
 				exprstats = serialize_expr_stats(exprdata, nexprs);
 			}
 		}
+
+		if (!data)
+			continue;
 
 		/* store the statistics in the catalog */
 		statext_store(stat->statOid, inh,
@@ -2326,6 +2345,11 @@ build_expr_data(List *exprs, int stattarget, Provenances *provenances,
 		thisdata->expr = expr;
 		thisdata->vacattrstat = examine_expression(expr, stattarget,
 												   provenances, pidx);
+		if (thisdata->vacattrstat == NULL)
+		{
+			pfree(exprdata);
+			return NULL;
+		}
 		idx++;
 	}
 
@@ -2519,6 +2543,8 @@ statext_expressions_load(Oid stxoid, bool inh, int idx)
  * Evaluate the expressions, so that we can use the results to build
  * all the requested statistics types. This matters especially for
  * expensive expressions, of course.
+ *
+ * Returns NULL if an expression cannot be analyzed.
  */
 static StatsBuildData *
 make_build_data(Relation rel, StatExtEntry *stat, int numrows, HeapTuple *rows,
@@ -2609,6 +2635,12 @@ make_build_data(Relation rel, StatExtEntry *stat, int numrows, HeapTuple *rows,
 		result->attnums[idx] = k;
 		result->stats[idx] = examine_expression(expr, stattarget,
 												provenances, stat->pidx);
+
+		if (result->stats[idx] == NULL)
+		{
+			pfree(result);
+			return NULL;
+		}
 
 		idx++;
 		k--;

@@ -1305,6 +1305,30 @@ select * from
       left join zv1 on (f3 = f1)
 where f2 = 53;
 
+-- the zt3/zt1b join clause must be kept when zt2/zt3 is commuted into zt1/zt2
+explain (costs off)
+select * from
+  zt1 left join zt2 on (zt1.f1 = f2)
+      left join zt3 on (f2 = f3)
+      left join zt1 zt1b on (f3 = zt1b.f1)
+where zt1.f1 = 53;
+
+select * from
+  zt1 left join zt2 on (zt1.f1 = f2)
+      left join zt3 on (f2 = f3)
+      left join zt1 zt1b on (f3 = zt1b.f1)
+where zt1.f1 = 53;
+
+-- likewise for the zt3/zt2 join clause when zt1b/zt3 is commuted into zt1/zt1b
+explain (costs off)
+select * from
+  zt1 left join zt1 zt1b on (zt1.f1 = zt1b.f1 and zt1b.f1 = 53)
+      left join (zt3 left join zt2 on (f3 = f2)) on (zt1b.f1 = f3);
+
+select * from
+  zt1 left join zt1 zt1b on (zt1.f1 = zt1b.f1 and zt1b.f1 = 53)
+      left join (zt3 left join zt2 on (f3 = f2)) on (zt1b.f1 = f3);
+
 --
 -- regression test for improper extraction of OR indexqual conditions
 -- (as seen in early 8.3.x releases)
@@ -1900,6 +1924,24 @@ select * from
      lateral (select k as kl limit 1);
 
 rollback;
+
+-- nestloop parameter PHV whose ph_eval_at mentions an outer join that is
+-- computed in the rels supplying the parameters
+explain (verbose, costs off)
+select v.k from (select 1) d
+  left join (select t1.f1, 1 from int4_tbl t1, onerow t2
+               left join onerow t3 on true) s(x, y) on true
+  left join lateral (select s.y from onerow t4) v(k) on true
+where v.k > s.x;
+
+-- likewise, where an upper nestloop could wrongly claim the parameter
+explain (verbose, costs off)
+select v.k, g from (select 1) d
+  left join (select t1.f1, 1 from int4_tbl t1, onerow t2
+               left join onerow t3 on true) s(x, y) on true
+  left join lateral (select s.y from onerow t4) v(k) on true,
+  lateral generate_series(v.k, 1) g
+where v.k > s.x;
 
 -- PHVs containing SubLinks are quite tricky to get right
 explain (verbose, costs off)
@@ -2542,6 +2584,23 @@ select count(*) from int4_tbl t1 left join
   left join lateral
     (select c.f1 as cnt from int4_tbl c where c.f1 = t2.one offset 0) t3
     on t2.bx = t3.cnt;
+
+-- but a function scan can compute the PHV's expression itself, so the join
+-- is allowed
+explain (costs off)
+select count(*), sum(f) from int8_tbl d left join
+  (select coalesce(t2.q1, 0) as x, t2.q1 as q
+   from int8_tbl t1 left join int8_tbl t2 on true) ss
+    on true
+  left join lateral generate_series(ss.x, 124) f
+    on ss.q = 123;
+
+select count(*), sum(f) from int8_tbl d left join
+  (select coalesce(t2.q1, 0) as x, t2.q1 as q
+   from int8_tbl t1 left join int8_tbl t2 on true) ss
+    on true
+  left join lateral generate_series(ss.x, 124) f
+    on ss.q = 123;
 
 --
 -- check that a join is disallowed when its lateral reference can only be

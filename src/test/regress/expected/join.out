@@ -4296,6 +4296,71 @@ where f2 = 53;
  53 |    |    | 
 (1 row)
 
+-- the zt3/zt1b join clause must be kept when zt2/zt3 is commuted into zt1/zt2
+explain (costs off)
+select * from
+  zt1 left join zt2 on (zt1.f1 = f2)
+      left join zt3 on (f2 = f3)
+      left join zt1 zt1b on (f3 = zt1b.f1)
+where zt1.f1 = 53;
+                       QUERY PLAN                        
+---------------------------------------------------------
+ Nested Loop Left Join
+   Join Filter: (zt3.f3 = zt1b.f1)
+   ->  Nested Loop Left Join
+         Join Filter: (zt2.f2 = zt3.f3)
+         ->  Nested Loop Left Join
+               ->  Index Only Scan using zt1_pkey on zt1
+                     Index Cond: (f1 = 53)
+               ->  Index Only Scan using zt2_pkey on zt2
+                     Index Cond: (f2 = 53)
+         ->  Index Only Scan using zt3_pkey on zt3
+               Index Cond: (f3 = 53)
+   ->  Index Only Scan using zt1_pkey on zt1 zt1b
+         Index Cond: (f1 = 53)
+(13 rows)
+
+select * from
+  zt1 left join zt2 on (zt1.f1 = f2)
+      left join zt3 on (f2 = f3)
+      left join zt1 zt1b on (f3 = zt1b.f1)
+where zt1.f1 = 53;
+ f1 | f2 | f3 | f1 
+----+----+----+----
+ 53 | 53 |    |   
+(1 row)
+
+-- likewise for the zt3/zt2 join clause when zt1b/zt3 is commuted into zt1/zt1b
+explain (costs off)
+select * from
+  zt1 left join zt1 zt1b on (zt1.f1 = zt1b.f1 and zt1b.f1 = 53)
+      left join (zt3 left join zt2 on (f3 = f2)) on (zt1b.f1 = f3);
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Hash Left Join
+   Hash Cond: (zt1.f1 = zt1b.f1)
+   ->  Seq Scan on zt1
+   ->  Hash
+         ->  Nested Loop Left Join
+               Join Filter: (zt3.f3 = zt2.f2)
+               ->  Nested Loop Left Join
+                     Join Filter: (zt1b.f1 = zt3.f3)
+                     ->  Index Only Scan using zt1_pkey on zt1 zt1b
+                           Index Cond: (f1 = 53)
+                     ->  Index Only Scan using zt3_pkey on zt3
+                           Index Cond: (f3 = 53)
+               ->  Index Only Scan using zt2_pkey on zt2
+                     Index Cond: (f2 = 53)
+(14 rows)
+
+select * from
+  zt1 left join zt1 zt1b on (zt1.f1 = zt1b.f1 and zt1b.f1 = 53)
+      left join (zt3 left join zt2 on (f3 = f2)) on (zt1b.f1 = f3);
+ f1 | f1 | f3 | f2 
+----+----+----+----
+ 53 | 53 |    |   
+(1 row)
+
 --
 -- regression test for improper extraction of OR indexqual conditions
 -- (as seen in early 8.3.x releases)
@@ -5536,6 +5601,59 @@ select * from
 (21 rows)
 
 rollback;
+-- nestloop parameter PHV whose ph_eval_at mentions an outer join that is
+-- computed in the rels supplying the parameters
+explain (verbose, costs off)
+select v.k from (select 1) d
+  left join (select t1.f1, 1 from int4_tbl t1, onerow t2
+               left join onerow t3 on true) s(x, y) on true
+  left join lateral (select s.y from onerow t4) v(k) on true
+where v.k > s.x;
+                 QUERY PLAN                 
+--------------------------------------------
+ Nested Loop
+   Output: ((1))
+   ->  Nested Loop Left Join
+         ->  Seq Scan on pg_temp.onerow t2
+         ->  Seq Scan on pg_temp.onerow t3
+   ->  Nested Loop
+         Output: ((1))
+         ->  Seq Scan on public.int4_tbl t1
+               Output: t1.f1, 1
+         ->  Seq Scan on pg_temp.onerow t4
+               Output: (1)
+               Filter: ((1) > t1.f1)
+(12 rows)
+
+-- likewise, where an upper nestloop could wrongly claim the parameter
+explain (verbose, costs off)
+select v.k, g from (select 1) d
+  left join (select t1.f1, 1 from int4_tbl t1, onerow t2
+               left join onerow t3 on true) s(x, y) on true
+  left join lateral (select s.y from onerow t4) v(k) on true,
+  lateral generate_series(v.k, 1) g
+where v.k > s.x;
+                     QUERY PLAN                      
+-----------------------------------------------------
+ Nested Loop
+   Output: ((1)), g.g
+   ->  Nested Loop
+         Output: ((1))
+         ->  Nested Loop Left Join
+               ->  Seq Scan on pg_temp.onerow t2
+               ->  Seq Scan on pg_temp.onerow t3
+         ->  Nested Loop
+               Output: ((1))
+               ->  Seq Scan on public.int4_tbl t1
+                     Output: t1.f1, 1
+               ->  Seq Scan on pg_temp.onerow t4
+                     Output: (1)
+                     Filter: ((1) > t1.f1)
+   ->  Function Scan on pg_catalog.generate_series g
+         Output: g.g
+         Function Call: generate_series(((1)), 1)
+(17 rows)
+
 -- PHVs containing SubLinks are quite tricky to get right
 explain (verbose, costs off)
 select *
@@ -6962,6 +7080,7 @@ where tt1.f1 = ss1.c0;
                Output: tt4.f1
                ->  Nested Loop Left Join
                      Output: tt4.f1
+                     Join Filter: (tt3.f1 = tt4.f1)
                      ->  Seq Scan on public.text_tbl tt3
                            Output: tt3.f1
                            Filter: (tt3.f1 = 'foo'::text)
@@ -6979,7 +7098,7 @@ where tt1.f1 = ss1.c0;
                      Output: (tt4.f1)
                      ->  Seq Scan on public.text_tbl tt5
                            Output: tt4.f1
-(32 rows)
+(33 rows)
 
 select 1 from
   text_tbl as tt1
@@ -7136,6 +7255,41 @@ select count(*) from int4_tbl t1 left join
  count 
 -------
     25
+(1 row)
+
+-- but a function scan can compute the PHV's expression itself, so the join
+-- is allowed
+explain (costs off)
+select count(*), sum(f) from int8_tbl d left join
+  (select coalesce(t2.q1, 0) as x, t2.q1 as q
+   from int8_tbl t1 left join int8_tbl t2 on true) ss
+    on true
+  left join lateral generate_series(ss.x, 124) f
+    on ss.q = 123;
+                               QUERY PLAN                               
+------------------------------------------------------------------------
+ Aggregate
+   ->  Nested Loop Left Join
+         ->  Seq Scan on int8_tbl d
+         ->  Materialize
+               ->  Nested Loop Left Join
+                     ->  Seq Scan on int8_tbl t1
+                     ->  Materialize
+                           ->  Nested Loop Left Join
+                                 Join Filter: (t2.q1 = 123)
+                                 ->  Seq Scan on int8_tbl t2
+                                 ->  Function Scan on generate_series f
+(11 rows)
+
+select count(*), sum(f) from int8_tbl d left join
+  (select coalesce(t2.q1, 0) as x, t2.q1 as q
+   from int8_tbl t1 left join int8_tbl t2 on true) ss
+    on true
+  left join lateral generate_series(ss.x, 124) f
+    on ss.q = 123;
+ count |  sum  
+-------+-------
+   175 | 12350
 (1 row)
 
 --
