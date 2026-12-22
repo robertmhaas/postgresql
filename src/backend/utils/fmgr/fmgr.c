@@ -18,9 +18,14 @@
 #include "access/detoast.h"
 #include "access/htup_details.h"
 #include "access/transam.h"
+#include "access/xact.h"
+#include "catalog/pg_aggregate.h"
 #include "catalog/pg_authid_d.h"
 #include "catalog/pg_language.h"
+#include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
+#include "catalog/pg_range.h"
+#include "catalog/pg_transform.h"
 #include "catalog/pg_type.h"
 #include "executor/functions.h"
 #include "lib/stringinfo.h"
@@ -32,6 +37,7 @@
 #include "pgstat.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/fmgrtab.h"
 #include "utils/guc.h"
 #include "utils/hsearch.h"
@@ -67,6 +73,11 @@ static void fmgr_info_cxt_security(Oid functionId, FmgrInfo *finfo, MemoryContex
 static void fmgr_info_C_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple);
 static void fmgr_info_other_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple);
 static CFuncHashTabEntry *lookup_C_func(HeapTuple procedureTuple);
+static bool provenance_entry_names_function(ProvenanceKind kind, Oid object,
+											Oid functionId);
+static bool provenance_operators_related(Oid opno1, Oid opno2);
+static void check_provenance_links(Oid functionId, Provenances *provenances,
+								   ProvenanceIndex pidx);
 static void record_C_func(HeapTuple procedureTuple,
 						  PGFunction user_fn, const Pg_finfo_record *inforec);
 
@@ -115,6 +126,209 @@ fmgr_lookupByName(const char *name)
 			return fmgr_builtins + i;
 	}
 	return NULL;
+}
+
+/*
+ * Does the catalog entry of the given kind name 'functionId' as a function
+ * to be called on its behalf?
+ *
+ * Returns true if it does, and also if this kind of entry does not say what
+ * it calls, as a view or a function with an opaque body does not.
+ */
+static bool
+provenance_entry_names_function(ProvenanceKind kind, Oid object,
+								Oid functionId)
+{
+	HeapTuple	tuple;
+	bool		result = true;
+
+	switch (kind)
+	{
+		case PROVENANCE_FUNCTION:
+
+			/*
+			 * Only an aggregate's entries list the functions it calls, apart
+			 * from its planner support function.
+			 */
+			tuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_aggregate agg = (Form_pg_aggregate) GETSTRUCT(tuple);
+
+				result = (agg->aggtransfn == functionId ||
+						  agg->aggfinalfn == functionId ||
+						  agg->aggcombinefn == functionId ||
+						  agg->aggserialfn == functionId ||
+						  agg->aggdeserialfn == functionId ||
+						  agg->aggmtransfn == functionId ||
+						  agg->aggminvtransfn == functionId ||
+						  agg->aggmfinalfn == functionId);
+				ReleaseSysCache(tuple);
+			}
+			if (!result)
+				result = (get_func_support(object) == functionId);
+			break;
+		case PROVENANCE_OPERATOR:
+			tuple = SearchSysCache1(OPEROID, ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_operator opr = (Form_pg_operator) GETSTRUCT(tuple);
+
+				result = (opr->oprcode == functionId ||
+						  opr->oprrest == functionId ||
+						  opr->oprjoin == functionId);
+				ReleaseSysCache(tuple);
+			}
+			break;
+		case PROVENANCE_TRANSFORM:
+			tuple = SearchSysCache1(TRFOID, ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_transform trf = (Form_pg_transform) GETSTRUCT(tuple);
+
+				result = (trf->trffromsql == functionId ||
+						  trf->trftosql == functionId);
+				ReleaseSysCache(tuple);
+			}
+			break;
+		case PROVENANCE_TYPE:
+			tuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_type typ = (Form_pg_type) GETSTRUCT(tuple);
+
+				/* A domain has a default, which can call anything. */
+				result = (typ->typtype == TYPTYPE_DOMAIN ||
+						  typ->typinput == functionId ||
+						  typ->typoutput == functionId ||
+						  typ->typreceive == functionId ||
+						  typ->typsend == functionId ||
+						  typ->typmodin == functionId ||
+						  typ->typmodout == functionId ||
+						  typ->typanalyze == functionId ||
+						  typ->typsubscript == functionId);
+				ReleaseSysCache(tuple);
+			}
+			if (result)
+				break;
+
+			/* The parser converts to a JSON type with these, if need be. */
+			result = ((object == JSONOID && functionId == F_TO_JSON) ||
+					  (object == JSONBOID && functionId == F_TO_JSONB));
+			if (result)
+				break;
+
+			tuple = SearchSysCache1(RANGETYPE, ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_range rng = (Form_pg_range) GETSTRUCT(tuple);
+
+				result = (rng->rngcanonical == functionId ||
+						  rng->rngsubdiff == functionId ||
+						  rng->rngconstruct2 == functionId ||
+						  rng->rngconstruct3 == functionId);
+				ReleaseSysCache(tuple);
+			}
+			break;
+		default:
+			break;
+	}
+
+	return result;
+}
+
+/*
+ * Is one of these operators the commutator or the negator of the other?
+ */
+static bool
+provenance_operators_related(Oid opno1, Oid opno2)
+{
+	HeapTuple	tuple;
+	bool		result = true;
+
+	tuple = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno1));
+	if (HeapTupleIsValid(tuple))
+	{
+		Form_pg_operator opr = (Form_pg_operator) GETSTRUCT(tuple);
+
+		result = (opr->oprcom == opno2 || opr->oprnegate == opno2);
+		ReleaseSysCache(tuple);
+	}
+
+	return result;
+}
+
+/*
+ * Look for a link in a function's provenance chain that the catalogs do not
+ * bear out, and report each one found at DEBUG1.
+ *
+ * Each entry in a chain is there because the next one referred to it.  For
+ * some pairs of kinds that can be looked up: an operator names its function
+ * and its estimators, an aggregate or a type the functions that implement
+ * it, and an operator that stands on another operator should be its
+ * commutator or negator.  A pair that fails means that an entry is missing
+ * from the chain, or that the chain belongs to something else, as when a
+ * provenance index is used with a Provenances object it was not made for.
+ */
+static void
+check_provenance_links(Oid functionId, Provenances *provenances,
+					   ProvenanceIndex pidx)
+{
+	static bool in_progress = false;
+	ProvenanceKind child_kind = PROVENANCE_FUNCTION;
+	Oid			child = functionId;
+
+	/* The lookups below can bring us back here. */
+	if (in_progress || !IsTransactionState())
+		return;
+
+	in_progress = true;
+	PG_TRY();
+	{
+		do
+		{
+			ProvenanceEntry *pentry = &provenances->entries[pidx];
+			bool		ok = true;
+
+			if (child_kind == PROVENANCE_FUNCTION)
+				ok = provenance_entry_names_function(pentry->prov_kind,
+													 pentry->prov_object_id,
+													 child);
+
+			/*
+			 * An estimator that consults the commutator or negator of the
+			 * operator it was asked about puts that operator on top of its
+			 * own entry, and may then call another estimator.
+			 */
+			if (!ok && pentry->prov_kind == PROVENANCE_OPERATOR)
+			{
+				ProvenanceIndex parent_index = pentry->prov_parent_index;
+				ProvenanceEntry *parent = &provenances->entries[parent_index];
+
+				if (parent_index != pidx &&
+					parent->prov_kind == PROVENANCE_FUNCTION)
+					ok = provenance_entry_names_function(PROVENANCE_OPERATOR,
+														 pentry->prov_object_id,
+														 parent->prov_object_id);
+			}
+			else if (child_kind == PROVENANCE_OPERATOR &&
+					 pentry->prov_kind == PROVENANCE_OPERATOR)
+				ok = provenance_operators_related(child,
+												  pentry->prov_object_id);
+			if (!ok)
+				elog(DEBUG1, "function %u has a provenance chain in which kind %d object %u does not lead to kind %d object %u",
+					 functionId, pentry->prov_kind, pentry->prov_object_id,
+					 child_kind, child);
+
+			child_kind = pentry->prov_kind;
+			child = pentry->prov_object_id;
+		} while (ProvenanceChainNext(&provenances, &pidx));
+	}
+	PG_FINALLY();
+	{
+		in_progress = false;
+	}
+	PG_END_TRY();
 }
 
 /*
@@ -173,6 +387,7 @@ fmgr_info_cxt(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
 		if (!ProvenanceKindCanEndChain(pentry->prov_kind))
 			elog(DEBUG1, "function %u has a provenance chain that ends at kind %d",
 				 functionId, pentry->prov_kind);
+		check_provenance_links(functionId, provenances, pidx);
 	}
 
 	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, pidx, false);
