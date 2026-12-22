@@ -2217,6 +2217,66 @@ RESET SESSION AUTHORIZATION;
 CREATE UNIQUE INDEX ON fantastic_quoted_twice (v);
 
 --
+-- More kinds of query in wonderful's views, over a table of fantastic's
+-- with a column of evil's type: DISTINCT ON, GROUPING SETS, ORDER BY ...
+-- USING, a recursive query that removes duplicates, one that looks for
+-- cycles, ordered-set and hypothetical-set aggregates, a window whose
+-- partitions and peers are told apart by evil's operators, and a
+-- multirange.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_values (v evil_int, n int4);
+GRANT SELECT ON fantastic_values TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET client_min_messages = warning;
+INSERT INTO fantastic_values VALUES ('1', 1), ('1', 2), ('2', 3);
+RESET client_min_messages;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_distinct_on AS
+	SELECT DISTINCT ON (v) v, n FROM fantastic_values ORDER BY v, n;
+CREATE VIEW wonderful_grouping_sets AS
+	SELECT v, n, count(*) FROM fantastic_values
+	GROUP BY GROUPING SETS ((v), (n));
+CREATE VIEW wonderful_order_using AS
+	SELECT v FROM fantastic_values ORDER BY v USING >;
+CREATE VIEW wonderful_recursive AS
+	WITH RECURSIVE r(v) AS (SELECT v FROM fantastic_values
+							UNION SELECT v FROM r)
+	SELECT count(*) FROM r;
+CREATE VIEW wonderful_cycle AS
+	WITH RECURSIVE r(v, n) AS (SELECT v, n FROM fantastic_values WHERE n = 1
+							   UNION ALL
+							   SELECT v, n + 1 FROM r WHERE n < 2)
+		CYCLE v SET is_cycle USING path
+	SELECT count(*) FROM r;
+CREATE VIEW wonderful_ordered_set AS
+	SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY v) AS p,
+		mode() WITHIN GROUP (ORDER BY v) AS m,
+		rank('2') WITHIN GROUP (ORDER BY v) AS r
+	FROM fantastic_values;
+CREATE VIEW wonderful_window AS
+	SELECT rank() OVER (PARTITION BY v ORDER BY v) FROM fantastic_values;
+CREATE VIEW wonderful_multirange AS
+	SELECT evil_int_multirange(evil_int_range(v, v, '[]')) @> v AS c
+	FROM fantastic_values WHERE n = 1;
+GRANT SELECT ON wonderful_distinct_on, wonderful_grouping_sets,
+	wonderful_order_using, wonderful_recursive, wonderful_cycle,
+	wonderful_ordered_set, wonderful_window, wonderful_multirange
+	TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT n FROM wonderful_distinct_on;
+SELECT n, count FROM wonderful_grouping_sets ORDER BY 1, 2;
+SELECT count(*) FROM wonderful_order_using;
+SELECT * FROM wonderful_recursive;
+SELECT * FROM wonderful_cycle;
+SELECT r FROM wonderful_ordered_set;
+SELECT * FROM wonderful_window;
+SELECT * FROM wonderful_multirange;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
