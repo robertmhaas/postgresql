@@ -3574,6 +3574,57 @@ SELECT * FROM wonderful_multirange;
 
 RESET SESSION AUTHORIZATION;
 --
+-- Changing a column's type writes out the definitions of the indexes,
+-- constraints and statistics objects that use the column, to make them
+-- again afterwards.  A constant of evil's type in one of fantastic's
+-- definitions is converted to text on account of that definition, though it
+-- is the superuser who changes the type.  The same goes for a constant in a
+-- partition key expression when an error message shows the key.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_deparsed (a int2, v evil_int,
+	CONSTRAINT fantastic_deparsed_check
+		CHECK (a > 0 AND v <> '7'::evil_int));
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 3:   CHECK (a > 0 AND v <> '7'::evil_int));
+                                ^
+CREATE INDEX fantastic_deparsed_idx ON fantastic_deparsed (a)
+	WHERE v < '5'::evil_int;
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  WHERE v < '5'::evil_int;
+                   ^
+CREATE STATISTICS fantastic_deparsed_stats
+	ON a, (v = '3'::evil_int) FROM fantastic_deparsed;
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  ON a, (v = '3'::evil_int) FROM fantastic_deparsed;
+                    ^
+CREATE TABLE fantastic_deparsed_key (v evil_int)
+	PARTITION BY LIST ((evil_int_cmp(v, '2'::evil_int)));
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+GRANT ALL ON fantastic_deparsed_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_deparsed_key AS SELECT * FROM fantastic_deparsed_key;
+GRANT ALL ON wonderful_deparsed_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_deparsed ALTER COLUMN a TYPE int4;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_deparsed_check on table fantastic_deparsed (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index fantastic_deparsed_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- statistics object fantastic_deparsed_stats (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_deparsed_key VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_deparsed_key VALUES ('1');
+                                                   ^
+NOTICE:  evil_int_cmp: partition key of fantastic_deparsed_key (role: regress_fantastic) <- rule _RETURN on view wonderful_deparsed_key (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- partition key of fantastic_deparsed_key (role: regress_fantastic) <- rule _RETURN on view wonderful_deparsed_key (role: regress_wonderful) <- session (role: regress_alice)
+ERROR:  no partition of relation "fantastic_deparsed_key" found for row
+DETAIL:  Partition key of the failing row contains (evil_int_cmp(v, '2'::evil_int)) = (-1).
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3711,7 +3762,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 262 other objects
+NOTICE:  drop cascades to 265 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3812,6 +3863,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 162 other objects (see server log for list)
+and 165 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

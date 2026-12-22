@@ -1299,14 +1299,16 @@ pg_get_indexdef_ext(PG_FUNCTION_ARGS)
  * Internal version for use by ALTER TABLE.
  * Includes a tablespace clause in the result.
  * Returns a palloc'd C string; no pretty-printing.
+ *
+ * 'provenances' says why the definition is wanted.
  */
 char *
-pg_get_indexdef_string(Oid indexrelid)
+pg_get_indexdef_string(Oid indexrelid, Provenances *provenances)
 {
 	return pg_get_indexdef_worker(indexrelid, 0, NULL,
 								  false, false,
 								  true, true,
-								  0, false, NULL);
+								  0, false, provenances);
 }
 
 /* Internal version that just reports the key-column definitions */
@@ -2058,12 +2060,14 @@ pg_get_statisticsobjdef(PG_FUNCTION_ARGS)
 /*
  * Internal version for use by ALTER TABLE.
  * Returns a palloc'd C string; no pretty-printing.
+ *
+ * 'provenances' says why the definition is wanted.
  */
 char *
-pg_get_statisticsobjdef_string(Oid statextid)
+pg_get_statisticsobjdef_string(Oid statextid, Provenances *provenances)
 {
 	return pg_get_statisticsobj_worker(statextid, false, false,
-									   NULL);
+									   provenances);
 }
 
 /*
@@ -2361,15 +2365,20 @@ pg_get_partkeydef(PG_FUNCTION_ARGS)
 	PG_RETURN_TEXT_P(string_to_text(res));
 }
 
-/* Internal version that just reports the column definitions */
+/*
+ * Internal version that just reports the column definitions
+ *
+ * 'provenances' says why the definition is wanted.
+ */
 char *
-pg_get_partkeydef_columns(Oid relid, bool pretty)
+pg_get_partkeydef_columns(Oid relid, bool pretty, Provenances *provenances)
 {
 	int			prettyFlags;
 
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
-	return pg_get_partkeydef_worker(relid, prettyFlags, true, false, NULL);
+	return pg_get_partkeydef_worker(relid, prettyFlags, true, false,
+									provenances);
 }
 
 /*
@@ -2628,11 +2637,14 @@ pg_get_constraintdef_ext(PG_FUNCTION_ARGS)
 
 /*
  * Internal version that returns a full ALTER TABLE ... ADD CONSTRAINT command
+ *
+ * 'provenances' says why the definition is wanted.
  */
 char *
-pg_get_constraintdef_command(Oid constraintId)
+pg_get_constraintdef_command(Oid constraintId, Provenances *provenances)
 {
-	return pg_get_constraintdef_worker(constraintId, true, 0, false, NULL);
+	return pg_get_constraintdef_worker(constraintId, true, 0, false,
+									   provenances);
 }
 
 /*

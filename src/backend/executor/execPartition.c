@@ -1842,6 +1842,8 @@ ExecBuildSlotPartitionKeyDescription(Relation rel,
 	int			i;
 	Oid			relid = RelationGetRelid(rel);
 	AclResult	aclresult;
+	ProvenanceIndex key_pidx;
+	Provenances *key_provenances;
 
 	if (check_enable_rls(relid, InvalidOid, true) == RLS_ENABLED)
 		return NULL;
@@ -1870,9 +1872,16 @@ ExecBuildSlotPartitionKeyDescription(Relation rel,
 		}
 	}
 
+	/*
+	 * A constant in a key expression is converted to text on account of the
+	 * partition key.
+	 */
+	key_pidx = ProvenanceForPartitionKey(provenances, rel, pidx);
+	key_provenances = InitProvenances(provenances, key_pidx);
+
 	initStringInfo(&buf);
 	appendStringInfo(&buf, "(%s) = (",
-					 pg_get_partkeydef_columns(relid, true));
+					 pg_get_partkeydef_columns(relid, true, key_provenances));
 
 	for (i = 0; i < partnatts; i++)
 	{

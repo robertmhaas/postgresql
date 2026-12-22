@@ -2277,6 +2277,36 @@ SELECT * FROM wonderful_multirange;
 RESET SESSION AUTHORIZATION;
 
 --
+-- Changing a column's type writes out the definitions of the indexes,
+-- constraints and statistics objects that use the column, to make them
+-- again afterwards.  A constant of evil's type in one of fantastic's
+-- definitions is converted to text on account of that definition, though it
+-- is the superuser who changes the type.  The same goes for a constant in a
+-- partition key expression when an error message shows the key.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_deparsed (a int2, v evil_int,
+	CONSTRAINT fantastic_deparsed_check
+		CHECK (a > 0 AND v <> '7'::evil_int));
+CREATE INDEX fantastic_deparsed_idx ON fantastic_deparsed (a)
+	WHERE v < '5'::evil_int;
+CREATE STATISTICS fantastic_deparsed_stats
+	ON a, (v = '3'::evil_int) FROM fantastic_deparsed;
+CREATE TABLE fantastic_deparsed_key (v evil_int)
+	PARTITION BY LIST ((evil_int_cmp(v, '2'::evil_int)));
+GRANT ALL ON fantastic_deparsed_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_deparsed_key AS SELECT * FROM fantastic_deparsed_key;
+GRANT ALL ON wonderful_deparsed_key TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+ALTER TABLE fantastic_deparsed ALTER COLUMN a TYPE int4;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_deparsed_key VALUES ('1');
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

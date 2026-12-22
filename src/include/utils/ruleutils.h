@@ -24,17 +24,19 @@ typedef struct PlannedStmt PlannedStmt;
 #define RULE_INDEXDEF_PRETTY		0x01
 #define RULE_INDEXDEF_KEYS_ONLY		0x02	/* ignore included attributes */
 
-extern char *pg_get_indexdef_string(Oid indexrelid);
+extern char *pg_get_indexdef_string(Oid indexrelid, Provenances *provenances);
 extern char *pg_get_indexdef_columns(Oid indexrelid, bool pretty);
 extern char *pg_get_indexdef_columns_extended(Oid indexrelid,
 											  uint16 flags);
 extern char *pg_get_querydef(Query *query, bool pretty);
 
-extern char *pg_get_partkeydef_columns(Oid relid, bool pretty);
+extern char *pg_get_partkeydef_columns(Oid relid, bool pretty,
+									   Provenances *provenances);
 extern char *pg_get_partconstrdef_string(Oid partitionId, char *aliasname,
 										 Provenances *provenances);
 
-extern char *pg_get_constraintdef_command(Oid constraintId);
+extern char *pg_get_constraintdef_command(Oid constraintId,
+										  Provenances *provenances);
 extern char *deparse_expression(Node *expr, List *dpcontext,
 								bool forceprefix, bool showimplicit,
 								Provenances *provenances);
@@ -57,6 +59,7 @@ extern char *get_range_partbound_string(List *bound_datums,
 										Provenances *provenances);
 extern void get_reloptions(StringInfo buf, Datum reloptions);
 
-extern char *pg_get_statisticsobjdef_string(Oid statextid);
+extern char *pg_get_statisticsobjdef_string(Oid statextid,
+											Provenances *provenances);
 
 #endif							/* RULEUTILS_H */

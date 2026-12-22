@@ -723,10 +723,15 @@ static ObjectAddress ATExecAlterColumnType(AlteredTableInfo *tab, Relation rel,
 										   AlterTableCmd *cmd, LOCKMODE lockmode,
 										   Provenances *provenances);
 static void RememberAllDependentForRebuilding(AlteredTableInfo *tab, AlterTableType subtype,
-											  Relation rel, AttrNumber attnum, const char *colName);
-static void RememberConstraintForRebuilding(Oid conoid, AlteredTableInfo *tab);
-static void RememberIndexForRebuilding(Oid indoid, AlteredTableInfo *tab);
-static void RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab);
+											  Relation rel, AttrNumber attnum, const char *colName,
+											  Provenances *provenances);
+static Oid	get_constraint_owner(Oid conoid);
+static void RememberConstraintForRebuilding(Oid conoid, AlteredTableInfo *tab,
+											Provenances *provenances);
+static void RememberIndexForRebuilding(Oid indoid, AlteredTableInfo *tab,
+									   Provenances *provenances);
+static void RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab,
+											Provenances *provenances);
 static void ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab,
 								   LOCKMODE lockmode,
 								   Provenances *provenances);
@@ -8934,7 +8939,8 @@ ATExecSetExpression(AlteredTableInfo *tab, Relation rel, const char *colName,
 	 * Find everything that depends on the column (constraints, indexes, etc),
 	 * and record enough information to let us recreate the objects.
 	 */
-	RememberAllDependentForRebuilding(tab, AT_SetExpression, rel, attnum, colName);
+	RememberAllDependentForRebuilding(tab, AT_SetExpression, rel, attnum, colName,
+									  provenances);
 
 	/*
 	 * Drop the dependency records of the GENERATED expression, in particular
@@ -15336,7 +15342,8 @@ ATExecAlterColumnType(AlteredTableInfo *tab, Relation rel,
 	 * the info before executing ALTER TYPE, though, else the deparser will
 	 * get confused.
 	 */
-	RememberAllDependentForRebuilding(tab, AT_AlterColumnType, rel, attnum, colName);
+	RememberAllDependentForRebuilding(tab, AT_AlterColumnType, rel, attnum,
+									  colName, provenances);
 
 	/*
 	 * Now scan for dependencies of this column on other things.  The only
@@ -15539,7 +15546,8 @@ ATExecAlterColumnType(AlteredTableInfo *tab, Relation rel,
  */
 static void
 RememberAllDependentForRebuilding(AlteredTableInfo *tab, AlterTableType subtype,
-								  Relation rel, AttrNumber attnum, const char *colName)
+								  Relation rel, AttrNumber attnum, const char *colName,
+								  Provenances *provenances)
 {
 	Relation	depRel;
 	ScanKeyData key[3];
@@ -15585,7 +15593,8 @@ RememberAllDependentForRebuilding(AlteredTableInfo *tab, AlterTableType subtype,
 						relKind == RELKIND_PARTITIONED_INDEX)
 					{
 						Assert(foundObject.objectSubId == 0);
-						RememberIndexForRebuilding(foundObject.objectId, tab);
+						RememberIndexForRebuilding(foundObject.objectId, tab,
+												   provenances);
 					}
 					else if (relKind == RELKIND_SEQUENCE)
 					{
@@ -15606,7 +15615,8 @@ RememberAllDependentForRebuilding(AlteredTableInfo *tab, AlterTableType subtype,
 
 			case ConstraintRelationId:
 				Assert(foundObject.objectSubId == 0);
-				RememberConstraintForRebuilding(foundObject.objectId, tab);
+				RememberConstraintForRebuilding(foundObject.objectId, tab,
+												provenances);
 				break;
 
 			case ProcedureRelationId:
@@ -15725,7 +15735,8 @@ RememberAllDependentForRebuilding(AlteredTableInfo *tab, AlterTableType subtype,
 				 * Give the extended-stats machinery a chance to fix anything
 				 * that this column type change would break.
 				 */
-				RememberStatisticsForRebuilding(foundObject.objectId, tab);
+				RememberStatisticsForRebuilding(foundObject.objectId, tab,
+												provenances);
 				break;
 
 			case PublicationRelRelationId:
@@ -15791,11 +15802,35 @@ RememberClusterOnForRebuilding(Oid indoid, AlteredTableInfo *tab)
 }
 
 /*
+ * Get the owner of a constraint: that of its domain, or else of its table.
+ */
+static Oid
+get_constraint_owner(Oid conoid)
+{
+	HeapTuple	tuple;
+	Form_pg_constraint con;
+	Oid			owner;
+
+	tuple = SearchSysCache1(CONSTROID, ObjectIdGetDatum(conoid));
+	if (!HeapTupleIsValid(tuple))
+		elog(ERROR, "cache lookup failed for constraint %u", conoid);
+	con = (Form_pg_constraint) GETSTRUCT(tuple);
+	if (OidIsValid(con->contypid))
+		owner = get_typowner(con->contypid);
+	else
+		owner = get_rel_owner(con->conrelid);
+	ReleaseSysCache(tuple);
+
+	return owner;
+}
+
+/*
  * Subroutine for ATExecAlterColumnType: remember that a constraint needs
  * to be rebuilt (which we might already know).
  */
 static void
-RememberConstraintForRebuilding(Oid conoid, AlteredTableInfo *tab)
+RememberConstraintForRebuilding(Oid conoid, AlteredTableInfo *tab,
+								Provenances *provenances)
 {
 	/*
 	 * This de-duplication check is critical for two independent reasons: we
@@ -15806,9 +15841,20 @@ RememberConstraintForRebuilding(Oid conoid, AlteredTableInfo *tab)
 	 */
 	if (!list_member_oid(tab->changedConstraintOids, conoid))
 	{
-		/* OK, capture the constraint's existing definition string */
-		char	   *defstring = pg_get_constraintdef_command(conoid);
+		ProvenanceIndex pidx;
+		char	   *defstring;
 		Oid			indoid;
+
+		/*
+		 * OK, capture the constraint's existing definition string.  Anything
+		 * converted to text for that is converted on the constraint's
+		 * account.
+		 */
+		pidx = ProvenanceForConstraint(provenances, conoid,
+									   get_constraint_owner(conoid), 0);
+		defstring =
+			pg_get_constraintdef_command(conoid,
+										 InitProvenances(provenances, pidx));
 
 		/*
 		 * It is critical to create not-null constraints ahead of primary key
@@ -15851,7 +15897,8 @@ RememberConstraintForRebuilding(Oid conoid, AlteredTableInfo *tab)
  * to be rebuilt (which we might already know).
  */
 static void
-RememberIndexForRebuilding(Oid indoid, AlteredTableInfo *tab)
+RememberIndexForRebuilding(Oid indoid, AlteredTableInfo *tab,
+						   Provenances *provenances)
 {
 	/*
 	 * This de-duplication check is critical for two independent reasons: we
@@ -15874,12 +15921,19 @@ RememberIndexForRebuilding(Oid indoid, AlteredTableInfo *tab)
 
 		if (OidIsValid(conoid))
 		{
-			RememberConstraintForRebuilding(conoid, tab);
+			RememberConstraintForRebuilding(conoid, tab, provenances);
 		}
 		else
 		{
+			ProvenanceIndex pidx;
+			char	   *defstring;
+
 			/* OK, capture the index's existing definition string */
-			char	   *defstring = pg_get_indexdef_string(indoid);
+			pidx = ProvenanceForIndexDefinition(provenances, indoid,
+												get_rel_owner(indoid), 0);
+			defstring =
+				pg_get_indexdef_string(indoid,
+									   InitProvenances(provenances, pidx));
 
 			tab->changedIndexOids = lappend_oid(tab->changedIndexOids,
 												indoid);
@@ -15902,7 +15956,8 @@ RememberIndexForRebuilding(Oid indoid, AlteredTableInfo *tab)
  * needs to be rebuilt (which we might already know).
  */
 static void
-RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab)
+RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab,
+								Provenances *provenances)
 {
 	/*
 	 * This de-duplication check is critical for two independent reasons: we
@@ -15913,8 +15968,18 @@ RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab)
 	 */
 	if (!list_member_oid(tab->changedStatisticsOids, stxoid))
 	{
+		Provenances *object_provenances = InitProvenances(provenances, 0);
+		ProvenanceIndex pidx;
+		Oid			stxowner;
+		char	   *defstring;
+
 		/* OK, capture the statistics object's existing definition string */
-		char	   *defstring = pg_get_statisticsobjdef_string(stxoid);
+		(void) StatisticsGetRelation(stxoid, &stxowner, false);
+		pidx = ProvenanceForStatistics(object_provenances, stxoid,
+									   stxowner, 0);
+		object_provenances = InitProvenances(object_provenances, pidx);
+		defstring = pg_get_statisticsobjdef_string(stxoid,
+												   object_provenances);
 
 		tab->changedStatisticsOids = lappend_oid(tab->changedStatisticsOids,
 												 stxoid);
