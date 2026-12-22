@@ -1759,13 +1759,13 @@ NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantas
 INSERT INTO wonderful_parted_view VALUES (3, 3);
 NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_parted_view (role: regress_wonderful) <- session (role: regress_alice)
 INSERT INTO fantastic_part1 VALUES (2, 2);
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO wonderful_part1_view VALUES (4, 4);
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_part1_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_part1_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_part1_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- rule _RETURN on view wonderful_part1_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- rule _RETURN on view wonderful_part1_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- rule _RETURN on view wonderful_part1_view (role: regress_wonderful) <- session (role: regress_alice)
 SELECT a FROM wonderful_part1_view WHERE b = 4;
  a 
 ---
@@ -1773,9 +1773,9 @@ SELECT a FROM wonderful_part1_view WHERE b = 4;
 (1 row)
 
 UPDATE fantastic_parted SET a = a + 10 WHERE b = 1;
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- partition bound of fantastic_part1 (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
 SELECT * FROM fantastic_parted WHERE evil_immutable(a) = 2;
 NOTICE:  evil_immutable: session (role: regress_alice)
@@ -1804,9 +1804,9 @@ SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_parted_inline VALUES (1);
 NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_inline1 VALUES (2);
-NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- partition bound of fantastic_inline1 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- partition bound of fantastic_inline1 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: function fantastic_key(integer) (role: regress_fantastic) <- partition key of fantastic_parted_inline (role: regress_fantastic) <- partition bound of fantastic_inline1 (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_inline2 (a int4);
@@ -1856,7 +1856,7 @@ NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO fantastic_evil_int1 VALUES ('2');
                                                 ^
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser)
-NOTICE:  evil_int_lt: operator <(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_parted_evil_int (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_lt: operator <(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_parted_evil_int (role: regress_fantastic) <- partition bound of fantastic_evil_int1 (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_listed_evil_int VALUES ('1');
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO fantastic_listed_evil_int VALUES ('1');
@@ -1866,7 +1866,7 @@ INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
                                                        ^
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_listed_evil_int (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_listed_evil_int (role: regress_fantastic) <- partition bound of fantastic_listed_evil_int1 (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- Maintenance commands evaluate an index's expressions.  Here the superuser
@@ -3421,7 +3421,7 @@ INSERT INTO wonderful_quoted_part VALUES ('5', 2);
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_quoted_part VALUES ('5', 2);
                                                   ^
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_quoted_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_quoted_parted (role: regress_fantastic) <- partition bound of fantastic_quoted_part (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
 NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_quoted_part (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  new row for relation "fantastic_quoted_part" violates partition constraint
 DETAIL:  Failing row contains (5, 2).
@@ -3811,8 +3811,8 @@ INSERT INTO fantastic_routed VALUES (1, 1);
 NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_routed_leaf_a_check on table fantastic_routed_leaf (role: regress_evil) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
 UPDATE fantastic_routed SET a = 2;
-NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- partition bound of fantastic_routed_leaf (role: regress_evil) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- partition bound of fantastic_routed_leaf (role: regress_evil) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_routed_leaf_a_check on table fantastic_routed_leaf (role: regress_evil) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
 SELECT count(*) FROM fantastic_routed WHERE b = 1;
  count 
@@ -4252,6 +4252,7 @@ SELECT describe_kinds();
  operator class with OID 1               +
  operator with OID 1                     +
  operator family with OID 1              +
+ partition bound of relation with OID 1  +
  partition key of relation with OID 1    +
  policy with OID 1                       +
  property graph with OID 1               +

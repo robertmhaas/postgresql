@@ -318,8 +318,8 @@ RelationBuildPartitionKey(Relation relation)
  *
  * Any provenances needed for the generated qual will be added to the given
  * provenances object.  Their chains end at the partition key that gives rise
- * to the qual, and continue at "pidx" in that object, which says what led to
- * this use of the qual.
+ * to the qual, and continue with the partition's bound and then at "pidx" in
+ * that object, which says what led to this use of the qual.
  */
 List *
 RelationGetPartitionQual(Relation rel, Provenances *provenances,
@@ -328,6 +328,9 @@ RelationGetPartitionQual(Relation rel, Provenances *provenances,
 	/* Quick exit */
 	if (!rel->rd_rel->relispartition)
 		return NIL;
+
+	/* The parent's key constrains this relation because of its bound. */
+	pidx = ProvenanceForPartitionBound(provenances, rel, pidx);
 
 	return generate_partition_qual(rel, provenances, pidx);
 }
@@ -456,6 +459,7 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	Oid			parentrelid;
 	Relation	parent;
 	ProvenanceIndex poffset;
+	ProvenanceIndex bound_pidx;
 
 	/* Guard against stack overflow due to overly deep partition tree */
 	check_stack_depth();
@@ -519,7 +523,10 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	/* Add the parent's quals and provenances to the list (if any) */
 	if (parent->rd_rel->relispartition)
 	{
-		result = list_concat(generate_partition_qual(parent, my_provenances, 0),
+		/* The grandparent's key constrains us because of the parent's bound. */
+		bound_pidx = ProvenanceForPartitionBound(my_provenances, parent, 0);
+		result = list_concat(generate_partition_qual(parent, my_provenances,
+													 bound_pidx),
 							 my_qual);
 	}
 	else
