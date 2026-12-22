@@ -212,6 +212,7 @@ typedef struct AlteredTableInfo
 	char	   *clusterOnIndex; /* index to use for CLUSTER */
 	List	   *changedStatisticsOids;	/* OIDs of statistics to rebuild */
 	List	   *changedStatisticsDefs;	/* string definitions of same */
+	List	   *changedStatisticsOwners;	/* owners of same */
 } AlteredTableInfo;
 
 /* Struct describing one new constraint to check in Phase 3 scan */
@@ -754,6 +755,7 @@ static void ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab,
 								   LOCKMODE lockmode,
 								   Provenances *provenances);
 static void ATPostAlterTypeParse(Relation rel, Oid refRelId,
+								 Oid ownerId,
 								 Provenances *provenances,
 								 ProvenanceIndex provenance_index,
 								 char *cmd, List **wqueue,
@@ -10065,7 +10067,11 @@ ATExecAddStatistics(AlteredTableInfo *tab, Relation rel,
 	/* The CreateStatsStmt has already been through transformStatsStmt */
 	Assert(stmt->transformed);
 
-	address = CreateStatistics(stmt, !is_rebuild);
+	/* The owner must be set to the original statistics owner */
+	Assert(OidIsValid(stmt->owner));
+
+	address = CreateStatistics(list_make1_oid(RelationGetRelid(rel)),
+							   stmt, !is_rebuild);
 
 	return address;
 }
@@ -16483,6 +16489,9 @@ RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab,
 												 stxoid);
 		tab->changedStatisticsDefs = lappend(tab->changedStatisticsDefs,
 											 defstring);
+
+		tab->changedStatisticsOwners = lappend_oid(tab->changedStatisticsOwners,
+												   stxowner);
 	}
 }
 
@@ -16502,6 +16511,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 	ListCell   *def_item;
 	ListCell   *oid_item;
 	Relation	tabrel;
+	ListCell   *owner_item;
 
 	/*
 	 * Collect all the constraints and indexes to drop so we can process them
@@ -16595,7 +16605,8 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		else
 			conowner = rel->rd_rel->relowner;
 		pidx = ProvenanceForConstraint(provenances, oldId, conowner, 0);
-		ATPostAlterTypeParse(rel, confrelid, provenances,
+		ATPostAlterTypeParse(rel, confrelid, InvalidOid,
+							 provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -16624,7 +16635,8 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		/* As for a constraint, the old index's entry goes with the command. */
 		pidx = ProvenanceForIndexDefinition(provenances, oldId,
 											rel->rd_rel->relowner, 0);
-		ATPostAlterTypeParse(rel, InvalidOid, provenances,
+		ATPostAlterTypeParse(rel, InvalidOid, InvalidOid,
+							 provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -16636,8 +16648,9 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 	}
 
 	/* add dependencies for new statistics */
-	forboth(oid_item, tab->changedStatisticsOids,
-			def_item, tab->changedStatisticsDefs)
+	forthree(oid_item, tab->changedStatisticsOids,
+			 def_item, tab->changedStatisticsDefs,
+			 owner_item, tab->changedStatisticsOwners)
 	{
 		Oid			oldId = lfirst_oid(oid_item);
 		Oid			relid;
@@ -16666,7 +16679,8 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		object_provenances = InitProvenances(provenances, 0);
 		pidx = ProvenanceForStatistics(object_provenances, oldId,
 									   stxowner, 0);
-		ATPostAlterTypeParse(rel, InvalidOid, object_provenances,
+		ATPostAlterTypeParse(rel, InvalidOid, lfirst_oid(owner_item),
+							 object_provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -16740,7 +16754,8 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
  * since the new definition is based on the old one.
  */
 static void
-ATPostAlterTypeParse(Relation rel, Oid refRelId, Provenances *provenances,
+ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
+					 Provenances *provenances,
 					 ProvenanceIndex provenance_index, char *cmd,
 					 List **wqueue, LOCKMODE lockmode, bool rewrite)
 {
@@ -16789,11 +16804,13 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Provenances *provenances,
 		else if (IsA(stmt, CreateStatsStmt))
 		{
 			ParseState *pstate = make_parsestate(NULL);
+			CreateStatsStmt *csstmt;
 
 			pstate->p_provenances = provenances;
-			querytree_list = lappend(querytree_list,
-									 transformStatsStmt(pstate, oldRelId,
-														(CreateStatsStmt *) stmt));
+			csstmt = transformStatsStmt(pstate, oldRelId,
+										(CreateStatsStmt *) stmt);
+			csstmt->owner = ownerId;
+			querytree_list = lappend(querytree_list, csstmt);
 			free_parsestate(pstate);
 		}
 		else
