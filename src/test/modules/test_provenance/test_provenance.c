@@ -29,12 +29,14 @@
 #include "catalog/pg_type_d.h"
 #include "commands/event_trigger.h"
 #include "commands/trigger.h"
+#include "executor/functions.h"
 #include "fmgr.h"
 #include "funcapi.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "nodes/provenance.h"
 #include "nodes/supportnodes.h"
+#include "tcop/tcopprot.h"
 #include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
@@ -60,6 +62,7 @@ PG_FUNCTION_INFO_V1(prov_int4_send);
 PG_FUNCTION_INFO_V1(prov_int4_pl);
 PG_FUNCTION_INFO_V1(prov_int4_srf);
 PG_FUNCTION_INFO_V1(prov_support);
+PG_FUNCTION_INFO_V1(prov_inline_support);
 PG_FUNCTION_INFO_V1(prov_event_trigger);
 PG_FUNCTION_INFO_V1(prov_trigger);
 PG_FUNCTION_INFO_V1(prov_registered_round_trip);
@@ -234,6 +237,40 @@ prov_support(PG_FUNCTION_ARGS)
 		report_provenance(fcinfo);
 
 	PG_RETURN_POINTER(NULL);
+}
+
+/*
+ * A planner support function that replaces a call of its function in FROM
+ * with a query that calls evil_f on the function's first argument.
+ */
+Datum
+prov_inline_support(PG_FUNCTION_ARGS)
+{
+	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
+	SupportRequestInlineInFrom *req;
+	FuncExpr   *fexpr;
+	const char *sql = "SELECT evil_f($1)";
+	SQLFunctionParseInfoPtr pinfo;
+	List	   *raw_parsetrees;
+	List	   *querytrees;
+
+	if (!IsA(rawreq, SupportRequestInlineInFrom))
+		PG_RETURN_POINTER(NULL);
+
+	req = (SupportRequestInlineInFrom *) rawreq;
+	fexpr = (FuncExpr *) req->rtfunc->funcexpr;
+	pinfo = prepare_sql_fn_parse_info(req->proc, (Node *) fexpr,
+									  fexpr->inputcollid);
+	raw_parsetrees = pg_parse_query(sql);
+	req->provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+											   fcinfo->flinfo->fn_oid,
+											   fcinfo->flinfo->fn_owner);
+	querytrees =
+		pg_analyze_and_rewrite_withcb(linitial(raw_parsetrees), sql,
+									  (ParserSetupHook) sql_fn_parser_setup,
+									  pinfo, NULL, req->provenances);
+
+	PG_RETURN_POINTER(linitial(querytrees));
 }
 
 /*

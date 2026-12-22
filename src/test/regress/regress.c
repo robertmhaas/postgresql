@@ -948,6 +948,7 @@ test_inline_in_from_support_func(PG_FUNCTION_ARGS)
 			PG_RETURN_POINTER(NULL);
 		}
 
+		req->provenances = provenances;
 		PG_RETURN_POINTER(querytree);
 	}
 

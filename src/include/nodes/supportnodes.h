@@ -116,6 +116,10 @@ typedef struct SupportRequestSimplifyAggref
  * The result should be a semantically-equivalent SELECT Query tree,
  * or NULL if no simplification could be performed.  The tree must have
  * been passed through parse analysis and rewrite.
+ *
+ * The provenances used for that must be returned in "provenances", since the
+ * tree's provenance indexes mean nothing without them.  The planner adds them
+ * to its own, with the target function as what led to their root.
  */
 typedef struct SupportRequestInlineInFrom
 {
@@ -124,6 +128,9 @@ typedef struct SupportRequestInlineInFrom
 	PlannerInfo *root;			/* Planner's infrastructure */
 	RangeTblFunction *rtfunc;	/* Function call to be simplified */
 	HeapTuple	proc;			/* Function definition from pg_proc */
+
+	/* Output field: */
+	Provenances *provenances;	/* What the result was analyzed with */
 } SupportRequestInlineInFrom;
 
 /*

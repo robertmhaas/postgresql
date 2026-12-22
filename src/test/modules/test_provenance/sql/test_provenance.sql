@@ -1708,6 +1708,21 @@ ALTER TABLE fantastic_excluded ALTER COLUMN a TYPE int4;
 ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
 
 --
+-- A support function that replaces a call in FROM with a query of its own
+-- making, here one that calls evil_f.  The call is there because of the
+-- support function, which is there because of wonderful's function.
+--
+CREATE FUNCTION inline_support(internal) RETURNS internal
+	AS 'test_provenance', 'prov_inline_support' LANGUAGE C STRICT;
+CREATE FUNCTION wonderful_from(int4) RETURNS SETOF int4
+	LANGUAGE plpgsql STABLE AS 'BEGIN RETURN NEXT $1; END';
+ALTER FUNCTION wonderful_from(int4) OWNER TO regress_wonderful;
+ALTER FUNCTION wonderful_from(int4) SUPPORT inline_support;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_from(5);
+RESET SESSION AUTHORIZATION;
+
+--
 -- ALTER TYPE changing the type of an attribute that the constraint of evil's
 -- domain mentions.  The constraint is dropped and added again, and that is
 -- why its expression is simplified.  Only the superuser can do this when the

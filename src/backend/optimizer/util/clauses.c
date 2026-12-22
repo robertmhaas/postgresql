@@ -6098,16 +6098,36 @@ inline_function_in_from(PlannerInfo *root, RangeTblEntry *rte)
 	{
 		SupportRequestInlineInFrom req;
 		Provenances *provenances;
+		ProvenanceIndex pidx;
+		ProvenanceIndex poffset;
 
 		req.type = T_SupportRequestInlineInFrom;
 		req.root = root;
 		req.rtfunc = rtfunc;
 		req.proc = func_tuple;
+		req.provenances = NULL;
 
 		provenances = planner_lookup_provenances(root, fexpr->pidx);
 		querytree = call_support_function(funcform->prosupport, func_oid,
 										  funcform->proowner, &req,
 										  provenances, 0);
+
+		/*
+		 * The tree's provenance indexes refer to provenances of the support
+		 * function's own.  Graft those onto ours, as what the function led
+		 * to.
+		 */
+		if (querytree != NULL)
+		{
+			if (req.provenances == NULL)
+				elog(ERROR, "support function %u returned a query without its provenances",
+					 funcform->prosupport);
+			pidx = ProvenanceForFunction(root->glob->provenances, func_oid,
+										 funcform->proowner, fexpr->pidx);
+			poffset = AppendProvenances(root->glob->provenances,
+										req.provenances, pidx);
+			OffsetProvenances((Node *) querytree, poffset);
+		}
 	}
 
 	/*
