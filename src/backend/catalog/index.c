@@ -2468,6 +2468,7 @@ BuildIndexInfo(Relation index, Provenances *provenances, ProvenanceIndex pidx)
 	Form_pg_index indexStruct = index->rd_index;
 	int			i;
 	int			numAtts;
+	Provenances *kept;
 	Provenances *expression_provenances = NULL;
 	Provenances *predicate_provenances = NULL;
 	List	   *index_expressions;
@@ -2481,14 +2482,19 @@ BuildIndexInfo(Relation index, Provenances *provenances, ProvenanceIndex pidx)
 
 	/*
 	 * Create the node, fetching any expressions needed for expressional
-	 * indexes and index predicate if any.
+	 * indexes and index predicate if any.  Their provenances get what led to
+	 * this use of the index as parent.
 	 */
 	index_expressions = RelationGetIndexExpressions(index, provenances, pidx);
-	expression_provenances =
-		copyObject(index->rd_indexprs_provenances);
+	kept = index->rd_indexprs_provenances;
+	if (kept != NULL)
+		expression_provenances =
+			InitProvenancesFromCache(kept, provenances, pidx);
 	index_predicate = RelationGetIndexPredicate(index, provenances, pidx);
-	predicate_provenances =
-		copyObject(index->rd_indpred_provenances);
+	kept = index->rd_indpred_provenances;
+	if (kept != NULL)
+		predicate_provenances =
+			InitProvenancesFromCache(kept, provenances, pidx);
 	ii = makeIndexInfo(indexStruct->indnatts,
 					   indexStruct->indnkeyatts,
 					   index->rd_rel->relam,
@@ -2771,14 +2777,10 @@ BuildSpeculativeIndexInfo(Relation index, IndexInfo *ii)
  * at the same indexes, so the tree can be compiled against it as it stands,
  * and whatever compiling adds stays out of 'kept'.
  *
- * If the tree came from the relcache, its provenance chains end at the index,
- * and we continue them with what led to this use.  If it came from the
- * command that is creating the index, they reach the session already, or
- * continue with a parent of their own.
- *
- * PROVENANCE-TODO: What led to this use is taken to be the root of the
- * EState's provenances.  A caller that knows which range table entry the
- * index's table came from could do better.
+ * If 'kept' has a parent, that says what led to this use: BuildIndexInfo was
+ * told, or the command that is creating the index supplied provenances of its
+ * own.  If not, and the provenance chains end at the index, we continue them
+ * with the root of the EState's provenances.
  */
 static Provenances *
 index_use_provenances(Provenances *kept, EState *estate)

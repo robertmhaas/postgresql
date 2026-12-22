@@ -2281,6 +2281,26 @@ NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- function
 RESET enable_seqscan;
 RESET SESSION AUTHORIZATION;
 --
+-- When alice inserts through wonderful's view of fantastic's table, the
+-- expression and predicate of the table's indexes are evaluated because of
+-- the view.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_indexed (a int4, b int4);
+CREATE INDEX fantastic_indexed_expr ON fantastic_indexed ((a <?< b));
+CREATE INDEX fantastic_indexed_pred ON fantastic_indexed (b) WHERE a <?< 2;
+GRANT INSERT ON fantastic_indexed TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_indexed_view AS SELECT * FROM fantastic_indexed;
+GRANT INSERT ON wonderful_indexed_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_indexed_view VALUES (1, 5);
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- index expressions on fantastic_indexed_expr (role: regress_fantastic) <- rule _RETURN on view wonderful_indexed_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- index predicate of fantastic_indexed_pred (role: regress_fantastic) <- rule _RETURN on view wonderful_indexed_view (role: regress_wonderful) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A join clause in wonderful's view, on a type whose equality operator is
 -- evil's.  The planner may turn the clause around, or build it again from
 -- what it knows to be equal, and what it builds comes from the view as much
@@ -2345,7 +2365,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 156 other objects
+NOTICE:  drop cascades to 158 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2446,6 +2466,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 56 other objects (see server log for list)
+and 58 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

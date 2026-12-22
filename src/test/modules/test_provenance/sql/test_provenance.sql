@@ -1498,6 +1498,25 @@ RESET enable_seqscan;
 RESET SESSION AUTHORIZATION;
 
 --
+-- When alice inserts through wonderful's view of fantastic's table, the
+-- expression and predicate of the table's indexes are evaluated because of
+-- the view.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_indexed (a int4, b int4);
+CREATE INDEX fantastic_indexed_expr ON fantastic_indexed ((a <?< b));
+CREATE INDEX fantastic_indexed_pred ON fantastic_indexed (b) WHERE a <?< 2;
+GRANT INSERT ON fantastic_indexed TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_indexed_view AS SELECT * FROM fantastic_indexed;
+GRANT INSERT ON wonderful_indexed_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_indexed_view VALUES (1, 5);
+RESET SESSION AUTHORIZATION;
+
+--
 -- A join clause in wonderful's view, on a type whose equality operator is
 -- evil's.  The planner may turn the clause around, or build it again from
 -- what it knows to be equal, and what it builds comes from the view as much
