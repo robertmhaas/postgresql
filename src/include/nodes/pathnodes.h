@@ -268,12 +268,6 @@ typedef struct PlannerGlobal
 	/* accumulated provenances from all sub-Queries */
 	Provenances *provenances;
 
-	/* copy of the above for lookups, see planner_lookup_provenances() */
-	Provenances *lookup_provenances pg_node_attr(read_write_ignore);
-
-	/* length of the original when the copy was made */
-	int			lookup_provenances_base pg_node_attr(read_write_ignore);
-
 	/* hash table for NOT NULL attnums of relations */
 	struct HTAB *rel_notnullatts_hash pg_node_attr(read_write_ignore);
 

@@ -234,6 +234,42 @@ InitProvenances(Provenances *parent, ProvenanceIndex parent_index)
 }
 
 /*
+ * Initialize a Provenances object as a child of an existing one, without
+ * copying the existing chain.
+ *
+ * As with InitProvenances, index 0 of the new object stands for the chain
+ * from 'parent' beginning at 'parent_index', and new provenances can be added
+ * to extend it.  But only that one entry is copied; the rest of the chain is
+ * reached through the new object's parent link, which points to 'parent'
+ * itself or to its parent.  The new object must not outlive them.
+ *
+ * This is for function lookups made on account of some entry in 'parent',
+ * when what they add does not belong in 'parent'.
+ */
+Provenances *
+InitProvenancesNoCopy(Provenances *parent, ProvenanceIndex parent_index)
+{
+	Provenances *provenances = makeNode(Provenances);
+
+	Assert(parent_index >= 0 && parent_index < parent->length);
+
+	provenances->length = 1;
+	provenances->max_length = INITIAL_NUM_PROVENANCE_ENTRIES;
+	provenances->entries = palloc_array(ProvenanceEntry,
+										provenances->max_length);
+	provenances->entries[0] = parent->entries[parent_index];
+	provenances->entries[0].prov_parent_index = 0;
+
+	if (ProvenanceChainNext(&parent, &parent_index))
+	{
+		provenances->parent = parent;
+		provenances->parent_index = parent_index;
+	}
+
+	return provenances;
+}
+
+/*
  * Initialize a Provenances object for a cache entry.
  *
  * Most of the time, a chain of Provenance should trace back all the way

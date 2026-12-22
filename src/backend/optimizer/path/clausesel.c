@@ -845,6 +845,7 @@ clause_selectivity_ext(PlannerInfo *root,
 								  jointype,
 								  sjinfo,
 								  opclause->oprowner,
+								  root->glob->provenances,
 								  opclause->pidx);
 		}
 		else
@@ -855,6 +856,7 @@ clause_selectivity_ext(PlannerInfo *root,
 										 opclause->inputcollid,
 										 varRelid,
 										 opclause->oprowner,
+										 root->glob->provenances,
 										 opclause->pidx);
 		}
 

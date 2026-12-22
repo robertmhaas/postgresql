@@ -234,6 +234,8 @@ extern Provenances *InitProvenancesForBootstrap(void);
 extern Provenances *InitProvenancesForSession(void);
 extern Provenances *InitProvenances(Provenances *parent,
 									ProvenanceIndex parent_index);
+extern Provenances *InitProvenancesNoCopy(Provenances *parent,
+										  ProvenanceIndex parent_index);
 extern Provenances *InitProvenancesFromCache(Provenances *cache_provenances,
 											 Provenances *parent,
 											 ProvenanceIndex parent_index);

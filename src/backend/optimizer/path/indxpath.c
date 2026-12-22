@@ -3138,8 +3138,9 @@ get_index_clause_from_support(PlannerInfo *root,
 
 	req.lossy = true;			/* default assumption */
 
-	provenances = planner_lookup_provenances(root);
-	pidx = function_node_pidx(provenances, (Node *) rinfo->clause);
+	provenances = function_node_lookup_provenances(root->glob->provenances,
+												   (Node *) rinfo->clause,
+												   &pidx);
 	sresult = call_support_function(prosupport, funcid,
 									get_func_owner(funcid), &req,
 									provenances, pidx);

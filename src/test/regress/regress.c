@@ -762,10 +762,11 @@ test_support_func(PG_FUNCTION_ARGS)
 		 */
 		SupportRequestSelectivity *req = (SupportRequestSelectivity *) rawreq;
 		Selectivity s1;
+		Provenances *provenances;
 		ProvenanceIndex pidx;
 
 		/* The estimator is called because we chose the operator. */
-		(void) estimator_provenances(fcinfo, &pidx);
+		provenances = estimator_provenances(fcinfo, &pidx);
 
 		if (req->is_join)
 			s1 = join_selectivity(req->root, Int4EqualOperator,
@@ -773,13 +774,13 @@ test_support_func(PG_FUNCTION_ARGS)
 								  req->inputcollid,
 								  req->jointype,
 								  req->sjinfo,
-								  BOOTSTRAP_SUPERUSERID, pidx);
+								  BOOTSTRAP_SUPERUSERID, provenances, pidx);
 		else
 			s1 = restriction_selectivity(req->root, Int4EqualOperator,
 										 req->args,
 										 req->inputcollid,
 										 req->varRelid,
-										 BOOTSTRAP_SUPERUSERID, pidx);
+										 BOOTSTRAP_SUPERUSERID, provenances, pidx);
 
 		req->selectivity = s1;
 		ret = (Node *) req;

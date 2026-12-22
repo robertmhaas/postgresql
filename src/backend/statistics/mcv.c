@@ -1601,7 +1601,7 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 					 Bitmapset *keys, List *exprs,
 					 MCVList *mcvlist, bool is_or)
 {
-	Provenances *provenances = planner_lookup_provenances(root);
+	Provenances *provenances;
 	ProvenanceIndex pidx;
 	ListCell   *l;
 	bool	   *matches;
@@ -1645,8 +1645,9 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 
 			/* We apply the clause's operator ourselves, for the clause. */
 			set_opfuncid(expr);
+			provenances = planner_lookup_provenances(root, expr->pidx);
 			pidx = ProvenanceForOperatorFunction(provenances, expr->opno,
-												 expr->oprowner, expr->pidx);
+												 expr->oprowner, 0);
 			fmgr_info(expr->opfuncid, &opproc, provenances, pidx);
 
 			/* extract the var/expr and const from the expression */
@@ -1737,8 +1738,9 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 
 			/* We apply the clause's operator ourselves, for the clause. */
 			set_sa_opfuncid(expr);
+			provenances = planner_lookup_provenances(root, expr->pidx);
 			pidx = ProvenanceForOperatorFunction(provenances, expr->opno,
-												 expr->oprowner, expr->pidx);
+												 expr->oprowner, 0);
 			fmgr_info(expr->opfuncid, &opproc, provenances, pidx);
 
 			/* extract the var/expr and const from the expression */

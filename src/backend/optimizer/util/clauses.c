@@ -4557,21 +4557,21 @@ simplify_boolean_equality(Oid opno, List *args, Provenances *provenances)
 
 /*
  * support_function_provenances
- *		Get the provenances to use for calling a planner support function.
+ *		Get the provenances to use for calling a planner support function on
+ *		account of whatever is at 'pidx' in the provenances that go with the
+ *		tree being simplified.
  *
- * If the tree being simplified goes with the planner's own provenances, we
- * can keep the support function out of them.  See
- * planner_lookup_provenances().
+ * The result is a separate object, to keep the support function out of those
+ * provenances, and index 0 of it stands for 'pidx'.
  */
 static Provenances *
-support_function_provenances(eval_const_expressions_context *context)
+support_function_provenances(eval_const_expressions_context *context,
+							 ProvenanceIndex pidx)
 {
-	PlannerInfo *root = context->root;
+	if (context->provenances == NULL)
+		return NULL;
 
-	if (root != NULL && context->provenances == root->glob->provenances)
-		return planner_lookup_provenances(root);
-
-	return context->provenances;
+	return InitProvenancesNoCopy(context->provenances, pidx);
 }
 
 /*
@@ -4661,15 +4661,16 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 		 */
 		SupportRequestSimplify req;
 		FuncExpr	fexpr;
-		Provenances *provenances = support_function_provenances(context);
-		ProvenanceIndex support_pidx = pidx;
+		Provenances *provenances;
+		ProvenanceIndex support_pidx = 0;
 
 		/* If we got here by way of an operator, that's part of the chain. */
+		provenances = support_function_provenances(context, pidx);
 		if (opexpr != NULL)
 			support_pidx =
 				ProvenanceForOperatorFunction(provenances,
 											  opexpr->opno, opexpr->oprowner,
-											  pidx);
+											  0);
 
 		fexpr.xpr.type = T_FuncExpr;
 		fexpr.funcid = funcid;
@@ -4725,6 +4726,7 @@ simplify_aggref(Aggref *aggref, eval_const_expressions_context *context)
 	if (OidIsValid(prosupport))
 	{
 		SupportRequestSimplifyAggref req;
+		Provenances *provenances;
 		Node	   *newnode;
 
 		/*
@@ -4735,11 +4737,10 @@ simplify_aggref(Aggref *aggref, eval_const_expressions_context *context)
 		req.root = context->root;
 		req.aggref = aggref;
 
+		provenances = support_function_provenances(context, aggref->pidx);
 		newnode = call_support_function(prosupport, aggref->aggfnoid,
 										get_func_owner(aggref->aggfnoid),
-										&req,
-										support_function_provenances(context),
-										aggref->pidx);
+										&req, provenances, 0);
 
 		/*
 		 * We expect the support function to return either a new Node or NULL
@@ -6078,16 +6079,17 @@ inline_function_in_from(PlannerInfo *root, RangeTblEntry *rte)
 	if (funcform->prosupport)
 	{
 		SupportRequestInlineInFrom req;
+		Provenances *provenances;
 
 		req.type = T_SupportRequestInlineInFrom;
 		req.root = root;
 		req.rtfunc = rtfunc;
 		req.proc = func_tuple;
 
+		provenances = planner_lookup_provenances(root, fexpr->pidx);
 		querytree = call_support_function(funcform->prosupport, func_oid,
 										  funcform->proowner, &req,
-										  planner_lookup_provenances(root),
-										  fexpr->pidx);
+										  provenances, 0);
 	}
 
 	/*

@@ -2291,10 +2291,10 @@ restriction_selectivity(PlannerInfo *root,
 						Oid inputcollid,
 						int varRelid,
 						Oid oprowner,
+						Provenances *provenances,
 						ProvenanceIndex pidx)
 {
 	RegProcedure oprrest = get_oprrest(operatorid);
-	Provenances *provenances = planner_lookup_provenances(root);
 	FmgrInfo	flinfo;
 	float8		result;
 
@@ -2305,9 +2305,14 @@ restriction_selectivity(PlannerInfo *root,
 	if (!oprrest)
 		return (Selectivity) 0.5;
 
-	/* The estimator is called because the operator names it. */
+	/*
+	 * The estimator is called because the operator names it.  Keep what we
+	 * add for it out of the caller's provenances.
+	 */
+	if (provenances != NULL)
+		provenances = InitProvenancesNoCopy(provenances, pidx);
 	pidx = ProvenanceForOperatorFunction(provenances, operatorid, oprowner,
-										 pidx);
+										 0);
 	fmgr_info(oprrest, &flinfo, provenances, pidx);
 
 	result = DatumGetFloat8(FunctionCall4Coll(&flinfo,
@@ -2340,10 +2345,10 @@ join_selectivity(PlannerInfo *root,
 				 JoinType jointype,
 				 SpecialJoinInfo *sjinfo,
 				 Oid oprowner,
+				 Provenances *provenances,
 				 ProvenanceIndex pidx)
 {
 	RegProcedure oprjoin = get_oprjoin(operatorid);
-	Provenances *provenances = planner_lookup_provenances(root);
 	FmgrInfo	flinfo;
 	float8		result;
 
@@ -2354,9 +2359,14 @@ join_selectivity(PlannerInfo *root,
 	if (!oprjoin)
 		return (Selectivity) 0.5;
 
-	/* The estimator is called because the operator names it. */
+	/*
+	 * The estimator is called because the operator names it.  Keep what we
+	 * add for it out of the caller's provenances.
+	 */
+	if (provenances != NULL)
+		provenances = InitProvenancesNoCopy(provenances, pidx);
 	pidx = ProvenanceForOperatorFunction(provenances, operatorid, oprowner,
-										 pidx);
+										 0);
 	fmgr_info(oprjoin, &flinfo, provenances, pidx);
 
 	result = DatumGetFloat8(FunctionCall5Coll(&flinfo,
@@ -2377,35 +2387,22 @@ join_selectivity(PlannerInfo *root,
  * planner_lookup_provenances
  *
  * Get the provenances to use for a function that the planner looks up and
- * calls for purposes of its own, such as a selectivity estimator.
+ * calls for purposes of its own, such as a selectivity estimator, on account
+ * of whatever is at 'pidx' in the planner's provenances.
  *
  * Nothing in the plan refers to the entries such a lookup adds, so they go
- * into a copy of root->glob->provenances, to keep them out of the plan.  An
- * index that is valid in the original is valid in the copy.  The copy is made
- * again whenever the original has grown.  An old copy is left for the
- * planner's memory context to free, since a FmgrInfo may still point to it.
+ * into an object of their own, to keep them out of the plan.  Index 0 of the
+ * result stands for 'pidx'.
  */
 Provenances *
-planner_lookup_provenances(PlannerInfo *root)
+planner_lookup_provenances(PlannerInfo *root, ProvenanceIndex pidx)
 {
-	PlannerGlobal *glob = root->glob;
-	Provenances *provenances = glob->provenances;
-	MemoryContext oldcontext;
+	Provenances *provenances = root->glob->provenances;
 
 	if (provenances == NULL)
 		return NULL;
-	if (glob->lookup_provenances != NULL &&
-		glob->lookup_provenances_base == provenances->length)
-		return glob->lookup_provenances;
 
-	oldcontext = MemoryContextSwitchTo(root->planner_cxt);
-	glob->lookup_provenances = InitProvenancesFromCache(provenances, NULL, 0);
-	glob->lookup_provenances->parent = provenances->parent;
-	glob->lookup_provenances->parent_index = provenances->parent_index;
-	glob->lookup_provenances_base = provenances->length;
-	MemoryContextSwitchTo(oldcontext);
-
-	return glob->lookup_provenances;
+	return InitProvenancesNoCopy(provenances, pidx);
 }
 
 /*
@@ -2433,37 +2430,88 @@ call_support_function(Oid prosupport, Oid funcid, Oid funcowner,
 }
 
 /*
- * function_node_pidx
- *
- * Get the provenance index for the function that 'node' calls, as the
- * executor would work it out when looking the function up.
- *
- * PROVENANCE-TODO: With no node, or a node of some other kind, this says only
- * that the planner asked.  The callers that pass no node know more than that.
+ * Get the provenance index of 'node' itself, if it is of a kind that calls a
+ * function, and otherwise that of the root.
  */
-ProvenanceIndex
-function_node_pidx(Provenances *provenances, Node *node)
+static ProvenanceIndex
+function_node_own_pidx(Node *node)
 {
-	OpExpr	   *opexpr;
-
-	if (provenances == NULL)
-		return 0;
 	if (node == NULL)
-		return ProvenanceForSystem(provenances, PROVENANCE_SYSTEM_PLANNER, 0);
+		return 0;
 	if (IsA(node, FuncExpr))
 		return ((FuncExpr *) node)->pidx;
 	if (IsA(node, WindowFunc))
 		return ((WindowFunc *) node)->pidx;
 	if (IsA(node, OpExpr) || IsA(node, DistinctExpr) || IsA(node, NullIfExpr))
+		return ((OpExpr *) node)->pidx;
+
+	return 0;
+}
+
+/*
+ * Get the provenance index for the function that 'node' calls, given the
+ * index that stands for what function_node_own_pidx returns.
+ *
+ * PROVENANCE-TODO: With no node, or a node of some other kind, this says only
+ * that the planner asked.  The callers that pass no node know more than that.
+ */
+static ProvenanceIndex
+function_node_extend(Provenances *provenances, Node *node,
+					 ProvenanceIndex pidx)
+{
+	OpExpr	   *opexpr;
+
+	if (node != NULL && (IsA(node, FuncExpr) || IsA(node, WindowFunc)))
+		return pidx;
+	if (node != NULL && (IsA(node, OpExpr) || IsA(node, DistinctExpr) ||
+						 IsA(node, NullIfExpr)))
 	{
 		/* rely on struct equivalence to treat these all alike */
 		opexpr = (OpExpr *) node;
 		set_opfuncid(opexpr);
 		return ProvenanceForOperatorFunction(provenances, opexpr->opno,
-											 opexpr->oprowner, opexpr->pidx);
+											 opexpr->oprowner, pidx);
 	}
 
-	return ProvenanceForSystem(provenances, PROVENANCE_SYSTEM_PLANNER, 0);
+	return ProvenanceForSystem(provenances, PROVENANCE_SYSTEM_PLANNER, pidx);
+}
+
+/*
+ * function_node_pidx
+ *
+ * Get the provenance index for the function that 'node' calls, as the
+ * executor would work it out when looking the function up.
+ */
+ProvenanceIndex
+function_node_pidx(Provenances *provenances, Node *node)
+{
+	if (provenances == NULL)
+		return 0;
+
+	return function_node_extend(provenances, node,
+								function_node_own_pidx(node));
+}
+
+/*
+ * function_node_lookup_provenances
+ *
+ * As function_node_pidx, but for a lookup that the planner makes for purposes
+ * of its own: the result is a separate object, as planner_lookup_provenances
+ * would return, and *pidx is the index within it.
+ */
+Provenances *
+function_node_lookup_provenances(Provenances *provenances, Node *node,
+								 ProvenanceIndex *pidx)
+{
+	*pidx = 0;
+	if (provenances == NULL)
+		return NULL;
+
+	provenances = InitProvenancesNoCopy(provenances,
+										function_node_own_pidx(node));
+	*pidx = function_node_extend(provenances, node, 0);
+
+	return provenances;
 }
 
 /*
@@ -2525,7 +2573,6 @@ function_selectivity(PlannerInfo *root,
 					 ProvenanceIndex pidx)
 {
 	RegProcedure prosupport = get_func_support(funcid);
-	Provenances *provenances = planner_lookup_provenances(root);
 	SupportRequestSelectivity req;
 	SupportRequestSelectivity *sresult;
 
@@ -2545,7 +2592,8 @@ function_selectivity(PlannerInfo *root,
 
 	sresult = call_support_function(prosupport, funcid,
 									get_func_owner(funcid), &req,
-									provenances, pidx);
+									planner_lookup_provenances(root, pidx),
+									0);
 
 	if (sresult != &req)
 		return (Selectivity) -1;	/* function did not honor request */
@@ -2589,7 +2637,7 @@ add_function_cost(PlannerInfo *root, Oid funcid, Node *node,
 		ProvenanceIndex pidx;
 
 		if (root != NULL)
-			provenances = planner_lookup_provenances(root);
+			provenances = root->glob->provenances;
 
 		req.type = T_SupportRequestCost;
 		req.root = root;
@@ -2600,7 +2648,8 @@ add_function_cost(PlannerInfo *root, Oid funcid, Node *node,
 		req.startup = 0;
 		req.per_tuple = 0;
 
-		pidx = function_node_pidx(provenances, node);
+		provenances = function_node_lookup_provenances(provenances, node,
+													   &pidx);
 		sresult = call_support_function(procform->prosupport, funcid,
 										procform->proowner, &req,
 										provenances, pidx);
@@ -2658,7 +2707,7 @@ get_function_rows(PlannerInfo *root, Oid funcid, Node *node)
 		ProvenanceIndex pidx;
 
 		if (root != NULL)
-			provenances = planner_lookup_provenances(root);
+			provenances = root->glob->provenances;
 
 		req.type = T_SupportRequestRows;
 		req.root = root;
@@ -2667,7 +2716,8 @@ get_function_rows(PlannerInfo *root, Oid funcid, Node *node)
 
 		req.rows = 0;			/* just for sanity */
 
-		pidx = function_node_pidx(provenances, node);
+		provenances = function_node_lookup_provenances(provenances, node,
+													   &pidx);
 		sresult = call_support_function(procform->prosupport, funcid,
 										procform->proowner, &req,
 										provenances, pidx);

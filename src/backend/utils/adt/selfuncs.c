@@ -1639,7 +1639,7 @@ boolvarsel(PlannerInfo *root, Node *arg, int varRelid)
 	if (HeapTupleIsValid(vardata.statsTuple))
 	{
 		ProvenanceKind kind = PROVENANCE_SYSTEM_PLANNER;
-		Provenances *provenances = planner_lookup_provenances(root);
+		Provenances *provenances = planner_lookup_provenances(root, 0);
 		ProvenanceIndex pidx;
 
 		/*
@@ -1969,7 +1969,7 @@ scalararraysel(PlannerInfo *root,
 	bool		useOr = clause->useOr;
 	bool		isEquality = false;
 	bool		isInequality = false;
-	Provenances *provenances = planner_lookup_provenances(root);
+	Provenances *provenances;
 	ProvenanceIndex pidx;
 	Node	   *leftop;
 	Node	   *rightop;
@@ -2043,8 +2043,9 @@ scalararraysel(PlannerInfo *root,
 
 	/* The estimator is called because the clause's operator names it. */
 	set_sa_opfuncid(clause);
+	provenances = planner_lookup_provenances(root, clause->pidx);
 	pidx = ProvenanceForOperatorFunction(provenances, operator,
-										 clause->oprowner, clause->pidx);
+										 clause->oprowner, 0);
 	fmgr_info(oprsel, &oprselproc, provenances, pidx);
 
 	/*
@@ -2440,6 +2441,7 @@ rowcomparesel(PlannerInfo *root,
 							  jointype,
 							  sjinfo,
 							  oprowner,
+							  root->glob->provenances,
 							  clause->pidxarr[0]);
 	}
 	else
@@ -2450,6 +2452,7 @@ rowcomparesel(PlannerInfo *root,
 									 inputcollid,
 									 varRelid,
 									 oprowner,
+									 root->glob->provenances,
 									 clause->pidxarr[0]);
 	}
 
@@ -3443,7 +3446,7 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 				rightmin,
 				rightmax;
 	double		selec;
-	Provenances *provenances = planner_lookup_provenances(root);
+	Provenances *provenances;
 	ProvenanceIndex pidx;
 
 	/* Set default results if we can't figure anything out. */
@@ -3462,9 +3465,9 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 	 * operator family on account of the clause's operator.
 	 */
 	set_opfuncid((OpExpr *) clause);
+	provenances = planner_lookup_provenances(root, ((OpExpr *) clause)->pidx);
 	pidx = ProvenanceForOperatorFunction(provenances, opno,
-										 ((OpExpr *) clause)->oprowner,
-										 ((OpExpr *) clause)->pidx);
+										 ((OpExpr *) clause)->oprowner, 0);
 	pidx = ProvenanceForSystem(provenances, PROVENANCE_SYSTEM_PLANNER, pidx);
 
 	left = get_leftop((Expr *) clause);

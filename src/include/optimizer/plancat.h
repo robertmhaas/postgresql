@@ -45,6 +45,7 @@ extern Selectivity restriction_selectivity(PlannerInfo *root,
 										   Oid inputcollid,
 										   int varRelid,
 										   Oid oprowner,
+										   Provenances *provenances,
 										   ProvenanceIndex pidx);
 
 extern Selectivity join_selectivity(PlannerInfo *root,
@@ -54,6 +55,7 @@ extern Selectivity join_selectivity(PlannerInfo *root,
 									JoinType jointype,
 									SpecialJoinInfo *sjinfo,
 									Oid oprowner,
+									Provenances *provenances,
 									ProvenanceIndex pidx);
 
 extern void *call_support_function(Oid prosupport, Oid funcid,
@@ -61,10 +63,14 @@ extern void *call_support_function(Oid prosupport, Oid funcid,
 								   Provenances *provenances,
 								   ProvenanceIndex pidx);
 
-extern Provenances *planner_lookup_provenances(PlannerInfo *root);
+extern Provenances *planner_lookup_provenances(PlannerInfo *root,
+											   ProvenanceIndex pidx);
 
 extern ProvenanceIndex function_node_pidx(Provenances *provenances,
 										  Node *node);
+extern Provenances *function_node_lookup_provenances(Provenances *provenances,
+													 Node *node,
+													 ProvenanceIndex *pidx);
 extern ProvenanceIndex derived_clause_pidx(Provenances *provenances,
 										   Node *node);
 

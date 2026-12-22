@@ -2472,8 +2472,8 @@ find_window_run_conditions(PlannerInfo *root,
 	/* call the support function */
 	res = call_support_function(prosupport, wfunc->winfnoid,
 								get_func_owner(wfunc->winfnoid), &req,
-								planner_lookup_provenances(root),
-								wfunc->pidx);
+								planner_lookup_provenances(root, wfunc->pidx),
+								0);
 
 	/*
 	 * Nothing to do if the function is neither monotonically increasing nor

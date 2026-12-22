@@ -6180,6 +6180,7 @@ optimize_window_clauses(PlannerInfo *root, WindowFuncLists *wflists)
 		{
 			SupportRequestOptimizeWindowClause req;
 			SupportRequestOptimizeWindowClause *res;
+			Provenances *provenances;
 			WindowFunc *wfunc = lfirst_node(WindowFunc, lc2);
 			Oid			prosupport;
 
@@ -6195,11 +6196,10 @@ optimize_window_clauses(PlannerInfo *root, WindowFuncLists *wflists)
 			req.frameOptions = wc->frameOptions;
 
 			/* call the support function */
+			provenances = planner_lookup_provenances(root, wfunc->pidx);
 			res = call_support_function(prosupport, wfunc->winfnoid,
 										get_func_owner(wfunc->winfnoid),
-										&req,
-										planner_lookup_provenances(root),
-										wfunc->pidx);
+										&req, provenances, 0);
 
 			/*
 			 * Skip to next WindowClause if the support function does not
