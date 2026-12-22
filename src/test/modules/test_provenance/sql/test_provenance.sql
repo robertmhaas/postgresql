@@ -505,6 +505,8 @@ RESET SESSION AUTHORIZATION;
 -- output function's chain names the type, and the input function is called
 -- as a type input function.  For each direction, the first statement makes
 -- the call while planning and the second while executing.
+-- A value that comes straight from a table's column has its type because the
+-- table declares it, so the second statement's chain names the table.
 --
 -- The last three statements call the output function to send a value to the
 -- client: as a query result, for COPY, and for EXPLAIN's SERIALIZE option.
@@ -2539,6 +2541,30 @@ DROP SUBSCRIPTION fantastic_subscription;
 RESET SESSION AUTHORIZATION;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;
 REVOKE pg_create_subscription FROM regress_fantastic;
+
+--
+-- More conversions through I/O functions.  The table whose column supplies
+-- the value is named for an array's elements too, and comes after the table
+-- whose column the value is assigned to.  Once the conversion is stored in a
+-- view, the rule is the reason for the call, and the table is not named.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_source (v evil_int, a evil_int[]);
+INSERT INTO fantastic_source VALUES ('5', '{6}');
+GRANT SELECT ON fantastic_source TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_texts (t text);
+GRANT ALL ON wonderful_texts TO PUBLIC;
+CREATE VIEW wonderful_converted AS SELECT v::text FROM fantastic_source;
+GRANT SELECT ON wonderful_converted TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT v::text FROM fantastic_source;
+SELECT a::text[] FROM fantastic_source;
+INSERT INTO wonderful_texts SELECT v FROM fantastic_source;
+SELECT * FROM wonderful_converted;
+RESET SESSION AUTHORIZATION;
 
 --
 -- A support function that replaces a call in FROM with a query of its own

@@ -707,6 +707,8 @@ RESET SESSION AUTHORIZATION;
 -- output function's chain names the type, and the input function is called
 -- as a type input function.  For each direction, the first statement makes
 -- the call while planning and the second while executing.
+-- A value that comes straight from a table's column has its type because the
+-- table declares it, so the second statement's chain names the table.
 --
 -- The last three statements call the output function to send a value to the
 -- client: as a query result, for COPY, and for EXPLAIN's SERIALIZE option.
@@ -746,28 +748,28 @@ SELECT '5'::evil_int::text;
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: SELECT '5'::evil_int::text;
                ^
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
  text 
 ------
  5
 (1 row)
 
 SELECT v::text FROM alice_values;
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of alice_values (role: regress_alice) <- session (role: regress_alice)
  v 
 ---
  5
 (1 row)
 
 SELECT '6'::text::evil_int IS NOT NULL;
-NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- session (role: regress_alice)
  ?column? 
 ----------
  t
 (1 row)
 
 SELECT t::evil_int IS NOT NULL FROM alice_values;
-NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- column property of alice_values (role: regress_alice) <- session (role: regress_alice)
  ?column? 
 ----------
  t
@@ -3018,7 +3020,7 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE TABLE wonderful_merge (v evil_int);
 INSERT INTO wonderful_merge SELECT g::text::evil_int FROM generate_series(1, 30) g;
-NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_wonderful)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- session (role: regress_wonderful)
 ANALYZE wonderful_merge;
 NOTICE:  evil_int_cmp: sort (bootstrap superuser)
 CREATE VIEW wonderful_merge_view AS
@@ -3969,6 +3971,54 @@ RESET SESSION AUTHORIZATION;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;
 REVOKE pg_create_subscription FROM regress_fantastic;
 --
+-- More conversions through I/O functions.  The table whose column supplies
+-- the value is named for an array's elements too, and comes after the table
+-- whose column the value is assigned to.  Once the conversion is stored in a
+-- view, the rule is the reason for the call, and the table is not named.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_source (v evil_int, a evil_int[]);
+INSERT INTO fantastic_source VALUES ('5', '{6}');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_source VALUES ('5', '{6}');
+                                             ^
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- function array_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_source VALUES ('5', '{6}');
+                                                  ^
+GRANT SELECT ON fantastic_source TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_texts (t text);
+GRANT ALL ON wonderful_texts TO PUBLIC;
+CREATE VIEW wonderful_converted AS SELECT v::text FROM fantastic_source;
+GRANT SELECT ON wonderful_converted TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT v::text FROM fantastic_source;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_source (role: regress_fantastic) <- session (role: regress_alice)
+ v 
+---
+ 5
+(1 row)
+
+SELECT a::text[] FROM fantastic_source;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_source (role: regress_fantastic) <- session (role: regress_alice)
+  a  
+-----
+ {6}
+(1 row)
+
+INSERT INTO wonderful_texts SELECT v FROM fantastic_source;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_source (role: regress_fantastic) <- column property of wonderful_texts (role: regress_wonderful) <- session (role: regress_alice)
+SELECT * FROM wonderful_converted;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_converted (role: regress_wonderful) <- session (role: regress_alice)
+ v 
+---
+ 5
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4111,7 +4161,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 294 other objects
+NOTICE:  drop cascades to 297 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4212,6 +4262,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 194 other objects (see server log for list)
+and 197 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

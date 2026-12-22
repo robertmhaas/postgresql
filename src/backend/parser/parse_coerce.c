@@ -25,6 +25,7 @@
 #include "parser/parse_coerce.h"
 #include "parser/parse_relation.h"
 #include "parser/parse_type.h"
+#include "parser/parsetree.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"		/* needed for datumIsEqual() */
 #include "utils/fmgroids.h"
@@ -40,6 +41,8 @@ static Node *coerce_type_typmod(ParseState *pstate, Node *node,
 								int location,
 								bool hideInputCoercion);
 static void hide_coercion_node(Node *node);
+static ProvenanceIndex source_column_pidx(ParseState *pstate, Node *node,
+										  ProvenanceIndex pidx);
 static Node *build_coercion_expression(ParseState *pstate, Node *node,
 									   CoercionPathType pathtype,
 									   Oid funcId,
@@ -468,6 +471,8 @@ coerce_type(ParseState *pstate, Node *node,
 	}
 	pathtype = find_coercion_pathway(targetTypeId, inputTypeId, ccontext,
 									 &funcId, pstate->p_provenances, &pidx);
+	if (pathtype == COERCION_PATH_COERCEVIAIO)
+		pidx = source_column_pidx(pstate, node, pidx);
 	if (pathtype != COERCION_PATH_NONE)
 	{
 		Oid			baseTypeId;
@@ -894,6 +899,74 @@ hide_coercion_node(Node *node)
 }
 
 /*
+ * source_column_pidx()
+ *		Extend a chain for a conversion through I/O functions.
+ *
+ * Such a conversion calls the output function of its input's type.  If the
+ * input is a column of a relation, it has that type because the relation
+ * declares it, so the chain names the relation.
+ */
+static ProvenanceIndex
+source_column_pidx(ParseState *pstate, Node *node, ProvenanceIndex pidx)
+{
+	Provenances *provenances = pstate->p_provenances;
+	Var		   *var = (Var *) node;
+	List	   *rtable;
+	RangeTblEntry *rte;
+
+	if (node == NULL || !IsA(node, Var))
+		return pidx;
+
+	for (int levelsup = var->varlevelsup; levelsup > 0; levelsup--)
+	{
+		pstate = pstate->parentParseState;
+		if (pstate == NULL)
+			return pidx;
+	}
+	rtable = pstate->p_rtable;
+
+	/*
+	 * Look through a subquery or join that passes a column along as it is.
+	 * A caller with only a dummy parse state has no range table.
+	 */
+	for (;;)
+	{
+		Node	   *source = NULL;
+
+		if (var->varno < 1 || var->varno > list_length(rtable))
+			return pidx;
+		rte = rt_fetch(var->varno, rtable);
+
+		if (rte->rtekind == RTE_RELATION)
+			break;
+		if (var->varattno < 1)
+			return pidx;
+
+		if (rte->rtekind == RTE_SUBQUERY)
+		{
+			TargetEntry *tle = get_tle_by_resno(rte->subquery->targetList,
+												var->varattno);
+
+			if (tle != NULL)
+				source = (Node *) tle->expr;
+			rtable = rte->subquery->rtable;
+		}
+		else if (rte->rtekind == RTE_JOIN &&
+				 var->varattno <= list_length(rte->joinaliasvars))
+			source = list_nth(rte->joinaliasvars, var->varattno - 1);
+
+		if (source == NULL || !IsA(source, Var))
+			return pidx;
+		var = (Var *) source;
+		if (var->varlevelsup != 0)
+			return pidx;
+	}
+
+	return ProvenanceForColumn(provenances, rte->relid,
+							   get_rel_owner(rte->relid), pidx);
+}
+
+/*
  * build_coercion_expression()
  *		Construct an expression tree for applying a pg_cast entry.
  *
@@ -1026,6 +1099,14 @@ build_coercion_expression(ParseState *pstate, Node *node,
 										 location);
 		if (elemexpr == NULL)	/* shouldn't happen */
 			elog(ERROR, "failed to coerce array element type as expected");
+
+		/* The elements have their type because the array's column does. */
+		if (IsA(elemexpr, CoerceViaIO))
+		{
+			CoerceViaIO *iocoerce = (CoerceViaIO *) elemexpr;
+
+			iocoerce->pidx = source_column_pidx(pstate, node, iocoerce->pidx);
+		}
 
 		acoerce->arg = (Expr *) node;
 		acoerce->elemexpr = (Expr *) elemexpr;
@@ -3241,9 +3322,9 @@ IsBinaryCoercibleWithCast(Oid srctype, Oid targettype,
  *
  * If provenances is not NULL, then *pidx expected to be a valid provenance
  * index. If the result is COERCION_PATH_FUNC or COERCION_PATH_COERCEVIAIO,
- * the provenances chain rooted at *pidx will be extended with the catalog
- * entries consulted here and the resulting provenance index will be stored
- * back into *pidx, which therefore functions as an in/out parameter.
+ * the provenances chain rooted at *pidx will be extended with the pg_cast
+ * entry found here, if there is one, and the resulting provenance index will
+ * be stored back into *pidx, which therefore functions as an in/out parameter.
  */
 CoercionPathType
 find_coercion_pathway(Oid targetTypeId, Oid sourceTypeId,
@@ -3384,32 +3465,12 @@ find_coercion_pathway(Oid targetTypeId, Oid sourceTypeId,
 		 */
 		if (result == COERCION_PATH_NONE)
 		{
-			Oid			provenanceTypeId = InvalidOid;
-
 			if (ccontext >= COERCION_ASSIGNMENT &&
 				TypeCategory(targetTypeId) == TYPCATEGORY_STRING)
-				provenanceTypeId = targetTypeId;
+				result = COERCION_PATH_COERCEVIAIO;
 			else if (ccontext >= COERCION_EXPLICIT &&
 					 TypeCategory(sourceTypeId) == TYPCATEGORY_STRING)
-				provenanceTypeId = sourceTypeId;
-
-			if (OidIsValid(provenanceTypeId))
-			{
 				result = COERCION_PATH_COERCEVIAIO;
-
-				/*
-				 * For provenance purposes, attribute the choice to use
-				 * CoerceViaIO to the type whose typcategory is
-				 * TYPCATEGORY_STRING.
-				 *
-				 * PROVENANCE-TODO: TypeCategory() should hand back the
-				 * typowner to avoid an extra syscache lookup.
-				 */
-				if (provenances != NULL)
-					*pidx = ProvenanceForType(provenances, provenanceTypeId,
-											  get_typowner(provenanceTypeId),
-											  *pidx);
-			}
 		}
 	}
 
