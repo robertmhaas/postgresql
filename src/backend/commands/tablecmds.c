@@ -566,6 +566,7 @@ static void set_attnotnull(List **wqueue, Relation rel, AttrNumber attnum,
 static ObjectAddress ATExecSetNotNull(List **wqueue, Relation rel,
 									  char *conName, char *colName,
 									  bool recurse, bool recursing,
+									  bool parent_validated,
 									  LOCKMODE lockmode,
 									  Provenances *provenances);
 static bool NotNullImpliedByRelConstraints(Relation rel,
@@ -5656,7 +5657,7 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 			break;
 		case AT_SetNotNull:		/* ALTER COLUMN SET NOT NULL */
 			address = ATExecSetNotNull(wqueue, rel, NULL, cmd->name,
-									   cmd->recurse, false, lockmode,
+									   cmd->recurse, false, false, lockmode,
 									   provenances);
 			break;
 		case AT_SetExpression:
@@ -8752,10 +8753,19 @@ set_attnotnull(List **wqueue, Relation rel, AttrNumber attnum,
  *
  * We must recurse to child tables during execution, rather than using
  * ALTER TABLE's normal prep-time recursion.
+ *
+ * When recursing, parent_validated indicates that the constraint being
+ * propagated from the parent is validated.  A validated constraint on the
+ * parent guarantees that no row of any descendant is null, so it cannot be
+ * merged with an existing NOT VALID constraint on a child (that's an error).
+ * If the child has no constraint, one with matching validity is added, and
+ * that validity is also passed down when recursing.  parent_validated is
+ * not used at the top recursion level.
  */
 static ObjectAddress
 ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
-				 bool recurse, bool recursing, LOCKMODE lockmode,
+				 bool recurse, bool recursing, bool parent_validated,
+				 LOCKMODE lockmode,
 				 Provenances *provenances)
 {
 	HeapTuple	tuple;
@@ -8815,6 +8825,21 @@ ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
 		 */
 		if (recursing)
 		{
+			/*
+			 * Throw an error if the existing constraint is NOT VALID but the
+			 * parent's constraint is validated; this is the same rule that
+			 * AdjustNotNullInheritance applies for ADD CONSTRAINT.
+			 */
+			if (parent_validated && !conForm->convalidated)
+				ereport(ERROR,
+						errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+				/*- translator: first %s is a constraint characteristic, eg. NOT VALID */
+						errmsg("incompatible %s constraint \"%s\" on relation \"%s\"",
+							   "NOT VALID", NameStr(conForm->conname),
+							   RelationGetRelationName(rel)),
+						errhint("You might need to validate it using %s.",
+								"ALTER TABLE ... VALIDATE CONSTRAINT"));
+
 			if (pg_add_s16_overflow(conForm->coninhcount, 1,
 									&conForm->coninhcount))
 				ereport(ERROR,
@@ -8827,17 +8852,6 @@ ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
 			conForm->conislocal = true;
 			changed = true;
 		}
-		else if (!conForm->convalidated)
-		{
-			/*
-			 * Flip attnotnull and convalidated, and also validate the
-			 * constraint.
-			 */
-			return ATExecValidateConstraint(wqueue, rel,
-											NameStr(conForm->conname),
-											recurse, recursing, lockmode,
-											provenances);
-		}
 
 		if (changed)
 		{
@@ -8848,6 +8862,23 @@ ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
 			CatalogTupleUpdate(constr_rel, &tuple->t_self, tuple);
 			ObjectAddressSet(address, ConstraintRelationId, conForm->oid);
 			table_close(constr_rel, RowExclusiveLock);
+		}
+
+		/*
+		 * If the constraint is NOT VALID, SET NOT NULL on the target table
+		 * validates it, whether or not it was just made local above.
+		 * Validation reads the constraint again and rewrites it, so make our
+		 * own update visible first.
+		 */
+		if (!recursing && !conForm->convalidated)
+		{
+			if (changed)
+				CommandCounterIncrement();
+
+			/* Flip attnotnull and convalidated, and validate the constraint */
+			return ATExecValidateConstraint(wqueue, rel, NameStr(conForm->conname),
+											recurse, recursing, lockmode,
+											provenances);
 		}
 
 		if (changed)
@@ -8891,6 +8922,16 @@ ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
 	constraint->is_no_inherit = is_no_inherit;
 	constraint->conname = conName;
 
+	/*
+	 * A constraint inherited from a NOT VALID one cannot be validated either,
+	 * since we don't scan for it here; create it NOT VALID too.
+	 */
+	if (recursing && !parent_validated)
+	{
+		constraint->skip_validation = true;
+		constraint->initially_valid = false;
+	}
+
 	/* and do it */
 	cooked = AddRelationNewConstraints(rel, NIL, list_make1(constraint),
 									   false, !recursing, false, NULL,
@@ -8898,8 +8939,12 @@ ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
 	ccon = linitial(cooked);
 	ObjectAddressSet(address, ConstraintRelationId, ccon->conoid);
 
-	/* Mark pg_attribute.attnotnull for the column and queue validation */
-	set_attnotnull(wqueue, rel, attnum, true, provenances);
+	/*
+	 * Mark pg_attribute.attnotnull for the column, and queue validation if
+	 * the constraint is valid.
+	 */
+	set_attnotnull(wqueue, rel, attnum, !constraint->skip_validation,
+				   provenances);
 
 	InvokeObjectPostAlterHook(RelationRelationId,
 							  RelationGetRelid(rel), attnum);
@@ -8921,8 +8966,8 @@ ATExecSetNotNull(List **wqueue, Relation rel, char *conName, char *colName,
 			CommandCounterIncrement();
 
 			ATExecSetNotNull(wqueue, childrel, conName, colName,
-							 recurse, true, lockmode,
-							 provenances);
+							 recurse, true, !constraint->skip_validation,
+							 lockmode, provenances);
 			table_close(childrel, NoLock);
 		}
 	}
@@ -9168,8 +9213,9 @@ ATExecAddIdentity(Relation rel, const char *colName,
 		if (!conForm->convalidated)
 			ereport(ERROR,
 					errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-					errmsg("incompatible NOT VALID constraint \"%s\" on relation \"%s\"",
-						   NameStr(conForm->conname), RelationGetRelationName(rel)),
+			/*- translator: first %s is a constraint characteristic, eg. NOT VALID */
+					errmsg("incompatible %s constraint \"%s\" on relation \"%s\"",
+						   "NOT VALID", NameStr(conForm->conname), RelationGetRelationName(rel)),
 					errhint("You might need to validate it using %s.",
 							"ALTER TABLE ... VALIDATE CONSTRAINT"));
 	}
@@ -14012,10 +14058,9 @@ ATExecAlterConstrInheritability(List **wqueue, ATAlterConstraint *cmdcon,
 		{
 			Relation	childrel = table_open(childoid, NoLock);
 
-			addr = ATExecSetNotNull(wqueue, childrel,
-									NameStr(currcon->conname),
-									colName, true, true, lockmode,
-									provenances);
+			addr = ATExecSetNotNull(wqueue, childrel, NameStr(currcon->conname),
+									colName, true, true, currcon->convalidated,
+									lockmode, provenances);
 			if (OidIsValid(addr.objectId))
 				CommandCounterIncrement();
 			table_close(childrel, NoLock);
