@@ -207,6 +207,7 @@ gist_page_items(PG_FUNCTION_ARGS)
 	OffsetNumber offset;
 	OffsetNumber maxoff = InvalidOffsetNumber;
 	char	   *index_columns;
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	if (!superuser())
 		ereport(ERROR,
@@ -311,7 +312,9 @@ gist_page_items(PG_FUNCTION_ARGS)
 
 					typoid = TupleDescAttr(tupdesc, i)->atttypid;
 					getTypeOutputInfo(typoid, &foutoid, &typisvarlena);
-					value = OidOutputFunctionCall(foutoid, itup_values[i]);
+					value = OidTypeOutputFunctionCall(foutoid, typoid,
+													  itup_values[i],
+													  provenances, 0);
 				}
 
 				if (i == IndexRelationGetNumberOfKeyAttributes(indexRel))
