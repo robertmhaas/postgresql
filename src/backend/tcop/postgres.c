@@ -184,7 +184,7 @@ static int	ReadCommand(StringInfo inBuf);
 static void forbidden_in_wal_sender(char firstchar);
 static bool check_log_statement(List *stmt_list);
 static int	errdetail_execute(List *raw_parsetree_list);
-static int	errdetail_params(ParamListInfo params);
+static int	errdetail_params(ParamListInfo params, Provenances *provenances);
 static void bind_param_error_callback(void *arg);
 static void start_xact_command(void);
 static void finish_xact_command(void);
@@ -2033,7 +2033,8 @@ exec_bind_message(StringInfo input_message)
 			params->paramValuesStr =
 				BuildParamLogString(params,
 									knownTextValues,
-									log_parameter_max_length_on_error);
+									log_parameter_max_length_on_error,
+									param_provenances);
 	}
 	else
 		params = NULL;
@@ -2152,7 +2153,7 @@ exec_bind_message(StringInfo input_message)
 							*portal_name ? portal_name : "",
 							psrc->query_string),
 					 errhidestmt(true),
-					 errdetail_params(params)));
+					 errdetail_params(params, param_provenances)));
 			break;
 	}
 
@@ -2180,6 +2181,7 @@ exec_execute_message(const char *portal_name, long max_rows)
 	const char *sourceText;
 	const char *prepStmtName;
 	ParamListInfo portalParams;
+	Provenances *param_provenances = NULL;
 	bool		save_log_statement_stats = log_statement_stats;
 	bool		is_xact_command;
 	bool		execute_is_fetch;
@@ -2228,6 +2230,11 @@ exec_execute_message(const char *portal_name, long max_rows)
 	else
 		prepStmtName = "<unnamed>";
 	portalParams = portal->portalParams;
+
+	/* If parameters are logged, that is on account of the statement. */
+	if (portal->stmts != NIL)
+		param_provenances =
+			linitial_node(PlannedStmt, portal->stmts)->provenances;
 
 	/*
 	 * Report query to various monitoring facilities.
@@ -2302,7 +2309,7 @@ exec_execute_message(const char *portal_name, long max_rows)
 						*portal_name ? portal_name : "",
 						sourceText),
 				 errhidestmt(true),
-				 errdetail_params(portalParams)));
+				 errdetail_params(portalParams, param_provenances)));
 		was_logged = true;
 	}
 
@@ -2426,7 +2433,7 @@ exec_execute_message(const char *portal_name, long max_rows)
 							*portal_name ? portal_name : "",
 							sourceText),
 					 errhidestmt(true),
-					 errdetail_params(portalParams)));
+					 errdetail_params(portalParams, param_provenances)));
 			break;
 	}
 
@@ -2579,15 +2586,18 @@ errdetail_execute(List *raw_parsetree_list)
  * Add an errdetail() line showing bind-parameter data, if available.
  * Note that this is only used for statement logging, so it is controlled
  * by log_parameter_max_length not log_parameter_max_length_on_error.
+ *
+ * 'provenances' says what led to the statement whose parameters these are.
  */
 static int
-errdetail_params(ParamListInfo params)
+errdetail_params(ParamListInfo params, Provenances *provenances)
 {
 	if (params && params->numParams > 0 && log_parameter_max_length != 0)
 	{
 		char	   *str;
 
-		str = BuildParamLogString(params, NULL, log_parameter_max_length);
+		str = BuildParamLogString(params, NULL, log_parameter_max_length,
+								  provenances);
 		if (str && str[0] != '\0')
 			errdetail("Parameters: %s", str);
 	}

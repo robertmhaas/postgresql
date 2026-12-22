@@ -82,6 +82,7 @@ extern void ExplainPrintJITSummary(ExplainState *es,
 
 extern void ExplainQueryText(ExplainState *es, QueryDesc *queryDesc);
 extern void ExplainQueryParameters(ExplainState *es,
-								   ParamListInfo params, int maxlen);
+								   ParamListInfo params, int maxlen,
+								   Provenances *provenances);
 
 #endif							/* EXPLAIN_H */

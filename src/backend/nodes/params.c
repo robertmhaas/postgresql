@@ -328,9 +328,12 @@ RestoreParamList(char **start_address)
  * If maxlen is >= 0, that's the maximum number of bytes of any one
  * parameter value to be printed; an ellipsis is added if the string is
  * longer.  (Added quotes are not considered in this calculation.)
+ *
+ * 'provenances' says what led to the statement whose parameters these are.
  */
 char *
-BuildParamLogString(ParamListInfo params, char **knownTextValues, int maxlen)
+BuildParamLogString(ParamListInfo params, char **knownTextValues, int maxlen,
+					Provenances *provenances)
 {
 	MemoryContext tmpCxt,
 				oldCxt;
@@ -383,7 +386,9 @@ BuildParamLogString(ParamListInfo params, char **knownTextValues, int maxlen)
 				char	   *pstring;
 
 				getTypeOutputInfo(param->ptype, &typoutput, &typisvarlena);
-				pstring = OidOutputFunctionCall(typoutput, param->value);
+				pstring = OidTypeOutputFunctionCall(typoutput, param->ptype,
+													param->value,
+													provenances, 0);
 				appendStringInfoStringQuoted(&buf, pstring, maxlen);
 			}
 		}

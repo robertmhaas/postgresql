@@ -1088,9 +1088,11 @@ ExplainQueryText(ExplainState *es, QueryDesc *queryDesc)
  * The caller should have set up the options fields of *es, as well as
  * initializing the output buffer es->str.
  *
+ * 'provenances' says what led to the query.
  */
 void
-ExplainQueryParameters(ExplainState *es, ParamListInfo params, int maxlen)
+ExplainQueryParameters(ExplainState *es, ParamListInfo params, int maxlen,
+					   Provenances *provenances)
 {
 	char	   *str;
 
@@ -1098,7 +1100,7 @@ ExplainQueryParameters(ExplainState *es, ParamListInfo params, int maxlen)
 	if (params == NULL || params->numParams <= 0 || maxlen == 0)
 		return;
 
-	str = BuildParamLogString(params, NULL, maxlen);
+	str = BuildParamLogString(params, NULL, maxlen, provenances);
 	if (str && str[0] != '\0')
 		ExplainPropertyText("Query Parameters", str, es);
 }

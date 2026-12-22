@@ -18,6 +18,7 @@
 typedef struct ExprState ExprState;
 typedef struct Param Param;
 typedef struct ParseState ParseState;
+typedef struct Provenances Provenances;
 
 
 /*
@@ -163,7 +164,7 @@ extern Size EstimateParamListSpace(ParamListInfo paramLI);
 extern void SerializeParamList(ParamListInfo paramLI, char **start_address);
 extern ParamListInfo RestoreParamList(char **start_address);
 extern char *BuildParamLogString(ParamListInfo params, char **knownTextValues,
-								 int maxlen);
+								 int maxlen, Provenances *provenances);
 extern void ParamsErrorCallback(void *arg);
 
 #endif							/* PARAMS_H */
