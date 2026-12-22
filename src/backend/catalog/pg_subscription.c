@@ -79,13 +79,19 @@ GetPublicationsStr(List *publications, StringInfo dest, bool quote_literal)
 /*
  * Fetch the subscription from the syscache.
  *
+ * If conninfo_needed is true, conninfo will be constructed, possibly
+ * encountering errors in ForeignServerConnectionString(). Callers not
+ * expecting such errors should pass false, in which case conninfo will be
+ * NULL.
+ *
  * provenances and pidx say what named the subscription.  A worker running
  * for the subscription passes NULL, since the subscription is where its
  * chains begin.
  */
 Subscription *
-GetSubscription(Oid subid, bool missing_ok, bool aclcheck,
-				Provenances *provenances, ProvenanceIndex pidx)
+GetSubscription(Oid subid, bool missing_ok, bool conninfo_needed,
+				bool conninfo_aclcheck, Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	HeapTuple	tup;
 	Subscription *sub;
@@ -94,6 +100,8 @@ GetSubscription(Oid subid, bool missing_ok, bool aclcheck,
 	bool		isnull;
 	MemoryContext cxt;
 	MemoryContext oldcxt;
+
+	Assert(conninfo_needed || !conninfo_aclcheck);
 
 	tup = SearchSysCache1(SUBSCRIPTIONOID, ObjectIdGetDatum(subid));
 
@@ -111,7 +119,7 @@ GetSubscription(Oid subid, bool missing_ok, bool aclcheck,
 
 	subform = (Form_pg_subscription) GETSTRUCT(tup);
 
-	sub = palloc_object(Subscription);
+	sub = palloc0_object(Subscription);
 	sub->cxt = cxt;
 	sub->oid = subid;
 	sub->dbid = subform->subdbid;
@@ -134,48 +142,50 @@ GetSubscription(Oid subid, bool missing_ok, bool aclcheck,
 	sub->provenances =
 		InitProvenancesForSubscription(sub->oid, sub->owner);
 
-	/* Get conninfo */
-	if (OidIsValid(subform->subserver))
+	if (conninfo_needed)
 	{
-		AclResult	aclresult;
-		ForeignServer *server;
-
-		server = GetForeignServer(subform->subserver);
-
-		/* recheck ACL if requested */
-		if (aclcheck)
+		if (OidIsValid(subform->subserver))
 		{
-			aclresult = object_aclcheck(ForeignServerRelationId,
-										subform->subserver,
-										subform->subowner, ACL_USAGE);
+			AclResult	aclresult;
+			ForeignServer *server;
 
-			if (aclresult != ACLCHECK_OK)
-				ereport(ERROR,
-						(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
-						 errmsg("subscription owner \"%s\" does not have permission on foreign server \"%s\"",
-								GetUserNameFromId(subform->subowner, false),
-								server->servername)));
-		}
+			server = GetForeignServer(subform->subserver);
 
-		if (provenances == NULL)
-		{
-			provenances = sub->provenances;
-			pidx = 0;
+			if (conninfo_aclcheck)
+			{
+				/* recheck ACL if requested */
+				aclresult = object_aclcheck(ForeignServerRelationId,
+											subform->subserver,
+											subform->subowner, ACL_USAGE);
+
+				if (aclresult != ACLCHECK_OK)
+					ereport(ERROR,
+							(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+							 errmsg("subscription owner \"%s\" does not have permission on foreign server \"%s\"",
+									GetUserNameFromId(subform->subowner, false),
+									server->servername)));
+			}
+
+			if (provenances == NULL)
+			{
+				provenances = sub->provenances;
+				pidx = 0;
+			}
+			else
+				pidx = ProvenanceForSubscription(provenances, sub->oid,
+												 sub->owner, pidx);
+
+			sub->conninfo = ForeignServerConnectionString(subform->subowner,
+														  server,
+														  provenances, pidx);
 		}
 		else
-			pidx = ProvenanceForSubscription(provenances, sub->oid,
-											 sub->owner, pidx);
-
-		sub->conninfo = ForeignServerConnectionString(subform->subowner,
-													  server,
-													  provenances, pidx);
-	}
-	else
-	{
-		datum = SysCacheGetAttrNotNull(SUBSCRIPTIONOID,
-									   tup,
-									   Anum_pg_subscription_subconninfo);
-		sub->conninfo = TextDatumGetCString(datum);
+		{
+			datum = SysCacheGetAttrNotNull(SUBSCRIPTIONOID,
+										   tup,
+										   Anum_pg_subscription_subconninfo);
+			sub->conninfo = TextDatumGetCString(datum);
+		}
 	}
 
 	/* Get slotname */

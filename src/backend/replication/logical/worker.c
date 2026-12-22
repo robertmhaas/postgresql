@@ -5088,7 +5088,8 @@ maybe_reread_subscription(void)
 		started_tx = true;
 	}
 
-	newsub = GetSubscription(MyLogicalRepWorker->subid, true, true, NULL, 0);
+	newsub = GetSubscription(MyLogicalRepWorker->subid, true, true, true,
+							 NULL, 0);
 
 	if (newsub)
 	{
@@ -5837,7 +5838,8 @@ InitializeLogRepWorker(void)
 	LockSharedObject(SubscriptionRelationId, MyLogicalRepWorker->subid, 0,
 					 AccessShareLock);
 
-	MySubscription = GetSubscription(MyLogicalRepWorker->subid, true, true, NULL, 0);
+	MySubscription = GetSubscription(MyLogicalRepWorker->subid, true, true, true,
+									 NULL, 0);
 
 	if (MySubscription)
 	{
