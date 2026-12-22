@@ -148,6 +148,11 @@ extern void BuildSpeculativeIndexInfo(Relation index, IndexInfo *ii);
 extern List *PrepareIndexExpressions(IndexInfo *indexInfo, EState *estate);
 extern ExprState *PrepareIndexPredicate(IndexInfo *indexInfo, EState *estate);
 
+extern bool IsIndexCompatibleAsArbiter(Relation indexRel1,
+									   Relation indexRel2,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
+
 extern void FormIndexDatum(IndexInfo *indexInfo,
 						   TupleTableSlot *slot,
 						   EState *estate,
