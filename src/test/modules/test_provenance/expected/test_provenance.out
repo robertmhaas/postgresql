@@ -2790,8 +2790,8 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 UPDATE wonderful_periods FOR PORTION OF during FROM 2 TO 4 SET id = 2;
 NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function evil_range(integer,integer) (bootstrap superuser) <- type evil_range (role: regress_evil) <- column property of wonderful_periods (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_intersect(anyrange,anyrange) (bootstrap superuser) <- parser (bootstrap superuser) <- type evil_range (role: regress_evil) <- column property of wonderful_periods (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_minus_multi(anyrange,anyrange) (bootstrap superuser) <- parser (bootstrap superuser) <- type evil_range (role: regress_evil) <- column property of wonderful_periods (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_intersect(anyrange,anyrange) (bootstrap superuser) <- parse analysis (bootstrap superuser) <- type evil_range (role: regress_evil) <- column property of wonderful_periods (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_minus_multi(anyrange,anyrange) (bootstrap superuser) <- parse analysis (bootstrap superuser) <- type evil_range (role: regress_evil) <- column property of wonderful_periods (role: regress_wonderful) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- More commands that read a CHECK constraint or an index definition back
@@ -4319,7 +4319,7 @@ SELECT describe_kinds();
  executor                                +
  handler function                        +
  index access method                     +
- parser                                  +
+ parse analysis                          +
  partitioning                            +
  planner                                 +
  referential integrity check             +

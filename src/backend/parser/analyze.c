@@ -1539,7 +1539,8 @@ transformForPortionOfClause(ParseState *pstate,
 
 	/* What we find through the operator class is our choice, for the type. */
 	lookup_pidx = ProvenanceForSystem(pstate->p_provenances,
-									  PROVENANCE_SYSTEM_PARSER, type_pidx);
+									  PROVENANCE_SYSTEM_PARSE_ANALYSIS,
+									  type_pidx);
 
 	/* Look up the correct operator */
 	GetOperatorFromCompareType(opclass, InvalidOid, COMPARE_OVERLAP,

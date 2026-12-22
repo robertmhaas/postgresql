@@ -434,7 +434,8 @@ typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 	}
 	else
 	{
-		provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_PARSER);
+		provenances =
+			InitProvenancesForSystem(PROVENANCE_SYSTEM_PARSE_ANALYSIS);
 		pidx = 0;
 	}
 	saved_length = provenances->length;
