@@ -2164,6 +2164,59 @@ RESET SESSION AUTHORIZATION;
 SELECT evil_kept_plpgsql();
 
 --
+-- More error messages that quote a row or a key, each for a statement that
+-- reaches fantastic's table through wonderful's view: a NOT NULL
+-- constraint, a row that no partition accepts, a row that the partition
+-- named does not accept, a view's WITH CHECK OPTION, a referenced row that
+-- is deleted, and a unique constraint checked at the end of the statement.
+-- Building a unique index over rows that are already there quotes a key as
+-- well.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_quoted (v evil_int, n int4 NOT NULL);
+CREATE TABLE fantastic_quoted_parted (v evil_int, n int4)
+	PARTITION BY LIST (v);
+CREATE TABLE fantastic_quoted_part PARTITION OF fantastic_quoted_parted
+	FOR VALUES IN ('1');
+CREATE TABLE fantastic_quoted_pk (v evil_int PRIMARY KEY);
+CREATE TABLE fantastic_quoted_fk (v evil_int REFERENCES fantastic_quoted_pk);
+CREATE TABLE fantastic_quoted_late
+	(v evil_int UNIQUE DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE fantastic_quoted_twice (v evil_int);
+GRANT ALL ON fantastic_quoted, fantastic_quoted_parted,
+	fantastic_quoted_part, fantastic_quoted_pk, fantastic_quoted_fk,
+	fantastic_quoted_late, fantastic_quoted_twice TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_quoted AS SELECT * FROM fantastic_quoted;
+CREATE VIEW wonderful_quoted_parted AS SELECT * FROM fantastic_quoted_parted;
+CREATE VIEW wonderful_quoted_part AS SELECT * FROM fantastic_quoted_part;
+CREATE VIEW wonderful_quoted_option AS
+	SELECT * FROM fantastic_quoted WHERE n > 0 WITH CHECK OPTION;
+CREATE VIEW wonderful_quoted_pk AS SELECT * FROM fantastic_quoted_pk;
+CREATE VIEW wonderful_quoted_late AS SELECT * FROM fantastic_quoted_late;
+GRANT ALL ON wonderful_quoted, wonderful_quoted_parted, wonderful_quoted_part,
+	wonderful_quoted_option, wonderful_quoted_pk, wonderful_quoted_late
+	TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET client_min_messages = warning;
+INSERT INTO fantastic_quoted_pk VALUES ('1');
+INSERT INTO fantastic_quoted_fk VALUES ('1');
+INSERT INTO fantastic_quoted_late VALUES ('1');
+INSERT INTO fantastic_quoted_twice VALUES ('1'), ('1');
+RESET client_min_messages;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_quoted VALUES ('5', NULL);
+INSERT INTO wonderful_quoted_parted VALUES ('5', 2);
+INSERT INTO wonderful_quoted_part VALUES ('5', 2);
+INSERT INTO wonderful_quoted_option VALUES ('5', 0);
+DELETE FROM wonderful_quoted_pk;
+INSERT INTO wonderful_quoted_late VALUES ('1');
+RESET SESSION AUTHORIZATION;
+CREATE UNIQUE INDEX ON fantastic_quoted_twice (v);
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

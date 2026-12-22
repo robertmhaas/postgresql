@@ -3357,6 +3357,104 @@ NOTICE:  evil_f: function evil_kept_plpgsql() (role: regress_evil) <- session (b
 (1 row)
 
 --
+-- More error messages that quote a row or a key, each for a statement that
+-- reaches fantastic's table through wonderful's view: a NOT NULL
+-- constraint, a row that no partition accepts, a row that the partition
+-- named does not accept, a view's WITH CHECK OPTION, a referenced row that
+-- is deleted, and a unique constraint checked at the end of the statement.
+-- Building a unique index over rows that are already there quotes a key as
+-- well.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_quoted (v evil_int, n int4 NOT NULL);
+CREATE TABLE fantastic_quoted_parted (v evil_int, n int4)
+	PARTITION BY LIST (v);
+CREATE TABLE fantastic_quoted_part PARTITION OF fantastic_quoted_parted
+	FOR VALUES IN ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  FOR VALUES IN ('1');
+                        ^
+CREATE TABLE fantastic_quoted_pk (v evil_int PRIMARY KEY);
+CREATE TABLE fantastic_quoted_fk (v evil_int REFERENCES fantastic_quoted_pk);
+CREATE TABLE fantastic_quoted_late
+	(v evil_int UNIQUE DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE fantastic_quoted_twice (v evil_int);
+GRANT ALL ON fantastic_quoted, fantastic_quoted_parted,
+	fantastic_quoted_part, fantastic_quoted_pk, fantastic_quoted_fk,
+	fantastic_quoted_late, fantastic_quoted_twice TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_quoted AS SELECT * FROM fantastic_quoted;
+CREATE VIEW wonderful_quoted_parted AS SELECT * FROM fantastic_quoted_parted;
+CREATE VIEW wonderful_quoted_part AS SELECT * FROM fantastic_quoted_part;
+CREATE VIEW wonderful_quoted_option AS
+	SELECT * FROM fantastic_quoted WHERE n > 0 WITH CHECK OPTION;
+CREATE VIEW wonderful_quoted_pk AS SELECT * FROM fantastic_quoted_pk;
+CREATE VIEW wonderful_quoted_late AS SELECT * FROM fantastic_quoted_late;
+GRANT ALL ON wonderful_quoted, wonderful_quoted_parted, wonderful_quoted_part,
+	wonderful_quoted_option, wonderful_quoted_pk, wonderful_quoted_late
+	TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET client_min_messages = warning;
+INSERT INTO fantastic_quoted_pk VALUES ('1');
+INSERT INTO fantastic_quoted_fk VALUES ('1');
+INSERT INTO fantastic_quoted_late VALUES ('1');
+INSERT INTO fantastic_quoted_twice VALUES ('1'), ('1');
+RESET client_min_messages;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_quoted VALUES ('5', NULL);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_quoted VALUES ('5', NULL);
+                                             ^
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted (role: regress_wonderful) <- session (role: regress_alice)
+ERROR:  null value in column "n" of relation "fantastic_quoted" violates not-null constraint
+DETAIL:  Failing row contains (5, null).
+INSERT INTO wonderful_quoted_parted VALUES ('5', 2);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_quoted_parted VALUES ('5', 2);
+                                                    ^
+NOTICE:  evil_int_cmp: partitioning (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted_parted (role: regress_wonderful) <- session (role: regress_alice)
+ERROR:  no partition of relation "fantastic_quoted_parted" found for row
+DETAIL:  Partition key of the failing row contains (v) = (5).
+INSERT INTO wonderful_quoted_part VALUES ('5', 2);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_quoted_part VALUES ('5', 2);
+                                                  ^
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_quoted_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
+ERROR:  new row for relation "fantastic_quoted_part" violates partition constraint
+DETAIL:  Failing row contains (5, 2).
+INSERT INTO wonderful_quoted_option VALUES ('5', 0);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_quoted_option VALUES ('5', 0);
+                                                    ^
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted_option (role: regress_wonderful) <- session (role: regress_alice)
+ERROR:  new row violates check option for view "wonderful_quoted_option"
+DETAIL:  Failing row contains (5, 0).
+DELETE FROM wonderful_quoted_pk;
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_quoted_fk_v_fkey on table fantastic_quoted_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table fantastic_quoted_pk (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_quoted_fk_v_fkey on table fantastic_quoted_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table fantastic_quoted_pk (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_quoted_fk_v_fkey on table fantastic_quoted_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table fantastic_quoted_pk (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_pk (role: regress_wonderful) <- session (role: regress_alice)
+ERROR:  update or delete on table "fantastic_quoted_pk" violates foreign key constraint "fantastic_quoted_fk_v_fkey" on table "fantastic_quoted_fk"
+DETAIL:  Key (v)=(1) is still referenced from table "fantastic_quoted_fk".
+INSERT INTO wonderful_quoted_late VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_quoted_late VALUES ('1');
+                                                  ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index access method (bootstrap superuser)
+ERROR:  duplicate key value violates unique constraint "fantastic_quoted_late_v_key"
+DETAIL:  Key (v)=(1) already exists.
+RESET SESSION AUTHORIZATION;
+CREATE UNIQUE INDEX ON fantastic_quoted_twice (v);
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
+NOTICE:  evil_int_out: type prov.evil_int (role: regress_evil) <- sort (bootstrap superuser)
+ERROR:  could not create unique index "fantastic_quoted_twice_v_idx"
+DETAIL:  Key (v)=(1) is duplicated.
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3443,7 +3541,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 240 other objects
+NOTICE:  drop cascades to 252 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3544,6 +3642,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 140 other objects (see server log for list)
+and 152 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
