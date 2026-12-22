@@ -675,6 +675,7 @@ xpath_table(PG_FUNCTION_ARGS)
 								 * document */
 	bool		had_values;		/* To determine end of nodeset results */
 	StringInfoData query_buf;
+	Provenances *provenances;
 	PgXmlErrorContext *xmlerrcxt;
 	volatile xmlDocPtr doctree = NULL;
 	xmlXPathContextPtr volatile ctxt = NULL;
@@ -735,7 +736,8 @@ xpath_table(PG_FUNCTION_ARGS)
 
 	SPI_connect();
 
-	ret = SPI_exec(query_buf.data, 0, InitProvenancesForFunctionCall(fcinfo));
+	provenances = InitProvenancesForFunctionCall(fcinfo);
+	ret = SPI_exec(query_buf.data, 0, provenances);
 	if (ret != SPI_OK_SELECT)
 		elog(ERROR, "xpath_table: SPI execution failed for query %s",
 			 query_buf.data);
@@ -775,8 +777,8 @@ xpath_table(PG_FUNCTION_ARGS)
 
 			/* Extract the row data as C Strings */
 			spi_tuple = tuptable->vals[i];
-			pkey = SPI_getvalue(spi_tuple, spi_tupdesc, 1);
-			xmldoc = SPI_getvalue(spi_tuple, spi_tupdesc, 2);
+			pkey = SPI_getvalue(spi_tuple, spi_tupdesc, 1, provenances);
+			xmldoc = SPI_getvalue(spi_tuple, spi_tupdesc, 2, provenances);
 
 			/*
 			 * Clear the values array, so that not-well-formed documents

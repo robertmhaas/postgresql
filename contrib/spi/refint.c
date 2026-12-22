@@ -221,6 +221,7 @@ check_foreign_key(PG_FUNCTION_ARGS)
 	HeapTuple	newtuple = NULL;	/* tuple to return */
 	TupleDesc	tupdesc;		/* tuple description */
 	SPIPlanPtr *splan;			/* prepared plan(s) */
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 	Oid		   *argtypes = NULL;	/* key types to prepare execution plan */
 	bool		isnull;			/* to know is some column NULL or not */
 	bool		isequal = true; /* are keys in both tuples equal (in UPDATE) */
@@ -344,14 +345,14 @@ check_foreign_key(PG_FUNCTION_ARGS)
 		 */
 		if (newtuple != NULL)
 		{
-			char	   *oldval = SPI_getvalue(trigtuple, tupdesc, fnumber);
+			char	   *oldval = SPI_getvalue(trigtuple, tupdesc, fnumber, provenances);
 			char	   *newval;
 
 			/* this shouldn't happen! SPI_ERROR_NOOUTFUNC ? */
 			if (oldval == NULL)
 				/* internal error */
 				elog(ERROR, "check_foreign_key: SPI_getvalue returned %s", SPI_result_code_string(SPI_result));
-			newval = SPI_getvalue(newtuple, tupdesc, fnumber);
+			newval = SPI_getvalue(newtuple, tupdesc, fnumber, provenances);
 			if (newval == NULL || strcmp(oldval, newval) != 0)
 				isequal = false;
 		}
@@ -418,7 +419,7 @@ check_foreign_key(PG_FUNCTION_ARGS)
 				{
 					fn = SPI_fnumber(tupdesc, args_temp[k - 1]);
 					Assert(fn > 0); /* already checked above */
-					nv = SPI_getvalue(newtuple, tupdesc, fn);
+					nv = SPI_getvalue(newtuple, tupdesc, fn, provenances);
 
 					appendStringInfo(&sql, " %s = %s ",
 									 args2[k],
@@ -460,8 +461,7 @@ check_foreign_key(PG_FUNCTION_ARGS)
 		}
 
 		/* Prepare plan for query */
-		pplan = SPI_prepare(sql.data, nkeys, argtypes,
-							InitProvenancesForFunctionCall(fcinfo));
+		pplan = SPI_prepare(sql.data, nkeys, argtypes, provenances);
 		if (pplan == NULL)
 			/* internal error */
 			elog(ERROR, "check_foreign_key: SPI_prepare returned %s", SPI_result_code_string(SPI_result));

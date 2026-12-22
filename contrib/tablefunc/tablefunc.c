@@ -381,6 +381,7 @@ crosstab(PG_FUNCTION_ARGS)
 	MemoryContext oldcontext;
 	int			ret;
 	uint64		proc;
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	/* check to see if caller supports us returning a tuplestore */
 	if (rsinfo == NULL || !IsA(rsinfo, ReturnSetInfo))
@@ -398,7 +399,7 @@ crosstab(PG_FUNCTION_ARGS)
 	SPI_connect();
 
 	/* Retrieve the desired rows */
-	ret = SPI_execute(sql, true, 0, InitProvenancesForFunctionCall(fcinfo));
+	ret = SPI_execute(sql, true, 0, provenances);
 	proc = SPI_processed;
 
 	/* If no qualifying tuples, fall out early */
@@ -511,7 +512,7 @@ crosstab(PG_FUNCTION_ARGS)
 			spi_tuple = spi_tuptable->vals[call_cntr];
 
 			/* get the rowid from the current sql result tuple */
-			rowid = SPI_getvalue(spi_tuple, spi_tupdesc, 1);
+			rowid = SPI_getvalue(spi_tuple, spi_tupdesc, 1, provenances);
 
 			/*
 			 * If this is the first pass through the values for this rowid,
@@ -546,7 +547,7 @@ crosstab(PG_FUNCTION_ARGS)
 				 * Be careful to assign the value to the array index based on
 				 * which category we are presently processing.
 				 */
-				values[1 + i] = SPI_getvalue(spi_tuple, spi_tupdesc, 3);
+				values[1 + i] = SPI_getvalue(spi_tuple, spi_tupdesc, 3, provenances);
 
 				/*
 				 * increment the counter since we consume a row for each
@@ -770,7 +771,7 @@ load_categories_hash(char *cats_sql, MemoryContext per_query_ctx,
 			spi_tuple = spi_tuptable->vals[i];
 
 			/* get the category from the current sql result tuple */
-			catname = SPI_getvalue(spi_tuple, spi_tupdesc, 1);
+			catname = SPI_getvalue(spi_tuple, spi_tupdesc, 1, provenances);
 			if (catname == NULL)
 				ereport(ERROR,
 						(errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -887,7 +888,7 @@ get_crosstab_tuplestore(char *sql,
 			spi_tuple = spi_tuptable->vals[i];
 
 			/* get the rowid from the current sql result tuple */
-			rowid = SPI_getvalue(spi_tuple, spi_tupdesc, 1);
+			rowid = SPI_getvalue(spi_tuple, spi_tupdesc, 1, provenances);
 
 			/*
 			 * if we're on a new output row, grab the column values up to
@@ -912,14 +913,14 @@ get_crosstab_tuplestore(char *sql,
 
 				values[0] = rowid;
 				for (j = 1; j < ncols - 2; j++)
-					values[j] = SPI_getvalue(spi_tuple, spi_tupdesc, j + 1);
+					values[j] = SPI_getvalue(spi_tuple, spi_tupdesc, j + 1, provenances);
 
 				/* we're no longer on the first pass */
 				firstpass = false;
 			}
 
 			/* look up the category and fill in the appropriate column */
-			catname = SPI_getvalue(spi_tuple, spi_tupdesc, ncols - 1);
+			catname = SPI_getvalue(spi_tuple, spi_tupdesc, ncols - 1, provenances);
 
 			if (catname != NULL)
 			{
@@ -927,7 +928,7 @@ get_crosstab_tuplestore(char *sql,
 
 				if (catdesc)
 					values[catdesc->attidx + ncols - 2] =
-						SPI_getvalue(spi_tuple, spi_tupdesc, ncols);
+						SPI_getvalue(spi_tuple, spi_tupdesc, ncols, provenances);
 			}
 
 			xpfree(lastrowid);
@@ -1339,10 +1340,10 @@ build_tuplestore_recursively(char *key_fld,
 			spi_tuple = tuptable->vals[i];
 
 			/* get the current key (might be NULL) */
-			current_key = SPI_getvalue(spi_tuple, spi_tupdesc, 1);
+			current_key = SPI_getvalue(spi_tuple, spi_tupdesc, 1, provenances);
 
 			/* get the parent key (might be NULL) */
-			current_key_parent = SPI_getvalue(spi_tuple, spi_tupdesc, 2);
+			current_key_parent = SPI_getvalue(spi_tuple, spi_tupdesc, 2, provenances);
 
 			/* get the current level */
 			sprintf(current_level, "%d", level);

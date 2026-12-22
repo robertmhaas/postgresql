@@ -5858,11 +5858,11 @@ make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 	is_instead = DatumGetBool(dat);
 
 	fno = SPI_fnumber(rulettc, "ev_qual");
-	ev_qual = SPI_getvalue(ruletup, rulettc, fno);
+	ev_qual = SPI_getvalue(ruletup, rulettc, fno, provenances);
 	Assert(ev_qual != NULL);
 
 	fno = SPI_fnumber(rulettc, "ev_action");
-	ev_action = SPI_getvalue(ruletup, rulettc, fno);
+	ev_action = SPI_getvalue(ruletup, rulettc, fno, provenances);
 	Assert(ev_action != NULL);
 	actions = (List *) stringToNode(ev_action, PI_NEVER_EXECUTED);
 	if (actions == NIL)
@@ -6045,11 +6045,11 @@ make_viewdef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 	is_instead = DatumGetBool(dat);
 
 	fno = SPI_fnumber(rulettc, "ev_qual");
-	ev_qual = SPI_getvalue(ruletup, rulettc, fno);
+	ev_qual = SPI_getvalue(ruletup, rulettc, fno, provenances);
 	Assert(ev_qual != NULL);
 
 	fno = SPI_fnumber(rulettc, "ev_action");
-	ev_action = SPI_getvalue(ruletup, rulettc, fno);
+	ev_action = SPI_getvalue(ruletup, rulettc, fno, provenances);
 	Assert(ev_action != NULL);
 	actions = (List *) stringToNode(ev_action, PI_NEVER_EXECUTED);
 

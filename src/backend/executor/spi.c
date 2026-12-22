@@ -1250,8 +1250,12 @@ SPI_fname(TupleDesc tupdesc, int fnumber)
 	return pstrdup(NameStr(att->attname));
 }
 
+/*
+ * 'provenances' says why the value is being converted to text.
+ */
 char *
-SPI_getvalue(HeapTuple tuple, TupleDesc tupdesc, int fnumber)
+SPI_getvalue(HeapTuple tuple, TupleDesc tupdesc, int fnumber,
+			 Provenances *provenances)
 {
 	Datum		val;
 	bool		isnull;
@@ -1279,7 +1283,7 @@ SPI_getvalue(HeapTuple tuple, TupleDesc tupdesc, int fnumber)
 
 	getTypeOutputInfo(typoid, &foutoid, &typisvarlena);
 
-	return OidOutputFunctionCall(foutoid, val);
+	return OidTypeOutputFunctionCall(foutoid, typoid, val, provenances, 0);
 }
 
 Datum

@@ -68,6 +68,7 @@ triggered_change_notification(PG_FUNCTION_ARGS)
 	char		operation;
 	StringInfoData payload;
 	bool		foundPK;
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	List	   *indexoidlist;
 	ListCell   *indexoidscan;
@@ -162,7 +163,7 @@ triggered_change_notification(PG_FUNCTION_ARGS)
 					appendStringInfoCharMacro(&payload, ',');
 					strcpy_quoted(&payload, NameStr(attr->attname), '"');
 					appendStringInfoCharMacro(&payload, '=');
-					strcpy_quoted(&payload, SPI_getvalue(trigtuple, tupdesc, colno), '\'');
+					strcpy_quoted(&payload, SPI_getvalue(trigtuple, tupdesc, colno, provenances), '\'');
 				}
 
 				Async_Notify(channel, payload.data);

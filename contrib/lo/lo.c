@@ -34,6 +34,7 @@ lo_manage(PG_FUNCTION_ARGS)
 	bool		isdelete;		/* are we deleting?				*/
 	HeapTuple	newtuple;		/* The new value for tuple		*/
 	HeapTuple	trigtuple;		/* The original value of tuple	*/
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	if (!CALLED_AS_TRIGGER(fcinfo)) /* internal error */
 		elog(ERROR, "lo_manage: not fired by trigger manager");
@@ -79,8 +80,8 @@ lo_manage(PG_FUNCTION_ARGS)
 	if (newtuple != NULL &&
 		bms_is_member(attnum - FirstLowInvalidHeapAttributeNumber, trigdata->tg_updatedcols))
 	{
-		char	   *orig = SPI_getvalue(trigtuple, tupdesc, attnum);
-		char	   *newv = SPI_getvalue(newtuple, tupdesc, attnum);
+		char	   *orig = SPI_getvalue(trigtuple, tupdesc, attnum, provenances);
+		char	   *newv = SPI_getvalue(newtuple, tupdesc, attnum, provenances);
 
 		if (orig != NULL && (newv == NULL || strcmp(orig, newv) != 0))
 			DirectFunctionCall1(be_lo_unlink,
@@ -99,7 +100,7 @@ lo_manage(PG_FUNCTION_ARGS)
 	 */
 	if (isdelete)
 	{
-		char	   *orig = SPI_getvalue(trigtuple, tupdesc, attnum);
+		char	   *orig = SPI_getvalue(trigtuple, tupdesc, attnum, provenances);
 
 		if (orig != NULL)
 		{

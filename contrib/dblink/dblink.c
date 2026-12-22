@@ -2206,7 +2206,7 @@ get_sql_insert(Relation rel, int *pkattnums, int pknumatts,
 		if (key >= 0)
 			val = tgt_pkattvals[key] ? pstrdup(tgt_pkattvals[key]) : NULL;
 		else
-			val = SPI_getvalue(tuple, tupdesc, i + 1);
+			val = SPI_getvalue(tuple, tupdesc, i + 1, provenances);
 
 		if (val != NULL)
 		{
@@ -2313,7 +2313,7 @@ get_sql_update(Relation rel, int *pkattnums, int pknumatts,
 		if (key >= 0)
 			val = tgt_pkattvals[key] ? pstrdup(tgt_pkattvals[key]) : NULL;
 		else
-			val = SPI_getvalue(tuple, tupdesc, i + 1);
+			val = SPI_getvalue(tuple, tupdesc, i + 1, provenances);
 
 		if (val != NULL)
 		{
