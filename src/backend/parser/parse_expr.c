@@ -3498,13 +3498,13 @@ transformJsonValueExpr(ParseState *pstate, const char *constructName,
 
 			/*
 			 * The expression we're transforming comes from the query, so it
-			 * should have root provenance. The choice of what function to
-			 * call is determined by targettype.
+			 * should have the provenance of whatever is being parsed. The
+			 * choice of what function to call is determined by targettype.
 			 */
 			pidx = ProvenanceForType(pstate->p_provenances,
 									 targettype,
 									 get_typowner(targettype),
-									 0);
+									 pstate->p_pidx);
 
 			fexpr = makeFuncExpr(fnoid, targettype, list_make1(expr),
 								 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL,

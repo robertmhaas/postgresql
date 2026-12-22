@@ -1366,7 +1366,7 @@ transformForPortionOfClause(ParseState *pstate,
 	column_pidx = ProvenanceForColumn(pstate->p_provenances,
 									  RelationGetRelid(targetrel),
 									  targetrel->rd_rel->relowner,
-									  0);
+									  pstate->p_pidx);
 	type_pidx = ProvenanceForType(pstate->p_provenances,
 								  attr->atttypid,
 								  get_typowner(attr->atttypid),
