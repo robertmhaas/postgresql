@@ -47,6 +47,7 @@ static ProvenanceIndex GetProvenanceInternal(Provenances *provenances,
 											 ProvenanceKind kind,
 											 Oid object_id, Oid role_id,
 											 ProvenanceIndex parent_index);
+static Oid	CombineSoleRoles(Oid sole_role_id1, Oid sole_role_id2);
 static char *DescribeRelationProvenance(ProvenanceKind kind, Oid object_id);
 static char *DescribeObjectProvenance(ProvenanceKind kind, Oid object_id);
 static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
@@ -181,6 +182,9 @@ InitProvenancesForSession(void)
  * to the new object in such a way that it becomes the root provenance (i.e.
  * the chain from the existing object begins at index 0 in the new object).
  * Afterwards, new provenances can be added, extending that history.
+ *
+ * If the chain continues into the parent of 'parent', that part is copied
+ * along with the rest, so the new object never has a parent of its own.
  */
 Provenances *
 InitProvenances(Provenances *parent, ProvenanceIndex parent_index)
@@ -201,9 +205,9 @@ InitProvenances(Provenances *parent, ProvenanceIndex parent_index)
 		pentry->prov_kind = parent_pentry->prov_kind;
 		pentry->prov_object_id = parent_pentry->prov_object_id;
 		pentry->prov_role_id = parent_pentry->prov_role_id;
-		pentry->prov_sole_role_id = parent_pentry->prov_sole_role_id;
+		pentry->prov_sole_role_id = ProvenanceSoleRole(parent, parent_index);
 
-		if (parent_pentry->prov_parent_index == parent_index)
+		if (!ProvenanceChainNext(&parent, &parent_index))
 		{
 			pentry->prov_parent_index = index;
 			break;
@@ -220,8 +224,6 @@ InitProvenances(Provenances *parent, ProvenanceIndex parent_index)
 												  new_max_length);
 			provenances->max_length = new_max_length;
 		}
-
-		parent_index = parent_pentry->prov_parent_index;
 	}
 
 	provenances->length = index + 1;
@@ -262,14 +264,17 @@ InitProvenancesForCache(ProvenanceKind kind, Oid object_id, Oid role_id)
 }
 
 /*
- * Initialize a Provenances object from one that was built for a cache, as a
- * child of an existing one.
+ * Initialize a Provenances object for one use of something that is kept and
+ * used more than once, such as a saved plan.
  *
  * Every entry of 'cache_provenances' is copied to the new object at the same
- * index, so an expression tree that goes with 'cache_provenances' can be used
- * with the new object as it stands.  The provenance chain from 'parent'
- * beginning at 'parent_index' is copied as well, and becomes the parent of
- * the root of what came from the cache.
+ * index, so a tree that goes with 'cache_provenances' can be used with the
+ * new object as it stands.  The new object's parent is a copy of the
+ * provenance chain from 'parent' beginning at 'parent_index', which says what
+ * led to this use.  Whatever parent 'cache_provenances' had, if any, belongs
+ * to some other use and is not carried over.
+ *
+ * 'parent' can be NULL if what led to this use is not known.
  *
  * Compare AppendProvenances, which adds the cache's entries to an existing
  * object instead, so that the expression tree must be adjusted to match.
@@ -279,62 +284,21 @@ InitProvenancesFromCache(Provenances *cache_provenances, Provenances *parent,
 						 ProvenanceIndex parent_index)
 {
 	Provenances *provenances = makeNode(Provenances);
-	int			cache_length = cache_provenances->length;
-	int			chain_length = 1;
-	ProvenanceIndex cache_root = 0;
-	ProvenanceIndex index;
-	Oid			parent_sole_role_id;
 
-	Assert(parent_index >= 0 && parent_index < parent->length);
-
-	/* Find the cache's root, and the length of the chain to be copied. */
-	while (cache_provenances->entries[cache_root].prov_parent_index !=
-		   cache_root)
-		cache_root = cache_provenances->entries[cache_root].prov_parent_index;
-	index = parent_index;
-	while (parent->entries[index].prov_parent_index != index)
-	{
-		index = parent->entries[index].prov_parent_index;
-		chain_length++;
-	}
-
-	provenances->length = cache_length + chain_length;
+	provenances->length = cache_provenances->length;
 	provenances->max_length =
 		Max(pg_nextpower2_32(provenances->length),
 			INITIAL_NUM_PROVENANCE_ENTRIES);
 	provenances->entries = palloc_array(ProvenanceEntry,
 										provenances->max_length);
-
-	/* Copy the cache's entries, then the chain. */
 	memcpy(provenances->entries, cache_provenances->entries,
-		   cache_length * sizeof(ProvenanceEntry));
-	for (index = cache_length; index < provenances->length; index++)
+		   provenances->length * sizeof(ProvenanceEntry));
+
+	if (parent != NULL)
 	{
-		ProvenanceEntry *pentry = &provenances->entries[index];
-
-		*pentry = parent->entries[parent_index];
-		parent_index = pentry->prov_parent_index;
-		pentry->prov_parent_index = index + 1;
-	}
-	provenances->entries[provenances->length - 1].prov_parent_index =
-		provenances->length - 1;
-
-	/* Attach the cache's root to the chain. */
-	provenances->entries[cache_root].prov_parent_index = cache_length;
-
-	/* Everything from the cache now has the chain's roles behind it. */
-	parent_sole_role_id = provenances->entries[cache_length].prov_sole_role_id;
-	for (index = 0; index < cache_length; index++)
-	{
-		ProvenanceEntry *pentry = &provenances->entries[index];
-
-		if (parent_sole_role_id == pentry->prov_sole_role_id ||
-			parent_sole_role_id == BOOTSTRAP_SUPERUSERID)
-			continue;
-		if (pentry->prov_sole_role_id == BOOTSTRAP_SUPERUSERID)
-			pentry->prov_sole_role_id = parent_sole_role_id;
-		else
-			pentry->prov_sole_role_id = InvalidOid;
+		Assert(parent_index >= 0 && parent_index < parent->length);
+		provenances->parent = InitProvenances(parent, parent_index);
+		provenances->parent_index = 0;
 	}
 
 	return provenances;
@@ -356,11 +320,14 @@ InitProvenancesForFunctionCall(FunctionCallInfo fcinfo)
 
 	provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
 										  flinfo->fn_oid, flinfo->fn_owner);
-	if (flinfo->fn_provenances == NULL)
-		return provenances;
+	if (flinfo->fn_provenances != NULL)
+	{
+		provenances->parent = InitProvenances(flinfo->fn_provenances,
+											  flinfo->fn_pidx);
+		provenances->parent_index = 0;
+	}
 
-	return InitProvenancesFromCache(provenances, flinfo->fn_provenances,
-									flinfo->fn_pidx);
+	return provenances;
 }
 
 /*
@@ -697,31 +664,104 @@ ProvenanceForCast(Provenances *provenances, Oid object_id, Oid source_owner,
 }
 
 /*
+ * Advance to the next link of a provenance chain, which may be in the parent
+ * of the given Provenances object.
+ *
+ * Returns false, and changes nothing, if the given entry ends the chain.
+ */
+bool
+ProvenanceChainNext(Provenances **provenances, ProvenanceIndex *pidx)
+{
+	Provenances *current = *provenances;
+	ProvenanceEntry *pentry = &current->entries[*pidx];
+
+	Assert(IsA(current, Provenances));
+	Assert(*pidx >= 0 && *pidx < current->length);
+
+	if (pentry->prov_parent_index != *pidx)
+	{
+		*pidx = pentry->prov_parent_index;
+		return true;
+	}
+
+	if (current->parent == NULL)
+		return false;
+
+	*provenances = current->parent;
+	*pidx = current->parent_index;
+	return true;
+}
+
+/*
  * Are two provenance chains the same, entry for entry?
+ *
+ * How the entries are divided between each Provenances object and its parent
+ * makes no difference.
  */
 bool
 ProvenanceChainsEqual(Provenances *provenances1, ProvenanceIndex pidx1,
 					  Provenances *provenances2, ProvenanceIndex pidx2)
 {
+	/* This also covers the owners of the types of any casts. */
+	if (ProvenanceSoleRole(provenances1, pidx1) !=
+		ProvenanceSoleRole(provenances2, pidx2))
+		return false;
+
 	for (;;)
 	{
 		ProvenanceEntry *pentry1 = &provenances1->entries[pidx1];
 		ProvenanceEntry *pentry2 = &provenances2->entries[pidx2];
-		bool		isroot1 = (pentry1->prov_parent_index == pidx1);
-		bool		isroot2 = (pentry2->prov_parent_index == pidx2);
+		bool		more1;
+		bool		more2;
 
 		if (pentry1->prov_kind != pentry2->prov_kind ||
 			pentry1->prov_object_id != pentry2->prov_object_id ||
-			pentry1->prov_role_id != pentry2->prov_role_id ||
-			pentry1->prov_sole_role_id != pentry2->prov_sole_role_id)
+			pentry1->prov_role_id != pentry2->prov_role_id)
 			return false;
 
-		if (isroot1 || isroot2)
-			return isroot1 && isroot2;
-
-		pidx1 = pentry1->prov_parent_index;
-		pidx2 = pentry2->prov_parent_index;
+		more1 = ProvenanceChainNext(&provenances1, &pidx1);
+		more2 = ProvenanceChainNext(&provenances2, &pidx2);
+		if (!more1 || !more2)
+			return more1 == more2;
 	}
+}
+
+/*
+ * Get the sole role of a whole provenance chain.
+ *
+ * This is as described for prov_sole_role_id, except that it also covers
+ * the part of the chain that lies in the parent of the Provenances object.
+ */
+Oid
+ProvenanceSoleRole(Provenances *provenances, ProvenanceIndex pidx)
+{
+	ProvenanceEntry *pentry = &provenances->entries[pidx];
+	Oid			sole_role_id = pentry->prov_sole_role_id;
+
+	while (provenances->parent != NULL)
+	{
+		pentry = &provenances->parent->entries[provenances->parent_index];
+		provenances = provenances->parent;
+		sole_role_id = CombineSoleRoles(sole_role_id,
+										pentry->prov_sole_role_id);
+	}
+
+	return sole_role_id;
+}
+
+/*
+ * Get the sole role of a chain made by joining two chains.
+ */
+static Oid
+CombineSoleRoles(Oid sole_role_id1, Oid sole_role_id2)
+{
+	if (sole_role_id1 == sole_role_id2 ||
+		sole_role_id2 == BOOTSTRAP_SUPERUSERID)
+		return sole_role_id1;
+	if (sole_role_id1 == BOOTSTRAP_SUPERUSERID)
+		return sole_role_id2;
+
+	return InvalidOid;
 }
 
 /*
@@ -824,6 +864,7 @@ AppendProvenances(Provenances *provenances, Provenances *new_provenances,
 	Oid			parent_sole_role_id;
 
 	Assert(!ProvenancesAreShared(provenances));
+	Assert(new_provenances->parent == NULL);
 
 	if (total_length > provenances->max_length)
 	{

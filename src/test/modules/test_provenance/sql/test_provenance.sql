@@ -181,8 +181,9 @@ RESET SESSION AUTHORIZATION;
 -- is executed while planning alice's query, and evil's function is in turn
 -- called while planning the body of wonderful's.
 --
--- PROVENANCE-TODO: the second chain stops at the function, not the session,
--- because the plan being made belongs to every caller of the function.
+-- The plan for a function's body is kept and used by every caller, each of
+-- which gets a chain of its own: fantastic's view calls the first function
+-- too, between two calls that alice makes herself.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_sql_limit(int4) RETURNS int4
@@ -191,9 +192,16 @@ CREATE FUNCTION wonderful_sql_immutable(int4) RETURNS int4
 	LANGUAGE sql IMMUTABLE AS 'SELECT evil_immutable($1)';
 RESET SESSION AUTHORIZATION;
 
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_sql_view AS SELECT wonderful_sql_limit(a) FROM t;
+GRANT SELECT ON fantastic_sql_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
 SET SESSION AUTHORIZATION regress_alice;
 SELECT wonderful_sql_limit(a) FROM t;
 SELECT wonderful_sql_immutable(1);
+SELECT * FROM fantastic_sql_view;
+SELECT wonderful_sql_limit(a) FROM t;
 RESET SESSION AUTHORIZATION;
 
 --

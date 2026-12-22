@@ -247,14 +247,19 @@ RESET SESSION AUTHORIZATION;
 -- is executed while planning alice's query, and evil's function is in turn
 -- called while planning the body of wonderful's.
 --
--- PROVENANCE-TODO: the second chain stops at the function, not the session,
--- because the plan being made belongs to every caller of the function.
+-- The plan for a function's body is kept and used by every caller, each of
+-- which gets a chain of its own: fantastic's view calls the first function
+-- too, between two calls that alice makes herself.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_sql_limit(int4) RETURNS int4
 	LANGUAGE sql AS 'SELECT evil_f($1) LIMIT 1';
 CREATE FUNCTION wonderful_sql_immutable(int4) RETURNS int4
 	LANGUAGE sql IMMUTABLE AS 'SELECT evil_immutable($1)';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_sql_view AS SELECT wonderful_sql_limit(a) FROM t;
+GRANT SELECT ON fantastic_sql_view TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT wonderful_sql_limit(a) FROM t;
@@ -265,10 +270,24 @@ NOTICE:  evil_f: function wonderful_sql_limit(integer) (role: regress_wonderful)
 (1 row)
 
 SELECT wonderful_sql_immutable(1);
-NOTICE:  evil_immutable: function wonderful_sql_immutable(integer) (role: regress_wonderful)
+NOTICE:  evil_immutable: function wonderful_sql_immutable(integer) (role: regress_wonderful) <- session (role: regress_alice)
  wonderful_sql_immutable 
 -------------------------
                        1
+(1 row)
+
+SELECT * FROM fantastic_sql_view;
+NOTICE:  evil_f: function wonderful_sql_limit(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_sql_view (role: regress_fantastic) <- session (role: regress_alice)
+ wonderful_sql_limit 
+---------------------
+                   1
+(1 row)
+
+SELECT wonderful_sql_limit(a) FROM t;
+NOTICE:  evil_f: function wonderful_sql_limit(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_sql_limit 
+---------------------
+                   1
 (1 row)
 
 RESET SESSION AUTHORIZATION;
@@ -846,7 +865,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 71 other objects
+NOTICE:  drop cascades to 72 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -871,6 +890,7 @@ drop cascades to function wonderful_sql_body(integer)
 drop cascades to function wonderful_sql_srf(integer)
 drop cascades to function wonderful_sql_limit(integer)
 drop cascades to function wonderful_sql_immutable(integer)
+drop cascades to view fantastic_sql_view
 drop cascades to function wonderful_sql_eq(integer,integer)
 drop cascades to operator =====(integer,integer)
 drop cascades to function wonderful_plpgsql(integer)

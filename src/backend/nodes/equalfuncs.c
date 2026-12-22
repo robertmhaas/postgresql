@@ -151,6 +151,9 @@ _equalProvenances(const Provenances *a, const Provenances *b)
 	if (memcmp(a->entries, b->entries,
 			   a->length * sizeof(ProvenanceEntry)) != 0)
 		return false;
+	COMPARE_NODE_FIELD(parent);
+	COMPARE_SCALAR_FIELD(parent_index);
+
 	return true;
 }
 

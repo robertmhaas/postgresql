@@ -765,6 +765,9 @@ _outProvenances(StringInfo str, const Provenances *node)
 						 pentry->prov_parent_index,
 						 pentry->prov_sole_role_id);
 	}
+
+	WRITE_NODE_FIELD(parent);
+	WRITE_INT_FIELD(parent_index);
 }
 
 

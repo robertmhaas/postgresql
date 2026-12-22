@@ -170,6 +170,8 @@ _copyProvenances(const Provenances *from)
 	newnode->entries = palloc_array(ProvenanceEntry, from->length);
 	memcpy(newnode->entries, from->entries,
 		   from->length * sizeof(ProvenanceEntry));
+	COPY_NODE_FIELD(parent);
+	COPY_SCALAR_FIELD(parent_index);
 
 	return newnode;
 }

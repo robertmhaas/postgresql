@@ -644,6 +644,9 @@ _readProvenances(void)
 			elog(ERROR, "expected ) at end of ProvenanceEntry");
 	}
 
+	READ_NODE_FIELD(parent);
+	READ_INT_FIELD(parent_index);
+
 	READ_DONE();
 }
 

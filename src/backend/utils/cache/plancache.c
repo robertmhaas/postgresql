@@ -92,10 +92,18 @@ static void ReleaseGenericPlan(CachedPlanSource *plansource);
 static bool StmtPlanRequiresRevalidation(CachedPlanSource *plansource);
 static bool BuildingPlanRequiresSnapshot(CachedPlanSource *plansource);
 static List *RevalidateCachedQuery(CachedPlanSource *plansource,
-								   QueryEnvironment *queryEnv);
+								   QueryEnvironment *queryEnv,
+								   Provenances *parent,
+								   ProvenanceIndex parent_index);
 static bool CheckCachedPlan(CachedPlanSource *plansource);
 static CachedPlan *BuildCachedPlan(CachedPlanSource *plansource, List *qlist,
-								   ParamListInfo boundParams, QueryEnvironment *queryEnv);
+								   ParamListInfo boundParams,
+								   QueryEnvironment *queryEnv,
+								   Provenances *parent,
+								   ProvenanceIndex parent_index);
+static Provenances *CopyProvenancesForUse(Provenances *provenances,
+										  Provenances *parent,
+										  ProvenanceIndex parent_index);
 static bool choose_custom_plan(CachedPlanSource *plansource,
 							   ParamListInfo boundParams);
 static double cached_plan_cost(CachedPlan *plan, bool include_planner);
@@ -551,6 +559,11 @@ SetPostRewriteHook(CachedPlanSource *plansource,
  * CachedPlanSource to some permanent data structure of their own.  Up until
  * this is done, a CachedPlanSource is just transient data that will go away
  * automatically on transaction abort.
+ *
+ * A saved plan can outlive whatever led to its creation, so its provenances
+ * give up their parents here.  From now on, each call to GetCachedPlan must
+ * say what led to that use of the plan, if the provenance chain is to go
+ * back any further than the plan's own root.
  */
 void
 SaveCachedPlan(CachedPlanSource *plansource)
@@ -563,6 +576,11 @@ SaveCachedPlan(CachedPlanSource *plansource)
 	/* This seems worth a real test, though */
 	if (plansource->is_oneshot)
 		elog(ERROR, "cannot save one-shot cached plan");
+
+	if (plansource->parse_provenances != NULL)
+		plansource->parse_provenances->parent = NULL;
+	if (plansource->rewrite_provenances != NULL)
+		plansource->rewrite_provenances->parent = NULL;
 
 	/*
 	 * In typical use, this function would be called before generating any
@@ -691,7 +709,8 @@ BuildingPlanRequiresSnapshot(CachedPlanSource *plansource)
  */
 static List *
 RevalidateCachedQuery(CachedPlanSource *plansource,
-					  QueryEnvironment *queryEnv)
+					  QueryEnvironment *queryEnv,
+					  Provenances *parent, ProvenanceIndex parent_index)
 {
 	bool		snapshot_set;
 	List	   *tlist;			/* transient query-tree list */
@@ -828,7 +847,8 @@ RevalidateCachedQuery(CachedPlanSource *plansource,
 		 * the raw parse tree and provenances to prevent cache corruption.
 		 */
 		rawtree = copyObject(plansource->raw_parse_tree);
-		provenances = copyObject(plansource->parse_provenances);
+		provenances = CopyProvenancesForUse(plansource->parse_provenances,
+											parent, parent_index);
 		if (plansource->parserSetup != NULL)
 			tlist = pg_analyze_and_rewrite_withcb(rawtree,
 												  plansource->query_string,
@@ -851,7 +871,8 @@ RevalidateCachedQuery(CachedPlanSource *plansource,
 
 		/* The rewriter scribbles on its input, too, so copy */
 		analyzed_tree = copyObject(plansource->analyzed_parse_tree);
-		provenances = copyObject(plansource->parse_provenances);
+		provenances = CopyProvenancesForUse(plansource->parse_provenances,
+											parent, parent_index);
 		/* Acquire locks needed before rewriting ... */
 		AcquireRewriteLocks(analyzed_tree, true, false);
 		/* ... and do it */
@@ -867,10 +888,10 @@ RevalidateCachedQuery(CachedPlanSource *plansource,
 	/*
 	 * Apply post-rewrite callback if there is one.
 	 *
-	 * NB: We must pass down provenances here rather than relying on the caller to
-	 * feed it through postRewriteArg, because the callback is going to want the
-	 * provenances for tlist, and rewriting may have added provenances to what
-	 * the caller supplied.
+	 * NB: We must pass down provenances here rather than relying on the
+	 * caller to feed it through postRewriteArg, because the callback is going
+	 * to want the provenances for tlist, and rewriting may have added
+	 * provenances to what the caller supplied.
 	 */
 	if (plansource->postRewrite != NULL)
 		plansource->postRewrite(tlist, plansource->postRewriteArg,
@@ -919,6 +940,10 @@ RevalidateCachedQuery(CachedPlanSource *plansource,
 
 	qlist = copyObject(tlist);
 	plansource->rewrite_provenances = copyObject(provenances);
+
+	/* What led to this use of the plan has no place in what is kept. */
+	if (parent != NULL && plansource->rewrite_provenances != NULL)
+		plansource->rewrite_provenances->parent = NULL;
 
 	/*
 	 * Use the planner machinery to extract dependencies.  Data is saved in
@@ -1042,6 +1067,24 @@ CheckCachedPlan(CachedPlanSource *plansource)
 }
 
 /*
+ * Copy one of a plan source's Provenances objects for parse analysis,
+ * rewriting or planning on behalf of the present caller.
+ *
+ * If the caller said what led to this use of the plan, that becomes the
+ * copy's parent.  Otherwise, the copy keeps whatever parent the original
+ * has, which is none if the plan source has been saved.
+ */
+static Provenances *
+CopyProvenancesForUse(Provenances *provenances, Provenances *parent,
+					  ProvenanceIndex parent_index)
+{
+	if (provenances == NULL || parent == NULL)
+		return copyObject(provenances);
+
+	return InitProvenancesFromCache(provenances, parent, parent_index);
+}
+
+/*
  * BuildCachedPlan: construct a new CachedPlan from a CachedPlanSource.
  *
  * qlist should be the result value from a previous RevalidateCachedQuery,
@@ -1056,13 +1099,17 @@ CheckCachedPlan(CachedPlanSource *plansource)
  * Planning work is done in the caller's memory context.  The finished plan
  * is in a child memory context, which typically should get reparented
  * (unless this is a one-shot plan, in which case we don't copy the plan).
+ *
+ * parent and parent_index are as for GetCachedPlan.
  */
 static CachedPlan *
 BuildCachedPlan(CachedPlanSource *plansource, List *qlist,
-				ParamListInfo boundParams, QueryEnvironment *queryEnv)
+				ParamListInfo boundParams, QueryEnvironment *queryEnv,
+				Provenances *parent, ProvenanceIndex parent_index)
 {
 	CachedPlan *plan;
 	List	   *plist;
+	Provenances *provenances;
 	bool		snapshot_set;
 	bool		is_transient;
 	MemoryContext plan_context;
@@ -1083,7 +1130,8 @@ BuildCachedPlan(CachedPlanSource *plansource, List *qlist,
 	 * let's treat it as real and redo the RevalidateCachedQuery call.
 	 */
 	if (!plansource->is_valid)
-		qlist = RevalidateCachedQuery(plansource, queryEnv);
+		qlist = RevalidateCachedQuery(plansource, queryEnv,
+									  parent, parent_index);
 
 	/*
 	 * If we don't already have a copy of the querytree list that can be
@@ -1113,9 +1161,11 @@ BuildCachedPlan(CachedPlanSource *plansource, List *qlist,
 	/*
 	 * Generate the plan.
 	 */
+	provenances = CopyProvenancesForUse(plansource->rewrite_provenances,
+										parent, parent_index);
 	plist = pg_plan_queries(qlist, plansource->query_string,
 							plansource->cursor_options, boundParams,
-							copyObject(plansource->rewrite_provenances));
+							provenances);
 
 	/* Release snapshot if we got one */
 	if (snapshot_set)
@@ -1140,6 +1190,19 @@ BuildCachedPlan(CachedPlanSource *plansource, List *qlist,
 		MemoryContextSwitchTo(plan_context);
 
 		plist = copyObject(plist);
+
+		/*
+		 * What led to this use of the plan has no place in what is kept.
+		 * Whoever executes the plan must supply that again.
+		 */
+		if (parent != NULL)
+		{
+			foreach_node(PlannedStmt, stmt, plist)
+			{
+				if (stmt->provenances != NULL)
+					stmt->provenances->parent = NULL;
+			}
+		}
 	}
 	else
 		plan_context = CurrentMemoryContext;
@@ -1318,10 +1381,17 @@ cached_plan_cost(CachedPlan *plan, bool include_planner)
  *
  * Note: if any replanning activity is required, the caller's memory context
  * is used for that work.
+ *
+ * If "parent" is not NULL, the provenance chain beginning at "parent_index"
+ * in it says what led to this use of the plan.  Any parse analysis, rewriting
+ * or planning that we do here is done with that as the parent of the plan
+ * source's provenances.  The plan returned has provenances with no parent,
+ * unless it is a one-shot plan; see InitProvenancesFromCache.
  */
 CachedPlan *
 GetCachedPlan(CachedPlanSource *plansource, ParamListInfo boundParams,
-			  ResourceOwner owner, QueryEnvironment *queryEnv)
+			  ResourceOwner owner, QueryEnvironment *queryEnv,
+			  Provenances *parent, ProvenanceIndex parent_index)
 {
 	CachedPlan *plan = NULL;
 	List	   *qlist;
@@ -1336,7 +1406,7 @@ GetCachedPlan(CachedPlanSource *plansource, ParamListInfo boundParams,
 		elog(ERROR, "cannot apply ResourceOwner to non-saved cached plan");
 
 	/* Make sure the querytree list is valid and we have parse-time locks */
-	qlist = RevalidateCachedQuery(plansource, queryEnv);
+	qlist = RevalidateCachedQuery(plansource, queryEnv, parent, parent_index);
 
 	/* Decide whether to use a custom plan */
 	customplan = choose_custom_plan(plansource, boundParams);
@@ -1352,7 +1422,8 @@ GetCachedPlan(CachedPlanSource *plansource, ParamListInfo boundParams,
 		else
 		{
 			/* Build a new generic plan */
-			plan = BuildCachedPlan(plansource, qlist, NULL, queryEnv);
+			plan = BuildCachedPlan(plansource, qlist, NULL, queryEnv,
+								   parent, parent_index);
 			/* Just make real sure plansource->gplan is clear */
 			ReleaseGenericPlan(plansource);
 			/* Link the new generic plan into the plansource */
@@ -1397,7 +1468,8 @@ GetCachedPlan(CachedPlanSource *plansource, ParamListInfo boundParams,
 	if (customplan)
 	{
 		/* Build a custom plan */
-		plan = BuildCachedPlan(plansource, qlist, boundParams, queryEnv);
+		plan = BuildCachedPlan(plansource, qlist, boundParams, queryEnv,
+							   parent, parent_index);
 		/* Accumulate total costs of custom plans */
 		plansource->total_custom_cost += cached_plan_cost(plan, true);
 
@@ -1821,7 +1893,7 @@ CachedPlanGetTargetList(CachedPlanSource *plansource,
 		return NIL;
 
 	/* Make sure the querytree list is valid and we have parse-time locks */
-	RevalidateCachedQuery(plansource, queryEnv);
+	RevalidateCachedQuery(plansource, queryEnv, NULL, 0);
 
 	/* Get the primary statement and find out what it returns */
 	pstmt = QueryListGetPrimaryStmt(plansource->query_list);

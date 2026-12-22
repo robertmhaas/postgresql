@@ -169,7 +169,9 @@ typedef Oid ProvenanceOwner;
  * OID. If there are no such role OIDs, then this is BOOTSTRAP_SUPERUSERID.
  * Intuitively, whenever this is not InvalidOid, it's the only role OID
  * that matters for purposes of checking trust: everyone must trust the
- * bootstrap superuser by necessity.
+ * bootstrap superuser by necessity. This covers only the part of the chain
+ * that is in the same Provenances object; use ProvenanceSoleRole() to take
+ * account of the object's parent, if it has one.
  *
  * Exception: Casts have no owner, and control is shared between the roles
  * that own the source and target type. prov_role_id is always recorded as
@@ -196,6 +198,14 @@ typedef struct ProvenanceEntry
  * The initial provenance chain created when initializing a Provenances object
  * always begins at index 0. Subsequently-added provenances will point back,
  * directly or indirectly, to this root entry.
+ *
+ * Normally every chain ends at the root entry. If 'parent' is not NULL, the
+ * root's chain continues at 'parent_index' within that object instead. This
+ * is for a plan or compiled expression that is kept and used more than once:
+ * its provenance indexes refer to entries of its own object, and whatever
+ * led to the present use is in the parent, which can be different for each
+ * use. See InitProvenancesFromCache(). No provenance index can refer to an
+ * entry of the parent.
  */
 typedef struct Provenances
 {
@@ -204,6 +214,8 @@ typedef struct Provenances
 	int			length;			/* number of entries currently present */
 	int			max_length;		/* allocated length of entries[] */
 	ProvenanceEntry *entries;	/* re-allocatable array of entries */
+	struct Provenances *parent; /* where root chain continues, or NULL */
+	ProvenanceIndex parent_index;	/* index within parent */
 } Provenances;
 
 /*
@@ -258,10 +270,14 @@ extern ProvenanceIndex ProvenanceForTypeIOFunction(Provenances *provenances,
 extern ProvenanceIndex ProvenanceForSystem(Provenances *provenances,
 										   ProvenanceKind kind,
 										   ProvenanceIndex pidx);
+extern bool ProvenanceChainNext(Provenances **provenances,
+								ProvenanceIndex *pidx);
 extern bool ProvenanceChainsEqual(Provenances *provenances1,
 								  ProvenanceIndex pidx1,
 								  Provenances *provenances2,
 								  ProvenanceIndex pidx2);
+extern Oid	ProvenanceSoleRole(Provenances *provenances,
+							   ProvenanceIndex pidx);
 extern char *DescribeProvenance(ProvenanceKind kind, Oid object_id);
 
 /* Adjust provenance indexes in place. */

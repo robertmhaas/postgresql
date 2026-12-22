@@ -253,11 +253,10 @@ describe_chain(Provenances *provenances, ProvenanceIndex pidx)
 			appendStringInfo(&buf, " (role: %s)",
 							 GetUserNameFromId(roleid, false));
 
-		if (pentry->prov_parent_index == pidx)
+		if (!ProvenanceChainNext(&provenances, &pidx))
 			break;
 
 		appendStringInfoString(&buf, " <- ");
-		pidx = pentry->prov_parent_index;
 	}
 
 	return buf.data;

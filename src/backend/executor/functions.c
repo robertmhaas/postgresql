@@ -211,7 +211,9 @@ static Node *sql_fn_resolve_param_name(SQLFunctionParseInfoPtr pinfo,
 static SQLFunctionCache *init_sql_fcache(FunctionCallInfo fcinfo,
 										 bool lazyEvalOK);
 static bool init_execution_state(SQLFunctionCachePtr fcache);
-static void prepare_next_query(SQLFunctionHashEntry *func);
+static void prepare_next_query(SQLFunctionHashEntry *func,
+							   Provenances *caller_provenances,
+							   ProvenanceIndex caller_pidx);
 static void sql_compile_callback(FunctionCallInfo fcinfo,
 								 HeapTuple procedureTuple,
 								 const CachedFunctionHashKey *hashkey,
@@ -692,7 +694,8 @@ init_execution_state(SQLFunctionCachePtr fcache)
 		if (fcache->next_query_index >= fcache->func->num_queries)
 			return false;
 		fcache->error_query_index++;
-		prepare_next_query(fcache->func);
+		prepare_next_query(fcache->func, fcache->caller_provenances,
+						   fcache->caller_pidx);
 	}
 	else
 		fcache->error_query_index++;
@@ -711,7 +714,9 @@ init_execution_state(SQLFunctionCachePtr fcache)
 	fcache->cplan = GetCachedPlan(plansource,
 								  fcache->paramLI,
 								  fcache->cowner,
-								  NULL);
+								  NULL,
+								  fcache->caller_provenances,
+								  fcache->caller_pidx);
 
 	/*
 	 * If necessary, make esarray[] bigger to hold the needed state.
@@ -908,9 +913,14 @@ init_execution_state(SQLFunctionCachePtr fcache)
  * Convert the SQL function's next query from source form (RawStmt or Query)
  * into a CachedPlanSource.  If it's the last query, also determine whether
  * the function returnsTuple.
+ *
+ * caller_provenances and caller_pidx say what led to this call of the
+ * function, if that is known.
  */
 static void
-prepare_next_query(SQLFunctionHashEntry *func)
+prepare_next_query(SQLFunctionHashEntry *func,
+				   Provenances *caller_provenances,
+				   ProvenanceIndex caller_pidx)
 {
 	int			qindex;
 	bool		islast;
@@ -929,8 +939,14 @@ prepare_next_query(SQLFunctionHashEntry *func)
 	 * and possibly also parse-analyze it, which can also introduce new
 	 * provenances. We don't want to pollute the original cache entry when we
 	 * do those things, so make a copy of its provenances.
+	 *
+	 * The plan source will be used by every caller of the function, but this
+	 * work is being done on behalf of the present one, so the copy's parent
+	 * is whatever led to this call.  SaveCachedPlan will remove that from
+	 * what is kept.
 	 */
-	provenances = copyObject(func->provenances);
+	provenances = InitProvenancesFromCache(func->provenances,
+										   caller_provenances, caller_pidx);
 
 	/*
 	 * Parse and/or rewrite the query, creating a CachedPlanSource that holds
@@ -1402,7 +1418,7 @@ postquel_start(execution_state *es, SQLFunctionCachePtr fcache)
 	 * The plan is shared by every caller of the function, so its provenances
 	 * are rooted at the function.  If we know how the function came to be
 	 * called this time, execute a copy of the PlannedStmt whose provenances
-	 * continue from there.  A flat copy will do, since the plan's provenance
+	 * have that as parent.  A flat copy will do, since the plan's provenance
 	 * indexes remain valid.
 	 */
 	stmt = es->stmt;
