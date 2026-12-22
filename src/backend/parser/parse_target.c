@@ -44,6 +44,11 @@ static Node *transformAssignmentSubscripts(ParseState *pstate,
 										   Node *rhs,
 										   CoercionContext ccontext,
 										   int location);
+static ProvenanceIndex target_column_pidx(ParseState *pstate);
+static Node *coerce_to_target_column(ParseState *pstate, Node *expr,
+									 Oid exprtype, Oid targettype,
+									 int32 targettypmod,
+									 CoercionContext ccontext);
 static List *ExpandColumnRefStar(ParseState *pstate, ColumnRef *cref,
 								 bool make_target_entry);
 static List *ExpandAllTables(ParseState *pstate, int location);
@@ -583,12 +588,9 @@ transformAssignedExpr(ParseState *pstate,
 		Node	   *orig_expr = (Node *) expr;
 
 		expr = (Expr *)
-			coerce_to_target_type(pstate,
-								  orig_expr, type_id,
-								  attrtype, attrtypmod,
-								  COERCION_ASSIGNMENT,
-								  COERCE_IMPLICIT_CAST,
-								  -1);
+			coerce_to_target_column(pstate, orig_expr, type_id,
+									attrtype, attrtypmod,
+									COERCION_ASSIGNMENT);
 		if (expr == NULL)
 			ereport(ERROR,
 					(errcode(ERRCODE_DATATYPE_MISMATCH),
@@ -839,13 +841,21 @@ transformAssignmentIndirection(ParseState *pstate,
 			 * the fields that the INSERT or UPDATE means to.
 			 */
 			if (baseTypeId != targetTypeId)
-				return coerce_to_domain(pstate, (Node *) fstore,
-										baseTypeId, baseTypeMod,
-										targetTypeId,
-										COERCION_IMPLICIT,
-										COERCE_IMPLICIT_CAST,
-										location,
-										false);
+			{
+				ProvenanceIndex saved_pidx = pstate->p_pidx;
+
+				pstate->p_pidx = target_column_pidx(pstate);
+				result = coerce_to_domain(pstate, (Node *) fstore,
+										  baseTypeId, baseTypeMod,
+										  targetTypeId,
+										  COERCION_IMPLICIT,
+										  COERCE_IMPLICIT_CAST,
+										  location,
+										  false);
+				pstate->p_pidx = saved_pidx;
+
+				return result;
+			}
 
 			return (Node *) fstore;
 		}
@@ -871,12 +881,8 @@ transformAssignmentIndirection(ParseState *pstate,
 
 	/* base case: just coerce RHS to match target type ID */
 
-	result = coerce_to_target_type(pstate,
-								   rhs, exprType(rhs),
-								   targetTypeId, targetTypMod,
-								   ccontext,
-								   COERCE_IMPLICIT_CAST,
-								   -1);
+	result = coerce_to_target_column(pstate, rhs, exprType(rhs),
+									 targetTypeId, targetTypMod, ccontext);
 	if (result == NULL)
 	{
 		if (targetIsSubscripting)
@@ -993,12 +999,9 @@ transformAssignmentSubscripts(ParseState *pstate,
 	{
 		Oid			resulttype = exprType(result);
 
-		result = coerce_to_target_type(pstate,
-									   result, resulttype,
-									   targetTypeId, targetTypMod,
-									   ccontext,
-									   COERCE_IMPLICIT_CAST,
-									   -1);
+		result = coerce_to_target_column(pstate, result, resulttype,
+										 targetTypeId, targetTypMod,
+										 ccontext);
 		/* can fail if we had int2vector/oidvector, but not for true domains */
 		if (result == NULL)
 			ereport(ERROR,
@@ -1008,6 +1011,48 @@ transformAssignmentSubscripts(ParseState *pstate,
 							format_type_be(targetTypeId)),
 					 parser_errposition(pstate, location)));
 	}
+
+	return result;
+}
+
+/*
+ * Where the provenance of a coercion to the type of a target column begins.
+ *
+ * The owner of the target relation chose the column's type, so whatever the
+ * coercion calls is there on account of the relation.  There is no target
+ * relation when PL/pgSQL assigns to a variable.
+ */
+static ProvenanceIndex
+target_column_pidx(ParseState *pstate)
+{
+	Relation	rd = pstate->p_target_relation;
+
+	if (rd == NULL)
+		return pstate->p_pidx;
+
+	return ProvenanceForColumn(pstate->p_provenances, RelationGetRelid(rd),
+							   rd->rd_rel->relowner, pstate->p_pidx);
+}
+
+/*
+ * Coerce a value to the type of the target column it is assigned to, or of
+ * a field or element of that column.
+ */
+static Node *
+coerce_to_target_column(ParseState *pstate, Node *expr, Oid exprtype,
+						Oid targettype, int32 targettypmod,
+						CoercionContext ccontext)
+{
+	ProvenanceIndex saved_pidx = pstate->p_pidx;
+	Node	   *result;
+
+	/* Don't make an entry that nothing would use. */
+	if (exprtype != targettype || targettypmod >= 0)
+		pstate->p_pidx = target_column_pidx(pstate);
+	result = coerce_to_target_type(pstate, expr, exprtype,
+								   targettype, targettypmod, ccontext,
+								   COERCE_IMPLICIT_CAST, -1);
+	pstate->p_pidx = saved_pidx;
 
 	return result;
 }

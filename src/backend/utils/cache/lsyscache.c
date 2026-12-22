@@ -2854,14 +2854,16 @@ get_typstorage(Oid typid)
  *	  is no defined default for the datatype.
  *
  * Caller must provide provenances, to which whatever is needed for the
- * type default will be added.
+ * type default will be added.  If the default is wanted for a column,
+ * relid and relowner say which relation's; that relation then comes between
+ * the type and pidx, since its owner chose the column's type.
  *
  * NB: caller should be prepared to coerce result to correct datatype;
  * the returned expression tree might produce something of the wrong type.
  */
 Node *
-get_typdefault(Oid typid, Provenances *provenances,
-			   ProvenanceIndex pidx)
+get_typdefault(Oid typid, Oid relid, Oid relowner,
+			   Provenances *provenances, ProvenanceIndex pidx)
 {
 	HeapTuple	typeTuple;
 	Form_pg_type type;
@@ -2887,6 +2889,8 @@ get_typdefault(Oid typid, Provenances *provenances,
 	if (!isNull)
 	{
 		/* We have an expression default */
+		if (OidIsValid(relid))
+			pidx = ProvenanceForColumn(provenances, relid, relowner, pidx);
 		pidx = ProvenanceForType(provenances, typid, type->typowner, pidx);
 		expr = stringToNode(TextDatumGetCString(datum), pidx);
 	}

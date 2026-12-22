@@ -1241,10 +1241,10 @@ RESET SESSION AUTHORIZATION;
 --
 -- The system adds coercions that nobody wrote.  A column that an INSERT
 -- leaves out, or that is set to DEFAULT with no default, gets a NULL that
--- is checked against the column's domain.  For the INSERTs, that check has
--- the chain of whatever brought the table into the query, which here is a
--- view.  The UPDATE names the view's own column, so there the NULL is the
--- statement's doing, as it would be for SET d = NULL.
+-- is checked against the column's domain.  The check is there on account
+-- of the relation whose column it is: for the INSERTs fantastic's table,
+-- which a view brought into the query, and for the UPDATE, which names the
+-- view's own column, the view.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE DOMAIN evil_null_domain AS int4
@@ -2382,6 +2382,31 @@ RESET SESSION AUTHORIZATION;
 
 ALTER TABLE fantastic_attached ATTACH PARTITION fantastic_attached1
 	FOR VALUES IN (1);
+
+--
+-- A value stored into a column is coerced to the column's type, which the
+-- table's owner chose.  The cast function and the domain's constraint run
+-- on account of the table, whichever statement stores the value, and not
+-- as if alice had written the casts herself, as she does at the end.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TYPE fantastic_pair AS (n evil_num, d evil_null_domain);
+CREATE TABLE fantastic_stored (a int4 PRIMARY KEY, n evil_num,
+	d evil_null_domain, ns evil_num[], p fantastic_pair);
+GRANT ALL ON fantastic_stored TO PUBLIC;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_stored (a, n, d) VALUES (1, 5, 6);
+INSERT INTO fantastic_stored (a, n, d) SELECT 2, 5, 6;
+UPDATE fantastic_stored SET n = 7, d = 8 WHERE a = 1;
+UPDATE fantastic_stored SET ns[1] = 9 WHERE a = 1;
+UPDATE fantastic_stored SET p.n = 10, p.d = 11 WHERE a = 1;
+INSERT INTO fantastic_stored (a, n) VALUES (1, 5)
+	ON CONFLICT (a) DO UPDATE SET n = 12;
+MERGE INTO fantastic_stored t USING (SELECT 1 AS a) s ON t.a = s.a
+	WHEN MATCHED THEN UPDATE SET n = 13, d = 14;
+INSERT INTO fantastic_stored (a, n, d)
+	VALUES (3, 5::evil_num, 6::evil_null_domain);
+RESET SESSION AUTHORIZATION;
 
 --
 -- A support function that replaces a call in FROM with a query of its own

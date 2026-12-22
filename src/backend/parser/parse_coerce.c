@@ -29,6 +29,7 @@
 #include "utils/datum.h"		/* needed for datumIsEqual() */
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/rel.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
@@ -1284,13 +1285,15 @@ coerce_to_specific_type(ParseState *pstate, Node *node,
  *		if the desired type is a domain type.  This allows any
  *		NOT NULL domain constraint to be enforced at runtime.
  *
- * 'pidx' is the provenance of whatever calls for the NULL, such as the
- * table whose column is being filled in.
+ * If 'rel' is not NULL, the NULL is for a column of that relation, whose
+ * owner chose the column's type, and 'pidx' is the provenance of whatever
+ * brought the relation into the query.  Otherwise 'pidx' is the provenance
+ * of whatever calls for the NULL.
  */
 Node *
 coerce_null_to_domain(Oid typid, int32 typmod, Oid collation,
-					  int typlen, bool typbyval, Provenances *provenances,
-					  ProvenanceIndex pidx)
+					  int typlen, bool typbyval, Relation rel,
+					  Provenances *provenances, ProvenanceIndex pidx)
 {
 	Node	   *result;
 	Oid			baseTypeId;
@@ -1311,6 +1314,10 @@ coerce_null_to_domain(Oid typid, int32 typmod, Oid collation,
 	if (typid != baseTypeId)
 	{
 		ParseState *pstate;
+
+		if (rel != NULL)
+			pidx = ProvenanceForColumn(provenances, RelationGetRelid(rel),
+									   rel->rd_rel->relowner, pidx);
 
 		pstate = make_parsestate(NULL);
 		pstate->p_provenances = provenances;

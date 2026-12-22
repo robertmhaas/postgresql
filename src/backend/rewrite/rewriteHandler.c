@@ -1095,6 +1095,7 @@ rewriteTargetListIU(List *targetList,
 													 att_tup->attcollation,
 													 att_tup->attlen,
 													 att_tup->attbyval,
+													 target_relation,
 													 provenances,
 													 pidx);
 			}
@@ -1318,6 +1319,7 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	int32		atttypmod = att_tup->atttypmod;
 	Node	   *expr = NULL;
 	Oid			exprtype;
+	Oid			relowner = rel->rd_rel->relowner;
 	ParseState *pstate;
 
 	Assert(provenances != NULL);
@@ -1356,8 +1358,8 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	 * not for generated columns.
 	 */
 	if (expr == NULL && !att_tup->attgenerated)
-		expr = get_typdefault(atttype, provenances,
-							  pidx);
+		expr = get_typdefault(atttype, RelationGetRelid(rel), relowner,
+							  provenances, pidx);
 
 	if (expr == NULL)
 		return NULL;			/* No default anywhere */
@@ -1373,11 +1375,16 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 
 	/*
 	 * Dummy parse state to carry provenances.  Any coercion is on account of
-	 * the column's type, so it has the provenance of the relation.
+	 * the column's type, so its provenance begins with the relation.
 	 */
 	pstate = make_parsestate(NULL);
 	pstate->p_provenances = provenances;
-	pstate->p_pidx = pidx;
+	if (exprtype != atttype || atttypmod >= 0)
+		pstate->p_pidx = ProvenanceForColumn(provenances,
+											 RelationGetRelid(rel), relowner,
+											 pidx);
+	else
+		pstate->p_pidx = pidx;
 
 	expr = coerce_to_target_type(pstate,
 								 expr, exprtype,
@@ -1681,6 +1688,7 @@ rewriteValuesRTE(Query *parsetree, RangeTblEntry *rte, int rti,
 													 att_tup->attcollation,
 													 att_tup->attlen,
 													 att_tup->attbyval,
+													 target_relation,
 													 provenances,
 													 pidx);
 				}

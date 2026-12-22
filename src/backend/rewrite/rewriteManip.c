@@ -1902,7 +1902,7 @@ ReplaceVarFromTargetList(const Var *var,
 												 var->varcollid,
 												 vartyplen,
 												 vartypbyval,
-												 provenances, 0);
+												 NULL, provenances, 0);
 				}
 		}
 		elog(ERROR, "could not find replacement targetlist entry for attno %d",

@@ -481,6 +481,7 @@ expand_insert_targetlist(PlannerInfo *root, List *tlist, Relation rel)
 												 att_tup->attcollation,
 												 att_tup->attlen,
 												 att_tup->attbyval,
+												 rel,
 												 root->glob->provenances,
 												 pidx);
 				/* Must run expression preprocessing on any non-const nodes */

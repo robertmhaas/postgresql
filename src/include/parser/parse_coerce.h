@@ -65,7 +65,7 @@ extern Node *coerce_to_specific_type_typmod(ParseState *pstate, Node *node,
 											const char *constructName);
 
 extern Node *coerce_null_to_domain(Oid typid, int32 typmod, Oid collation,
-								   int typlen, bool typbyval,
+								   int typlen, bool typbyval, Relation rel,
 								   Provenances *provenances,
 								   ProvenanceIndex pidx);
 
