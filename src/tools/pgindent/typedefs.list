@@ -2350,6 +2350,7 @@ PgStat_StatTabEntry
 PgStat_StatsFileOp
 PgStat_SubXactStatus
 PgStat_TableCounts
+PgStat_TableCountsXact
 PgStat_TableXactStatus
 PgStat_WalCounters
 PgStat_WalStats
@@ -2512,6 +2513,7 @@ RI_CompareKey
 RI_ConstraintInfo
 RI_FastPathEntry
 RI_FastPathKey
+RI_FastPathState
 RI_QueryHashEntry
 RI_QueryKey
 RTEKind
@@ -3009,6 +3011,7 @@ StatsElem
 StatsExtInfo
 StdAnalyzeData
 StdRdOptIndexCleanup
+StdRdOptToastValueType
 StdRdOptions
 Step
 StopList
