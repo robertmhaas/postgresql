@@ -39,6 +39,7 @@
 #include "commands/defrem.h"
 #include "miscadmin.h"
 #include "nodes/miscnodes.h"
+#include "nodes/provenance.h"
 #include "tsearch/ts_cache.h"
 #include "utils/builtins.h"
 #include "utils/catcache.h"
@@ -187,12 +188,19 @@ lookup_ts_parser_cache(Oid prsId)
 
 		ReleaseSysCache(tp);
 
-		fmgr_info_cxt_no_provenance(entry->startOid, &entry->prsstart, CacheMemoryContext);
-		fmgr_info_cxt_no_provenance(entry->tokenOid, &entry->prstoken, CacheMemoryContext);
-		fmgr_info_cxt_no_provenance(entry->endOid, &entry->prsend, CacheMemoryContext);
+		fmgr_info_cxt_system(entry->startOid, &entry->prsstart,
+							 CacheMemoryContext,
+							 PROVENANCE_SYSTEM_TEXT_SEARCH);
+		fmgr_info_cxt_system(entry->tokenOid, &entry->prstoken,
+							 CacheMemoryContext,
+							 PROVENANCE_SYSTEM_TEXT_SEARCH);
+		fmgr_info_cxt_system(entry->endOid, &entry->prsend,
+							 CacheMemoryContext,
+							 PROVENANCE_SYSTEM_TEXT_SEARCH);
 		if (OidIsValid(entry->headlineOid))
-			fmgr_info_cxt_no_provenance(entry->headlineOid, &entry->prsheadline,
-										CacheMemoryContext);
+			fmgr_info_cxt_system(entry->headlineOid, &entry->prsheadline,
+								 CacheMemoryContext,
+								 PROVENANCE_SYSTEM_TEXT_SEARCH);
 
 		entry->isvalid = true;
 	}
@@ -346,7 +354,8 @@ lookup_ts_dictionary_cache(Oid dictId)
 		ReleaseSysCache(tptmpl);
 		ReleaseSysCache(tpdict);
 
-		fmgr_info_cxt_no_provenance(entry->lexizeOid, &entry->lexize, entry->dictCtx);
+		fmgr_info_cxt_system(entry->lexizeOid, &entry->lexize, entry->dictCtx,
+							 PROVENANCE_SYSTEM_TEXT_SEARCH);
 
 		entry->isvalid = true;
 	}

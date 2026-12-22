@@ -37,6 +37,7 @@
 #include "access/xact.h"
 #include "catalog/namespace.h"
 #include "mb/pg_wchar.h"
+#include "nodes/provenance.h"
 #include "utils/fmgrprotos.h"
 #include "utils/memdebug.h"
 #include "utils/memutils.h"
@@ -167,10 +168,12 @@ PrepareClientEncoding(int encoding)
 													   sizeof(ConvProcInfo));
 		convinfo->s_encoding = current_server_encoding;
 		convinfo->c_encoding = encoding;
-		fmgr_info_cxt_no_provenance(to_server_proc, &convinfo->to_server_info,
-									TopMemoryContext);
-		fmgr_info_cxt_no_provenance(to_client_proc, &convinfo->to_client_info,
-									TopMemoryContext);
+		fmgr_info_cxt_system(to_server_proc, &convinfo->to_server_info,
+							 TopMemoryContext,
+							 PROVENANCE_SYSTEM_ENCODING_CONVERSION);
+		fmgr_info_cxt_system(to_client_proc, &convinfo->to_client_info,
+							 TopMemoryContext,
+							 PROVENANCE_SYSTEM_ENCODING_CONVERSION);
 
 		/* Attach new info to head of list */
 		oldcontext = MemoryContextSwitchTo(TopMemoryContext);
@@ -330,8 +333,9 @@ InitializeClientEncoding(void)
 
 			finfo = (FmgrInfo *) MemoryContextAlloc(TopMemoryContext,
 													sizeof(FmgrInfo));
-			fmgr_info_cxt_no_provenance(utf8_to_server_proc, finfo,
-										TopMemoryContext);
+			fmgr_info_cxt_system(utf8_to_server_proc, finfo,
+								 TopMemoryContext,
+								 PROVENANCE_SYSTEM_ENCODING_CONVERSION);
 			/* Set Utf8ToServerConvProc only after data is fully valid */
 			Utf8ToServerConvProc = finfo;
 		}

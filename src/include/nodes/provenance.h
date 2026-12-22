@@ -109,12 +109,14 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SUBSCRIPTION,	/* pg_subscription */
 	PROVENANCE_SYSTEM_ANALYZE,	/* called to compute statistics */
 	PROVENANCE_SYSTEM_CATALOG,	/* called to look in a system catalog */
+	PROVENANCE_SYSTEM_ENCODING_CONVERSION,	/* converts encodings */
 	PROVENANCE_SYSTEM_EXECUTOR, /* chosen by the executor */
 	PROVENANCE_SYSTEM_INDEX_AM, /* chosen by an index access method */
 	PROVENANCE_SYSTEM_PARTITIONING, /* called for a partition key */
 	PROVENANCE_SYSTEM_PLANNER,	/* chosen by the planner */
 	PROVENANCE_SYSTEM_RI,		/* called by a referential integrity check */
 	PROVENANCE_SYSTEM_SORT,		/* called to sort */
+	PROVENANCE_SYSTEM_TEXT_SEARCH,	/* called by text search */
 	PROVENANCE_SYSTEM_TYPE_CACHE,	/* found through the type cache */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
