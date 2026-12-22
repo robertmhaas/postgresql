@@ -1167,6 +1167,152 @@ UPDATE wonderful_coerced_view SET d = DEFAULT WHERE a = 1;
 RESET SESSION AUTHORIZATION;
 
 --
+-- fantastic's rules on fantastic's table: one that skips the INSERT if its
+-- condition holds, and one that also writes to a log.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_ruled (a int4);
+CREATE TABLE fantastic_rule_log (a int4);
+CREATE RULE fantastic_skip AS ON INSERT TO fantastic_ruled
+	WHERE evil_f(NEW.a) < 0 DO INSTEAD NOTHING;
+CREATE RULE fantastic_log AS ON INSERT TO fantastic_ruled
+	DO ALSO INSERT INTO fantastic_rule_log VALUES (evil_f(NEW.a + 100));
+GRANT ALL ON fantastic_ruled TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_ruled VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- A row security policy's WITH CHECK expression, and a domain's default.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_default_domain AS int4 DEFAULT evil_f(11);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE POLICY fantastic_insert_policy ON fantastic_rls AS RESTRICTIVE
+	FOR INSERT WITH CHECK (evil_f(a + 200) > 0);
+GRANT INSERT ON fantastic_rls TO PUBLIC;
+CREATE TABLE fantastic_domain_default (a int4, d evil_default_domain);
+GRANT ALL ON fantastic_domain_default TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_rls VALUES (2);
+INSERT INTO fantastic_domain_default (a) VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- MERGE fills in a column default, and INSERT ... ON CONFLICT uses a
+-- partial unique index on an expression.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_conflict (a int4, b int4);
+CREATE UNIQUE INDEX fantastic_conflict_idx
+	ON fantastic_conflict (evil_immutable(a)) WHERE evil_immutable(b) > 0;
+GRANT ALL ON fantastic_conflict TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+MERGE INTO fantastic_default d USING t ON d.a = t.a + 1000
+	WHEN NOT MATCHED THEN INSERT (a) VALUES (t.a + 1000);
+INSERT INTO fantastic_conflict VALUES (1, 1)
+	ON CONFLICT (evil_immutable(a)) WHERE evil_immutable(b) > 0 DO NOTHING;
+INSERT INTO fantastic_conflict VALUES (1, 1)
+	ON CONFLICT (evil_immutable(a)) WHERE evil_immutable(b) > 0 DO NOTHING;
+RESET SESSION AUTHORIZATION;
+
+--
+-- The superuser refreshes fantastic's materialized view and analyzes a
+-- table of fantastic's that has statistics on an expression.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE MATERIALIZED VIEW fantastic_matview AS SELECT evil_f(a) AS x FROM t;
+CREATE TABLE fantastic_stats (a int4);
+INSERT INTO fantastic_stats SELECT generate_series(1, 10);
+CREATE STATISTICS fantastic_stat ON (evil_immutable(a)), a
+	FROM fantastic_stats;
+RESET SESSION AUTHORIZATION;
+REFRESH MATERIALIZED VIEW fantastic_matview;
+ANALYZE fantastic_stats;
+
+--
+-- wonderful's aggregate with moving-aggregate functions of evil's.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE AGGREGATE wonderful_moving(int4) (sfunc = int4pl, stype = int4,
+	initcond = '0', msfunc = evil_pl, minvfunc = evil_pl, mstype = int4,
+	mfinalfunc = evil_f, minitcond = '0');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_moving(a) OVER (ORDER BY a ROWS BETWEEN 1 PRECEDING
+								 AND CURRENT ROW)
+	FROM (VALUES (1), (2), (3)) v(a);
+RESET SESSION AUTHORIZATION;
+
+--
+-- A DO block, a cursor of alice's, a cursor that wonderful's function
+-- opens and alice fetches from, and a SECURITY DEFINER function.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_cursor() RETURNS refcursor LANGUAGE plpgsql AS $$
+DECLARE
+	c refcursor := 'wonderful_c';
+BEGIN
+	OPEN c FOR SELECT evil_f(a) FROM t;
+	RETURN c;
+END$$;
+CREATE FUNCTION wonderful_definer() RETURNS int4
+	LANGUAGE sql SECURITY DEFINER AS 'SELECT evil_f(1)';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+DO $$BEGIN PERFORM evil_f(1); END$$;
+BEGIN;
+DECLARE alice_c CURSOR FOR SELECT evil_f(a) FROM t;
+FETCH alice_c;
+SELECT wonderful_cursor();
+FETCH wonderful_c;
+COMMIT;
+SELECT wonderful_definer();
+RESET SESSION AUTHORIZATION;
+
+--
+-- A foreign key's ON DELETE SET DEFAULT action evaluates the referencing
+-- column's default and fires the referencing table's triggers.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_pk2 (k int4 PRIMARY KEY);
+INSERT INTO fantastic_pk2 VALUES (0), (1);
+GRANT ALL ON fantastic_pk2 TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_fk2 (k int4 DEFAULT evil_f(0)
+	REFERENCES fantastic_pk2 ON DELETE SET DEFAULT);
+CREATE TRIGGER wonderful_fk2_trigger BEFORE UPDATE ON wonderful_fk2
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+RESET SESSION AUTHORIZATION;
+INSERT INTO wonderful_fk2 VALUES (1);
+SET SESSION AUTHORIZATION regress_alice;
+DELETE FROM fantastic_pk2 WHERE k = 1;
+RESET SESSION AUTHORIZATION;
+
+--
+-- The superuser changes fantastic's table in ways that evaluate what is
+-- already there: a rewrite checks the CHECK constraint again, and so does
+-- validating a constraint that was added without that.
+--
+-- PROVENANCE-TODO: ALTER COLUMN TYPE makes the constraint again from its
+-- definition, and checks it with the chain of the command alone, as if the
+-- superuser had written the expression.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_altered (a int4 CHECK (evil_f(a) > 0));
+INSERT INTO fantastic_altered VALUES (1);
+ALTER TABLE fantastic_altered
+	ADD CONSTRAINT fantastic_altered_later CHECK (evil_f(a) > -1) NOT VALID;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_altered ALTER a TYPE int4 USING a + 0;
+ALTER TABLE fantastic_altered VALIDATE CONSTRAINT fantastic_altered_later;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
