@@ -1765,6 +1765,37 @@ SELECT * FROM wonderful_json_view;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A PASSING clause in wonderful's views, for JSON_VALUE and for JSON_TABLE,
+-- gives the path a value of evil's type.  The type is in the string category,
+-- so the value is converted with the type's output function.
+--
+CREATE TYPE evil_string;
+CREATE FUNCTION evil_string_in(cstring) RETURNS evil_string
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_string_out(evil_string) RETURNS cstring
+	AS 'test_provenance', 'prov_int4_out' LANGUAGE C STRICT IMMUTABLE;
+CREATE TYPE evil_string (input = evil_string_in, output = evil_string_out,
+						 like = int4, category = 'S');
+ALTER TYPE evil_string OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_strings (s evil_string);
+INSERT INTO wonderful_strings VALUES ('7');
+CREATE VIEW wonderful_passing_view AS
+	SELECT JSON_VALUE(jsonb '1', '$x' PASSING s AS x) AS v
+	FROM wonderful_strings;
+CREATE VIEW wonderful_passing_table_view AS
+	SELECT j.v FROM wonderful_strings,
+		JSON_TABLE(jsonb '1', '$' PASSING s AS x
+				   COLUMNS (v text PATH '$x')) AS j;
+GRANT SELECT ON wonderful_passing_view, wonderful_passing_table_view
+	TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_passing_view;
+SELECT * FROM wonderful_passing_table_view;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A row comparison in wonderful's view, answered from an index whose operator
 -- class has evil's comparison function.  The executor takes the function from
 -- the operator family on account of the operator in the view.

@@ -364,6 +364,7 @@ static JsonbValue *GetJsonPathVar(void *cxt, char *varName, int varNameLen,
 								  JsonbValue *baseObject, int *baseObjectId);
 static int	CountJsonPathVars(void *cxt);
 static void JsonItemFromDatum(Datum val, Oid typid, int32 typmod,
+							  Provenances *provenances, ProvenanceIndex pidx,
 							  JsonbValue *res);
 static void JsonbValueInitNumericDatum(JsonbValue *jbv, Datum num);
 static void getJsonPathVariable(JsonPathExecContext *cxt,
@@ -3311,7 +3312,8 @@ GetJsonPathVar(void *cxt, char *varName, int varNameLen,
 		result->type = jbvNull;
 	}
 	else
-		JsonItemFromDatum(var->value, var->typid, var->typmod, result);
+		JsonItemFromDatum(var->value, var->typid, var->typmod,
+						  var->provenances, var->pidx, result);
 
 	*baseObject = *result;
 	*baseObjectId = id;
@@ -3331,9 +3333,14 @@ CountJsonPathVars(void *cxt)
 /*
  * Initialize JsonbValue to pass to jsonpath executor from given
  * datum value of the specified type.
+ *
+ * 'provenances' and 'pidx' say why the value is passed, in case the type's
+ * output function has to be called.
  */
 static void
-JsonItemFromDatum(Datum val, Oid typid, int32 typmod, JsonbValue *res)
+JsonItemFromDatum(Datum val, Oid typid, int32 typmod,
+				  Provenances *provenances, ProvenanceIndex pidx,
+				  JsonbValue *res)
 {
 	switch (typid)
 	{
@@ -3420,7 +3427,8 @@ JsonItemFromDatum(Datum val, Oid typid, int32 typmod, JsonbValue *res)
 														CStringGetDatum(str)));
 				pfree(str);
 
-				JsonItemFromDatum(JsonbPGetDatum(jb), JSONBOID, -1, res);
+				JsonItemFromDatum(JsonbPGetDatum(jb), JSONBOID, -1,
+								  provenances, pidx, res);
 				break;
 			}
 		default:
@@ -3443,7 +3451,8 @@ JsonItemFromDatum(Datum val, Oid typid, int32 typmod, JsonbValue *res)
 					char	   *str;
 
 					getTypeOutputInfo(typid, &typoutput, &typisvarlena);
-					str = OidOutputFunctionCall(typoutput, val);
+					str = OidTypeOutputFunctionCall(typoutput, typid, val,
+													provenances, pidx);
 
 					res->type = jbvString;
 					res->val.string.val = str;
@@ -4521,6 +4530,8 @@ JsonTableInitOpaque(TableFuncScanState *tscanstate, int natts)
 			var->namelen = strlen(var->name);
 			var->typid = exprType((Node *) exprstate->expr);
 			var->typmod = exprTypmod((Node *) exprstate->expr);
+			var->provenances = ps->state->es_provenances;
+			var->pidx = je->pidx;
 
 			/*
 			 * Evaluate the expression and save the value to be returned by

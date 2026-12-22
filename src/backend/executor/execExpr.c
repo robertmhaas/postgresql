@@ -5033,6 +5033,8 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		var->namelen = strlen(var->name);
 		var->typid = exprType((Node *) argexpr);
 		var->typmod = exprTypmod((Node *) argexpr);
+		var->provenances = provenances;
+		var->pidx = jsexpr->pidx;
 
 		ExecInitExprRec(argexpr, state, provenances, &var->value, &var->isnull);
 

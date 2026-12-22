@@ -300,6 +300,8 @@ typedef struct JsonPathVariable
 	int32		typmod;
 	Datum		value;
 	bool		isnull;
+	Provenances *provenances;	/* with pidx, why the value is passed */
+	ProvenanceIndex pidx;
 } JsonPathVariable;
 
 
