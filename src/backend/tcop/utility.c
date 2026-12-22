@@ -1638,7 +1638,8 @@ ProcessUtilitySlow(ParseState *pstate,
 				break;
 
 			case T_ImportForeignSchemaStmt:
-				ImportForeignSchema((ImportForeignSchemaStmt *) parsetree);
+				ImportForeignSchema(pstate,
+									(ImportForeignSchemaStmt *) parsetree);
 				/* commands are stashed inside ImportForeignSchema */
 				commandCollected = true;
 				break;

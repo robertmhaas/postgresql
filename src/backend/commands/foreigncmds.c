@@ -1625,7 +1625,7 @@ CreateForeignTable(ParseState *pstate, CreateForeignTableStmt *stmt, Oid relid)
  * Import a foreign schema
  */
 void
-ImportForeignSchema(ImportForeignSchemaStmt *stmt)
+ImportForeignSchema(ParseState *pstate, ImportForeignSchemaStmt *stmt)
 {
 	ForeignServer *server;
 	ForeignDataWrapper *fdw;
@@ -1661,10 +1661,15 @@ ImportForeignSchema(ImportForeignSchemaStmt *stmt)
 	/* Call FDW to get a list of commands */
 	cmd_list = fdw_routine->ImportForeignSchema(stmt, server->serverid);
 
-	/* Blame the foreign server for the commands it generates */
+	/*
+	 * Blame the foreign server for the commands it generates, which are run
+	 * on account of this command.
+	 */
 	provenances =
 		InitProvenancesForCache(PROVENANCE_FOREIGN_SERVER,
 								server->serverid, server->owner);
+	provenances = InitProvenancesFromCache(provenances,
+										   pstate->p_provenances, 0);
 
 	/* Parse and execute each command */
 	foreach(lc, cmd_list)

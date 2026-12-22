@@ -148,7 +148,8 @@ extern ObjectAddress AlterUserMapping(ParseState *pstate,
 extern Oid	RemoveUserMapping(DropUserMappingStmt *stmt);
 extern void CreateForeignTable(ParseState *pstate,
 							   CreateForeignTableStmt *stmt, Oid relid);
-extern void ImportForeignSchema(ImportForeignSchemaStmt *stmt);
+extern void ImportForeignSchema(ParseState *pstate,
+								ImportForeignSchemaStmt *stmt);
 extern Datum transformGenericOptions(Oid catalogId,
 									 Datum oldOptions,
 									 List *options,
