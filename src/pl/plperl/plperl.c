@@ -3746,7 +3746,8 @@ plperl_spi_prepare(char *query, int argc, SV **argv)
 			char	   *typstr;
 
 			typstr = sv2cstr(argv[i]);
-			(void) parseTypeString(typstr, &typId, &typmod, NULL);
+			(void) parseTypeString(typstr, &typId, &typmod, NULL,
+								   current_call_data->provenances, 0);
 			pfree(typstr);
 
 			getTypeInputInfo(typId, &typInput, &typIOParam);

@@ -3854,6 +3854,7 @@ parse_datatype(const char *string, int location, yyscan_t yyscanner)
 	sql_error_callback_arg cbarg;
 	ErrorContextCallback syntax_errcontext;
 	MemoryContext oldCxt;
+	ParseState *pstate;
 
 	cbarg.location = location;
 	cbarg.yyscanner = yyscanner;
@@ -3869,7 +3870,11 @@ parse_datatype(const char *string, int location, yyscan_t yyscanner)
 	 */
 	oldCxt = MemoryContextSwitchTo(plpgsql_compile_tmp_cxt);
 	typeName = typeStringToTypeName(string, NULL);
-	typenameTypeIdAndMod(NULL, typeName, &type_id, &typmod);
+
+	/* dummy parse state to carry provenances */
+	pstate = make_parsestate(NULL);
+	pstate->p_provenances = plpgsql_curr_compile->provenances;
+	typenameTypeIdAndMod(pstate, typeName, &type_id, &typmod);
 	MemoryContextSwitchTo(oldCxt);
 
 	/* Restore former ereport callback */

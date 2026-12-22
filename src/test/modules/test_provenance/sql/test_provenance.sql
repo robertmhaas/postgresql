@@ -2569,6 +2569,31 @@ SELECT v FROM wonderful_passed;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A type modifier is also looked up when a column definition is merged with
+-- an inherited one, when a column changes type, when a type name is read
+-- from a string, and when PL/pgSQL declares a variable.  A function that
+-- reads a type name from a string is itself in the chain.
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_modified_child (m evil_modified(3))
+	INHERITS (alice_modified);
+ALTER TABLE alice_modified_child ADD COLUMN n evil_modified(3);
+ALTER TABLE alice_modified ADD COLUMN n evil_modified(3);
+ALTER TABLE alice_modified ALTER COLUMN m TYPE evil_modified(4);
+SELECT 'evil_modified(3)'::regtype;
+SELECT to_regtype('evil_modified(3)');
+SELECT to_regtypemod('evil_modified(3)');
+SELECT to_regprocedure('abs(evil_modified(3))');
+DO $$ DECLARE x evil_modified(3); BEGIN NULL; END $$;
+CREATE FUNCTION alice_declares() RETURNS void LANGUAGE plpgsql
+	AS $$ DECLARE x evil_modified(3); BEGIN NULL; END $$;
+-- make the next call compile the function again
+ALTER FUNCTION alice_declares() COST 10;
+SELECT alice_declares();
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

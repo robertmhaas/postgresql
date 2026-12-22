@@ -248,6 +248,13 @@ plpgsql_compile_callback(FunctionCallInfo fcinfo,
 		InitProvenancesForCache(PROVENANCE_FUNCTION,
 								fcinfo->flinfo->fn_oid,
 								procStruct->proowner);
+
+	/*
+	 * While compiling, a type modifier input function may be called; that
+	 * happens on account of whatever led to this call.
+	 */
+	function->provenances->parent = fcinfo->flinfo->fn_provenances;
+	function->provenances->parent_index = fcinfo->flinfo->fn_pidx;
 	function->fn_input_collation = fcinfo->fncollation;
 	function->fn_cxt = func_cxt;
 	function->out_param_varno = -1; /* set up for no OUT param */
@@ -689,6 +696,10 @@ plpgsql_compile_callback(FunctionCallInfo fcinfo,
 
 	plpgsql_scanner_finish(scanner);
 	pfree(proc_source);
+
+	/* what we keep says only that the code is the function's */
+	function->provenances->parent = NULL;
+	function->provenances->parent_index = 0;
 
 	/*
 	 * If it has OUT parameters or returns VOID or returns a set, we allow

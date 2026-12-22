@@ -534,6 +534,7 @@ plpgsql_validator(PG_FUNCTION_ARGS)
 		fake_fcinfo->flinfo = &flinfo;
 		flinfo.fn_oid = funcoid;
 		flinfo.fn_mcxt = CurrentMemoryContext;
+		flinfo.fn_provenances = InitProvenancesForFunctionCall(fcinfo);
 		if (is_dml_trigger)
 		{
 			MemSet(&trigdata, 0, sizeof(trigdata));

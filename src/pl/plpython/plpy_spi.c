@@ -102,7 +102,8 @@ PLy_spi_prepare(PyObject *self, PyObject *args)
 			 *information for input conversion.
 			 ********************************************************/
 
-			(void) parseTypeString(sptr, &typeId, &typmod, NULL);
+			(void) parseTypeString(sptr, &typeId, &typmod, NULL,
+								   exec_ctx->provenances, 0);
 
 			Py_DECREF(optr);
 

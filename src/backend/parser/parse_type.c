@@ -809,19 +809,33 @@ fail:
  *
  * If escontext is an ErrorSaveContext node, then errors are reported by
  * filling escontext and returning false, instead of throwing them.
+ *
+ * provenances and pidx say on whose behalf the string is parsed, for the sake
+ * of a type modifier input function.  They can be NULL and 0 if the caller
+ * knows that the string has no type modifiers.
  */
 bool
 parseTypeString(const char *str, Oid *typeid_p, int32 *typmod_p,
-				Node *escontext)
+				Node *escontext, Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	TypeName   *typeName;
 	Type		tup;
+	ParseState *pstate = NULL;
+
+	/* dummy parse state to carry provenances */
+	if (provenances != NULL)
+	{
+		pstate = make_parsestate(NULL);
+		pstate->p_provenances = provenances;
+		pstate->p_pidx = pidx;
+	}
 
 	typeName = typeStringToTypeName(str, escontext);
 	if (typeName == NULL)
 		return false;
 
-	tup = LookupTypeName(NULL, typeName, typmod_p,
+	tup = LookupTypeName(pstate, typeName, typmod_p,
 						 (escontext && IsA(escontext, ErrorSaveContext)));
 	if (tup == NULL)
 	{
@@ -847,4 +861,23 @@ parseTypeString(const char *str, Oid *typeid_p, int32 *typmod_p,
 	}
 
 	return true;
+}
+
+/*
+ * parseTypeString on behalf of a function that is being called.
+ *
+ * Only a type name with modifiers can lead to a call that needs a chain, and
+ * those have a parenthesis in them, so build no chain for any other.
+ */
+bool
+parseTypeStringForCall(FunctionCallInfo fcinfo, const char *str,
+					   Oid *typeid_p, int32 *typmod_p, Node *escontext)
+{
+	Provenances *provenances = NULL;
+
+	if (fcinfo->flinfo != NULL && strchr(str, '(') != NULL)
+		provenances = InitProvenancesForFunctionCall(fcinfo);
+
+	return parseTypeString(str, typeid_p, typmod_p, escontext,
+						   provenances, 0);
 }

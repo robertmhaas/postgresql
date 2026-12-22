@@ -4027,6 +4027,93 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of 
 
 RESET SESSION AUTHORIZATION;
 --
+-- A type modifier is also looked up when a column definition is merged with
+-- an inherited one, when a column changes type, when a type name is read
+-- from a string, and when PL/pgSQL declares a variable.  A function that
+-- reads a type name from a string is itself in the chain.
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_modified_child (m evil_modified(3))
+	INHERITS (alice_modified);
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: CREATE TABLE alice_modified_child (m evil_modified(3))
+                                             ^
+NOTICE:  merging column "m" with inherited definition
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+ALTER TABLE alice_modified_child ADD COLUMN n evil_modified(3);
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: ALTER TABLE alice_modified_child ADD COLUMN n evil_modified(...
+                                                      ^
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+ALTER TABLE alice_modified ADD COLUMN n evil_modified(3);
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: ALTER TABLE alice_modified ADD COLUMN n evil_modified(3);
+                                                ^
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  merging definition of column "n" for child "alice_modified_child"
+ALTER TABLE alice_modified ALTER COLUMN m TYPE evil_modified(4);
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: ALTER TABLE alice_modified ALTER COLUMN m TYPE evil_modified...
+                                                       ^
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: ALTER TABLE alice_modified ALTER COLUMN m TYPE evil_modified...
+                                                       ^
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+SELECT 'evil_modified(3)'::regtype;
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- function regtypein(cstring) (bootstrap superuser) <- type input function (bootstrap superuser)
+LINE 1: SELECT 'evil_modified(3)'::regtype;
+               ^
+    regtype    
+---------------
+ evil_modified
+(1 row)
+
+SELECT to_regtype('evil_modified(3)');
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- function to_regtype(text) (bootstrap superuser) <- session (role: regress_alice)
+  to_regtype   
+---------------
+ evil_modified
+(1 row)
+
+SELECT to_regtypemod('evil_modified(3)');
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- function to_regtypemod(text) (bootstrap superuser) <- session (role: regress_alice)
+ to_regtypemod 
+---------------
+             0
+(1 row)
+
+SELECT to_regprocedure('abs(evil_modified(3))');
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- function to_regprocedure(text) (bootstrap superuser) <- session (role: regress_alice)
+ to_regprocedure 
+-----------------
+ 
+(1 row)
+
+DO $$ DECLARE x evil_modified(3); BEGIN NULL; END $$;
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- session (role: regress_alice)
+LINE 1: DO $$ DECLARE x evil_modified(3); BEGIN NULL; END $$;
+                        ^
+CREATE FUNCTION alice_declares() RETURNS void LANGUAGE plpgsql
+	AS $$ DECLARE x evil_modified(3); BEGIN NULL; END $$;
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- function alice_declares() (role: regress_alice) <- function plpgsql_validator(oid) (bootstrap superuser) <- language plpgsql (bootstrap superuser) <- session (role: regress_alice)
+LINE 2:  AS $$ DECLARE x evil_modified(3); BEGIN NULL; END $$;
+                         ^
+-- make the next call compile the function again
+ALTER FUNCTION alice_declares() COST 10;
+SELECT alice_declares();
+NOTICE:  evil_typmodin: type evil_modified (role: regress_evil) <- function alice_declares() (role: regress_alice) <- session (role: regress_alice)
+LINE 1:  DECLARE x evil_modified(3); BEGIN NULL; END 
+                   ^
+QUERY:   DECLARE x evil_modified(3); BEGIN NULL; END 
+ alice_declares 
+----------------
+ 
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4169,7 +4256,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 298 other objects
+NOTICE:  drop cascades to 300 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4270,6 +4357,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 198 other objects (see server log for list)
+and 200 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

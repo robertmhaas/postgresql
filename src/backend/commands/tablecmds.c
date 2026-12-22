@@ -406,8 +406,11 @@ static List *MergeAttributes(List *columns, const List *supers, char relpersiste
 							 bool is_partition, List **supconstr,
 							 List **supnotnulls, Provenances *provenances);
 static List *MergeCheckConstraint(List *constraints, const char *name, Node *expr, bool is_enforced);
-static void MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const ColumnDef *newdef);
-static ColumnDef *MergeInheritedAttribute(List *inh_columns, int exist_attno, const ColumnDef *newdef);
+static ParseState *make_provenances_parsestate(Provenances *provenances);
+static void MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const ColumnDef *newdef,
+								Provenances *provenances);
+static ColumnDef *MergeInheritedAttribute(List *inh_columns, int exist_attno, const ColumnDef *newdef,
+										  Provenances *provenances);
 static void MergeAttributesIntoExisting(Relation child_rel, Relation parent_rel, bool ispartition);
 static void MergeConstraintsIntoExisting(Relation child_rel,
 										 Relation parent_rel,
@@ -1494,6 +1497,28 @@ DefineRelation(ParseState *pstate, CreateStmt *stmt, char relkind, Oid ownerId,
 }
 
 /*
+ * Make a parse state that holds nothing but provenances.
+ *
+ * This is for code here that looks up a column's type without a parse state
+ * of its own: a type modifier input function is called on behalf of the
+ * command, and the parser gets the command's chain from the parse state.
+ * Returns NULL if there are no provenances.
+ */
+static ParseState *
+make_provenances_parsestate(Provenances *provenances)
+{
+	ParseState *pstate;
+
+	if (provenances == NULL)
+		return NULL;
+
+	pstate = make_parsestate(NULL);
+	pstate->p_provenances = provenances;
+
+	return pstate;
+}
+
+/*
  * BuildDescForRelation
  *
  * Given a list of ColumnDef nodes, build a TupleDesc.
@@ -1505,7 +1530,7 @@ DefineRelation(ParseState *pstate, CreateStmt *stmt, char relkind, Oid ownerId,
 TupleDesc
 BuildDescForRelation(const List *columns, Provenances *provenances)
 {
-	ParseState *pstate = NULL;
+	ParseState *pstate = make_provenances_parsestate(provenances);
 	int			natts;
 	AttrNumber	attnum;
 	ListCell   *l;
@@ -1515,13 +1540,6 @@ BuildDescForRelation(const List *columns, Provenances *provenances)
 	int32		atttypmod;
 	Oid			attcollation;
 	int			attdim;
-
-	/* dummy parse state to carry provenances */
-	if (provenances != NULL)
-	{
-		pstate = make_parsestate(NULL);
-		pstate->p_provenances = provenances;
-	}
 
 	/*
 	 * allocate a new tuple descriptor
@@ -2954,7 +2972,8 @@ MergeAttributes(List *columns, const List *supers, char relpersistence,
 				/*
 				 * Yes, try to merge the two column definitions.
 				 */
-				mergeddef = MergeInheritedAttribute(inh_columns, exist_attno, newdef);
+				mergeddef = MergeInheritedAttribute(inh_columns, exist_attno, newdef,
+													provenances);
 
 				newattmap->attnums[parent_attno - 1] = exist_attno;
 
@@ -3160,7 +3179,8 @@ MergeAttributes(List *columns, const List *supers, char relpersistence,
 				/*
 				 * Yes, try to merge the two column definitions.
 				 */
-				MergeChildAttribute(inh_columns, exist_attno, newcol_attno, newdef);
+				MergeChildAttribute(inh_columns, exist_attno, newcol_attno, newdef,
+									provenances);
 			}
 			else
 			{
@@ -3402,8 +3422,10 @@ MergeCheckConstraint(List *constraints, const char *name, Node *expr, bool is_en
  *   is applicable only to a regular inheritance child.
  */
 static void
-MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const ColumnDef *newdef)
+MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const ColumnDef *newdef,
+					Provenances *provenances)
 {
+	ParseState *pstate = make_provenances_parsestate(provenances);
 	char	   *attributeName = newdef->colname;
 	ColumnDef  *inhdef;
 	Oid			inhtypeid,
@@ -3427,8 +3449,8 @@ MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const 
 	/*
 	 * Must have the same type and typmod
 	 */
-	typenameTypeIdAndMod(NULL, inhdef->typeName, &inhtypeid, &inhtypmod);
-	typenameTypeIdAndMod(NULL, newdef->typeName, &newtypeid, &newtypmod);
+	typenameTypeIdAndMod(pstate, inhdef->typeName, &inhtypeid, &inhtypmod);
+	typenameTypeIdAndMod(pstate, newdef->typeName, &newtypeid, &newtypmod);
 	if (inhtypeid != newtypeid || inhtypmod != newtypmod)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
@@ -3574,8 +3596,10 @@ MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const 
 static ColumnDef *
 MergeInheritedAttribute(List *inh_columns,
 						int exist_attno,
-						const ColumnDef *newdef)
+						const ColumnDef *newdef,
+						Provenances *provenances)
 {
+	ParseState *pstate = make_provenances_parsestate(provenances);
 	char	   *attributeName = newdef->colname;
 	ColumnDef  *prevdef;
 	Oid			prevtypeid,
@@ -3593,8 +3617,8 @@ MergeInheritedAttribute(List *inh_columns,
 	/*
 	 * Must have the same type and typmod
 	 */
-	typenameTypeIdAndMod(NULL, prevdef->typeName, &prevtypeid, &prevtypmod);
-	typenameTypeIdAndMod(NULL, newdef->typeName, &newtypeid, &newtypmod);
+	typenameTypeIdAndMod(pstate, prevdef->typeName, &prevtypeid, &prevtypmod);
+	typenameTypeIdAndMod(pstate, newdef->typeName, &newtypeid, &newtypmod);
 	if (prevtypeid != newtypeid || prevtypmod != newtypmod)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
@@ -7527,7 +7551,8 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 			Oid			ccollid;
 
 			/* Child column must match on type, typmod, and collation */
-			typenameTypeIdAndMod(NULL, colDef->typeName, &ctypeId, &ctypmod);
+			typenameTypeIdAndMod(make_provenances_parsestate(provenances),
+								 colDef->typeName, &ctypeId, &ctypmod);
 			if (ctypeId != childatt->atttypid ||
 				ctypmod != childatt->atttypmod)
 				ereport(ERROR,
@@ -15296,7 +15321,8 @@ ATExecAlterColumnType(AlteredTableInfo *tab, Relation rel,
 						colName)));
 
 	/* Look up the target type (should not fail, since prep found it) */
-	typeTuple = typenameType(NULL, typeName, &targettypmod);
+	typeTuple = typenameType(make_provenances_parsestate(provenances),
+							 typeName, &targettypmod);
 	tform = (Form_pg_type) GETSTRUCT(typeTuple);
 	targettype = tform->oid;
 	/* And the collation */

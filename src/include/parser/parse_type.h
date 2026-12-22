@@ -14,6 +14,7 @@
 #define PARSE_TYPE_H
 
 #include "access/htup.h"
+#include "fmgr.h"
 #include "parser/parse_node.h"
 
 
@@ -53,7 +54,11 @@ extern Oid	typeOrDomainTypeRelid(Oid type_id);
 
 extern TypeName *typeStringToTypeName(const char *str, Node *escontext);
 extern bool parseTypeString(const char *str, Oid *typeid_p, int32 *typmod_p,
-							Node *escontext);
+							Node *escontext, Provenances *provenances,
+							ProvenanceIndex pidx);
+extern bool parseTypeStringForCall(FunctionCallInfo fcinfo, const char *str,
+								   Oid *typeid_p, int32 *typmod_p,
+								   Node *escontext);
 
 /* true if typeid is composite, or domain over composite, but not RECORD */
 #define ISCOMPLEX(typeid) (typeOrDomainTypeRelid(typeid) != InvalidOid)

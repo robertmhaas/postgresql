@@ -672,7 +672,13 @@ call_pltcl_start_proc(Oid prolang, bool pltrusted)
 	 * statistics collection.
 	 */
 	InvokeFunctionExecuteHook(procOid);
-	fmgr_info_no_provenance(procOid, &finfo);
+
+	/*
+	 * The start procedure is called because the function now being called
+	 * needs an interpreter.
+	 */
+	Assert(pltcl_current_call_state != NULL);
+	fmgr_info(procOid, &finfo, pltcl_current_call_state->provenances, 0);
 	InitFunctionCallInfoData(*fcinfo, &finfo,
 							 0,
 							 InvalidOid, NULL, NULL);
@@ -2745,7 +2751,8 @@ pltcl_SPI_prepare(ClientData cdata, Tcl_Interp *interp,
 			int32		typmod;
 
 			(void) parseTypeString(Tcl_GetString(argsObj[i]),
-								   &typId, &typmod, NULL);
+								   &typId, &typmod, NULL,
+								   pltcl_current_call_state->provenances, 0);
 
 			getTypeInputInfo(typId, &typInput, &typIOParam);
 

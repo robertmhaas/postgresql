@@ -44,9 +44,12 @@
 #include "utils/syscache.h"
 #include "utils/varlena.h"
 
+static bool call_input_function(FunctionCallInfo caller, PGFunction func,
+								char *str, Node *escontext, Datum *result);
 static bool parseNumericOid(char *string, Oid *result, Node *escontext);
 static bool parseDashOrOid(char *string, Oid *result, Node *escontext);
-static bool parseNameAndArgTypes(const char *string, bool allowNone,
+static bool parseNameAndArgTypes(FunctionCallInfo fcinfo, const char *string,
+								 bool allowNone,
 								 List **names, int *nargs, Oid *argtypes,
 								 Node *escontext);
 
@@ -251,7 +254,7 @@ regprocedurein(PG_FUNCTION_ARGS)
 	 * which one exactly matches the given argument types.  (There will not be
 	 * more than one match.)
 	 */
-	if (!parseNameAndArgTypes(pro_name_or_oid, false,
+	if (!parseNameAndArgTypes(fcinfo, pro_name_or_oid, false,
 							  &names, &nargs, argtypes,
 							  escontext))
 		PG_RETURN_NULL();
@@ -287,10 +290,8 @@ to_regprocedure(PG_FUNCTION_ARGS)
 	Datum		result;
 	ErrorSaveContext escontext = {T_ErrorSaveContext};
 
-	if (!DirectInputFunctionCallSafe(regprocedurein, pro_name,
-									 InvalidOid, -1,
-									 (Node *) &escontext,
-									 &result))
+	if (!call_input_function(fcinfo, regprocedurein, pro_name,
+							 (Node *) &escontext, &result))
 		PG_RETURN_NULL();
 	PG_RETURN_DATUM(result);
 }
@@ -667,7 +668,7 @@ regoperatorin(PG_FUNCTION_ARGS)
 	 * which one exactly matches the given argument types.  (There will not be
 	 * more than one match.)
 	 */
-	if (!parseNameAndArgTypes(opr_name_or_oid, true,
+	if (!parseNameAndArgTypes(fcinfo, opr_name_or_oid, true,
 							  &names, &nargs, argtypes,
 							  escontext))
 		PG_RETURN_NULL();
@@ -705,10 +706,8 @@ to_regoperator(PG_FUNCTION_ARGS)
 	Datum		result;
 	ErrorSaveContext escontext = {T_ErrorSaveContext};
 
-	if (!DirectInputFunctionCallSafe(regoperatorin, opr_name_or_oid,
-									 InvalidOid, -1,
-									 (Node *) &escontext,
-									 &result))
+	if (!call_input_function(fcinfo, regoperatorin, opr_name_or_oid,
+							 (Node *) &escontext, &result))
 		PG_RETURN_NULL();
 	PG_RETURN_DATUM(result);
 }
@@ -1203,7 +1202,8 @@ regtypein(PG_FUNCTION_ARGS)
 	 * array syntax.  We don't need to check for parseTypeString failure,
 	 * since we'll just return anyway.
 	 */
-	(void) parseTypeString(typ_name_or_oid, &result, &typmod, escontext);
+	(void) parseTypeStringForCall(fcinfo, typ_name_or_oid, &result, &typmod,
+								  escontext);
 
 	PG_RETURN_OID(result);
 }
@@ -1220,10 +1220,8 @@ to_regtype(PG_FUNCTION_ARGS)
 	Datum		result;
 	ErrorSaveContext escontext = {T_ErrorSaveContext};
 
-	if (!DirectInputFunctionCallSafe(regtypein, typ_name,
-									 InvalidOid, -1,
-									 (Node *) &escontext,
-									 &result))
+	if (!call_input_function(fcinfo, regtypein, typ_name,
+							 (Node *) &escontext, &result))
 		PG_RETURN_NULL();
 	PG_RETURN_DATUM(result);
 }
@@ -1242,7 +1240,8 @@ to_regtypemod(PG_FUNCTION_ARGS)
 	ErrorSaveContext escontext = {T_ErrorSaveContext};
 
 	/* We rely on parseTypeString to parse the input. */
-	if (!parseTypeString(typ_name, &typid, &typmod, (Node *) &escontext))
+	if (!parseTypeStringForCall(fcinfo, typ_name, &typid, &typmod,
+								(Node *) &escontext))
 		PG_RETURN_NULL();
 
 	PG_RETURN_INT32(typmod);
@@ -1957,6 +1956,43 @@ stringToQualifiedNameList(const char *string, Node *escontext)
  *****************************************************************************/
 
 /*
+ * Call one of our input functions on behalf of the function that 'caller' is
+ * a call to.
+ *
+ * This is DirectInputFunctionCallSafe, except that the input function gets
+ * the caller's FmgrInfo.  One that parses a type name needs it, to say on
+ * whose behalf a type modifier input function is called.
+ */
+static bool
+call_input_function(FunctionCallInfo caller, PGFunction func, char *str,
+					Node *escontext, Datum *result)
+{
+	LOCAL_FCINFO(fcinfo, 3);
+
+	InitFunctionCallInfoData(*fcinfo, caller->flinfo, 3, InvalidOid,
+							 escontext, NULL);
+
+	fcinfo->args[0].value = CStringGetDatum(str);
+	fcinfo->args[0].isnull = false;
+	fcinfo->args[1].value = ObjectIdGetDatum(InvalidOid);
+	fcinfo->args[1].isnull = false;
+	fcinfo->args[2].value = Int32GetDatum(-1);
+	fcinfo->args[2].isnull = false;
+
+	*result = (*func) (fcinfo);
+
+	/* Result value is garbage, and could be null, if an error was reported */
+	if (SOFT_ERROR_OCCURRED(escontext))
+		return false;
+
+	/* Otherwise, shouldn't get null result */
+	if (fcinfo->isnull)
+		elog(ERROR, "input function %p returned NULL", (void *) func);
+
+	return true;
+}
+
+/*
  * Given a C string, see if it is all-digits (and not empty).
  * If so, convert directly to OID and return true.
  * If it is not all-digits, return false.
@@ -2017,7 +2053,8 @@ parseDashOrOid(char *string, Oid *result, Node *escontext)
  * if escontext is an ErrorSaveContext node).
  */
 static bool
-parseNameAndArgTypes(const char *string, bool allowNone, List **names,
+parseNameAndArgTypes(FunctionCallInfo fcinfo, const char *string,
+					 bool allowNone, List **names,
 					 int *nargs, Oid *argtypes,
 					 Node *escontext)
 {
@@ -2145,7 +2182,8 @@ parseNameAndArgTypes(const char *string, bool allowNone, List **names,
 		else
 		{
 			/* Use full parser to resolve the type name */
-			if (!parseTypeString(typename, &typeid, &typmod, escontext))
+			if (!parseTypeStringForCall(fcinfo, typename, &typeid, &typmod,
+										escontext))
 				return false;
 		}
 		if (*nargs >= FUNC_MAX_ARGS)
