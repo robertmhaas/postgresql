@@ -214,6 +214,7 @@ typedef struct AlteredTableInfo
 	List	   *changedStatisticsOids;	/* OIDs of statistics to rebuild */
 	List	   *changedStatisticsDefs;	/* string definitions of same */
 	List	   *changedStatisticsOwners;	/* owners of same */
+	List	   *changedStatisticsTargets;	/* stxstattarget of same, or NULL */
 } AlteredTableInfo;
 
 /* Struct describing one new constraint to check in Phase 3 scan */
@@ -739,7 +740,7 @@ static void ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab,
 								   LOCKMODE lockmode,
 								   Provenances *provenances);
 static void ATPostAlterTypeParse(Relation rel, Oid refRelId,
-								 Oid ownerId,
+								 Oid ownerId, Node *stxstattarget,
 								 Provenances *provenances,
 								 ProvenanceIndex provenance_index,
 								 const char *cmdstring, List **wqueue,
@@ -17125,6 +17126,9 @@ RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab,
 		ProvenanceIndex pidx;
 		Oid			stxowner;
 		char	   *defstring;
+		HeapTuple	tup;
+		Datum		target;
+		bool		targetisnull;
 
 		/* OK, capture the statistics object's existing definition string */
 		(void) StatisticsGetRelation(stxoid, &stxowner, false);
@@ -17134,6 +17138,15 @@ RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab,
 		defstring = pg_get_statisticsobjdef_string(stxoid,
 												   object_provenances);
 
+		tup = SearchSysCache1(STATEXTOID, ObjectIdGetDatum(stxoid));
+
+		if (!HeapTupleIsValid(tup)) /* should not happen */
+			elog(ERROR, "cache lookup failed for statistics object %u", stxoid);
+
+		target = SysCacheGetAttr(STATEXTOID, tup,
+								 Anum_pg_statistic_ext_stxstattarget,
+								 &targetisnull);
+
 		tab->changedStatisticsOids = lappend_oid(tab->changedStatisticsOids,
 												 stxoid);
 		tab->changedStatisticsDefs = lappend(tab->changedStatisticsDefs,
@@ -17141,6 +17154,13 @@ RememberStatisticsForRebuilding(Oid stxoid, AlteredTableInfo *tab,
 
 		tab->changedStatisticsOwners = lappend_oid(tab->changedStatisticsOwners,
 												   stxowner);
+
+		tab->changedStatisticsTargets =
+			lappend(tab->changedStatisticsTargets,
+					targetisnull ? NULL :
+					(Node *) makeInteger(DatumGetInt16(target)));
+
+		ReleaseSysCache(tup);
 	}
 }
 
@@ -17161,6 +17181,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 	ListCell   *oid_item;
 	Relation	tabrel;
 	ListCell   *owner_item;
+	ListCell   *target_item;
 
 	/*
 	 * Collect all the constraints and indexes to drop so we can process them
@@ -17255,7 +17276,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 			conowner = rel->rd_rel->relowner;
 		pidx = ProvenanceForConstraint(provenances, oldId, conowner, 0);
 		ATPostAlterTypeParse(rel, confrelid, InvalidOid,
-							 provenances,
+							 NULL, provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -17285,7 +17306,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		pidx = ProvenanceForIndexDefinition(provenances, oldId,
 											rel->rd_rel->relowner, 0);
 		ATPostAlterTypeParse(rel, InvalidOid, InvalidOid,
-							 provenances,
+							 NULL, provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -17297,9 +17318,10 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 	}
 
 	/* add dependencies for new statistics */
-	forthree(oid_item, tab->changedStatisticsOids,
-			 def_item, tab->changedStatisticsDefs,
-			 owner_item, tab->changedStatisticsOwners)
+	forfour(oid_item, tab->changedStatisticsOids,
+			def_item, tab->changedStatisticsDefs,
+			owner_item, tab->changedStatisticsOwners,
+			target_item, tab->changedStatisticsTargets)
 	{
 		Oid			oldId = lfirst_oid(oid_item);
 		Oid			relid;
@@ -17329,6 +17351,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		pidx = ProvenanceForStatistics(object_provenances, oldId,
 									   stxowner, 0);
 		ATPostAlterTypeParse(rel, InvalidOid, lfirst_oid(owner_item),
+							 (Node *) lfirst(target_item),
 							 object_provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
@@ -17404,6 +17427,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
  */
 static void
 ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
+					 Node *stxstattarget,
 					 Provenances *provenances,
 					 ProvenanceIndex provenance_index, const char *cmdstring,
 					 List **wqueue, LOCKMODE lockmode, bool rewrite)
@@ -17459,6 +17483,8 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
 			csstmt = transformStatsStmt(pstate, oldRelId,
 										(CreateStatsStmt *) stmt);
 			csstmt->owner = ownerId;
+			csstmt->stxstattarget = stxstattarget;
+
 			querytree_list = lappend(querytree_list, csstmt);
 			free_parsestate(pstate);
 		}
@@ -18042,12 +18068,18 @@ ATExecChangeOwner(Oid relationOid, Oid newOwnerId, bool recursing, LOCKMODE lock
 		/*
 		 * Update owner dependency reference, if any.  A composite type has
 		 * none, because it's tracked for the pg_type entry instead of here;
-		 * indexes and TOAST tables don't have their own entries either.
+		 * indexes, TOAST tables, and conflict log tables don't have their own
+		 * entries either. Unlike TOAST tables, conflict log tables can carry
+		 * explicit ACL grants, so drop any ACL dependency for the new owner
+		 * without recording an owner dependency.
 		 */
-		if (tuple_class->relkind != RELKIND_COMPOSITE_TYPE &&
-			tuple_class->relkind != RELKIND_INDEX &&
-			tuple_class->relkind != RELKIND_PARTITIONED_INDEX &&
-			tuple_class->relkind != RELKIND_TOASTVALUE)
+		if (IsConflictLogTableClass(tuple_class))
+			deleteOwnerAclDependencies(RelationRelationId, relationOid,
+									   newOwnerId);
+		else if (tuple_class->relkind != RELKIND_COMPOSITE_TYPE &&
+				 tuple_class->relkind != RELKIND_INDEX &&
+				 tuple_class->relkind != RELKIND_PARTITIONED_INDEX &&
+				 tuple_class->relkind != RELKIND_TOASTVALUE)
 			changeDependencyOnOwner(RelationRelationId, relationOid,
 									newOwnerId);
 

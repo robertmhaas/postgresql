@@ -82,6 +82,7 @@ typedef struct pullup_replace_vars_context
 	bool	   *outer_hasSubLinks;	/* -> outer query's hasSubLinks */
 	int			varno;			/* varno of subquery */
 	ReplaceWrapOption wrap_option;	/* do we need certain outputs to be PHVs? */
+	bool		process_lateral;	/* do we need to process LATERAL RTEs? */
 	Node	  **rv_cache;		/* cache for results with PHVs */
 } pullup_replace_vars_context;
 
@@ -543,6 +544,7 @@ expand_virtual_generated_columns(PlannerInfo *root, Query *parse,
 		List	   *tlist = NIL;
 		pullup_replace_vars_context rvcontext;
 		List	   *save_exclRelTlist = NIL;
+		FromExpr   *save_jointree;
 
 		for (int i = 0; i < tupdesc->natts; i++)
 		{
@@ -598,6 +600,8 @@ expand_virtual_generated_columns(PlannerInfo *root, Query *parse,
 		rvcontext.varno = rt_index;
 		/* this flag will be set below, if needed */
 		rvcontext.wrap_option = REPLACE_WRAP_NONE;
+		/* LATERAL RTEs are handled by the whole-query pass below */
+		rvcontext.process_lateral = false;
 		/* initialize cache array with indexes 0 .. length(tlist) */
 		rvcontext.rv_cache = palloc0_array(Node *, list_length(tlist) + 1);
 
@@ -627,10 +631,20 @@ expand_virtual_generated_columns(PlannerInfo *root, Query *parse,
 			parse->onConflict->exclRelTlist = NIL;
 		}
 
+		/*
+		 * Detach the jointree and expand its quals separately, since FULL
+		 * JOIN quals must use PHVs for variable-free expressions.
+		 */
+		save_jointree = parse->jointree;
+		parse->jointree = NULL;
+
 		parse = (Query *) pullup_replace_vars((Node *) parse, &rvcontext);
 
 		if (parse->onConflict)
 			parse->onConflict->exclRelTlist = save_exclRelTlist;
+
+		parse->jointree = save_jointree;
+		replace_vars_in_jointree((Node *) parse->jointree, &rvcontext);
 	}
 
 	return parse;
@@ -1649,6 +1663,7 @@ pull_up_simple_subquery(PlannerInfo *root, Node *jtnode, RangeTblEntry *rte,
 	rvcontext.varno = varno;
 	/* this flag will be set below, if needed */
 	rvcontext.wrap_option = REPLACE_WRAP_NONE;
+	rvcontext.process_lateral = true;
 	/* initialize cache array with indexes 0 .. length(tlist) */
 	rvcontext.rv_cache = palloc0_array(Node *, list_length(subquery->targetList) + 1);
 
@@ -2196,6 +2211,7 @@ pull_up_simple_values(PlannerInfo *root, Node *jtnode, RangeTblEntry *rte)
 	rvcontext.outer_hasSubLinks = &parse->hasSubLinks;
 	rvcontext.varno = varno;
 	rvcontext.wrap_option = REPLACE_WRAP_NONE;
+	rvcontext.process_lateral = true;
 	/* initialize cache array with indexes 0 .. length(tlist) */
 	rvcontext.rv_cache = palloc0_array(Node *, list_length(tlist) + 1);
 
@@ -2363,6 +2379,7 @@ pull_up_constant_function(PlannerInfo *root, Node *jtnode,
 	rvcontext.varno = ((RangeTblRef *) jtnode)->rtindex;
 	/* this flag will be set below, if needed */
 	rvcontext.wrap_option = REPLACE_WRAP_NONE;
+	rvcontext.process_lateral = true;
 	/* initialize cache array with indexes 0 .. length(tlist) */
 	rvcontext.rv_cache = palloc0_array(Node *, list_length(rvcontext.targetlist) + 1);
 
@@ -2743,9 +2760,10 @@ perform_pullup_replace_vars(PlannerInfo *root,
 }
 
 /*
- * Helper routine for perform_pullup_replace_vars: do pullup_replace_vars on
- * every expression in the jointree, without changing the jointree structure
- * itself.  Ugly, but there's no other way...
+ * Helper routine for perform_pullup_replace_vars and
+ * expand_virtual_generated_columns: do pullup_replace_vars on every expression
+ * in the jointree, without changing the jointree structure itself.  Ugly, but
+ * there's no other way...
  */
 static void
 replace_vars_in_jointree(Node *jtnode,
@@ -2760,11 +2778,13 @@ replace_vars_in_jointree(Node *jtnode,
 		 * same subquery we're pulling up), it might contain references to the
 		 * target subquery, which we must replace.  We drive this from the
 		 * jointree scan, rather than a scan of the rtable, so that we can
-		 * avoid processing no-longer-referenced RTEs.
+		 * avoid processing no-longer-referenced RTEs.  The caller can tell us
+		 * not to, if it has already processed them.
 		 */
 		int			varno = ((RangeTblRef *) jtnode)->rtindex;
 
-		if (varno != context->varno)	/* ignore target subquery itself */
+		if (context->process_lateral &&
+			varno != context->varno)	/* ignore target subquery itself */
 		{
 			RangeTblEntry *rte = rt_fetch(varno, context->root->parse->rtable);
 
