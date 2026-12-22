@@ -2968,6 +2968,7 @@ eval_const_expressions_mutator(Node *node,
 				newexpr = makeNode(OpExpr);
 				newexpr->opno = expr->opno;
 				newexpr->opfuncid = expr->opfuncid;
+				newexpr->oprowner = expr->oprowner;
 				newexpr->opresulttype = expr->opresulttype;
 				newexpr->opretset = expr->opretset;
 				newexpr->opcollid = expr->opcollid;
@@ -3109,6 +3110,7 @@ eval_const_expressions_mutator(Node *node,
 					eqexpr = makeNode(OpExpr);
 					eqexpr->opno = expr->opno;
 					eqexpr->opfuncid = expr->opfuncid;
+					eqexpr->oprowner = expr->oprowner;
 					eqexpr->opresulttype = BOOLOID;
 					eqexpr->opretset = expr->opretset;
 					eqexpr->opcollid = expr->opcollid;
@@ -3154,6 +3156,7 @@ eval_const_expressions_mutator(Node *node,
 				newexpr = makeNode(DistinctExpr);
 				newexpr->opno = expr->opno;
 				newexpr->opfuncid = expr->opfuncid;
+				newexpr->oprowner = expr->oprowner;
 				newexpr->opresulttype = expr->opresulttype;
 				newexpr->opretset = expr->opretset;
 				newexpr->opcollid = expr->opcollid;
