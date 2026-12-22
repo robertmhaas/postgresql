@@ -338,6 +338,7 @@ typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 	Provenances *provenances;
 	ProvenanceIndex pidx;
 	int			saved_length;
+	bool		own_provenances = false;
 	FmgrInfo	flinfo;
 	Datum	   *datums;
 	int			n;
@@ -425,7 +426,7 @@ typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 	/*
 	 * The function is called for its type, on behalf of whatever named the
 	 * type.  Nothing else will refer to the type's entry, so remove it again
-	 * if it is new.
+	 * if it is new, or free the provenances if we made them.
 	 */
 	if (pstate != NULL && pstate->p_provenances != NULL)
 	{
@@ -437,6 +438,7 @@ typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 		provenances =
 			InitProvenancesForSystem(PROVENANCE_SYSTEM_PARSE_ANALYSIS);
 		pidx = 0;
+		own_provenances = true;
 	}
 	saved_length = provenances->length;
 	pidx = ProvenanceForType(provenances, typform->oid, typform->typowner,
@@ -446,7 +448,12 @@ typenameTypeMod(ParseState *pstate, const TypeName *typeName, Type typ)
 	result = DatumGetInt32(FunctionCall1(&flinfo,
 										 PointerGetDatum(arrtypmod)));
 
-	if (pidx == saved_length)
+	if (own_provenances)
+	{
+		pfree(provenances->entries);
+		pfree(provenances);
+	}
+	else if (pidx == saved_length)
 		RemoveLastProvenance(provenances, pidx);
 
 	cancel_parser_errposition_callback(&pcbstate);

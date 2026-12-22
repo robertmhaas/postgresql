@@ -1048,10 +1048,12 @@ load_rangetype_info(TypeCacheEntry *typentry)
 		(OidIsValid(canonicalOid) || OidIsValid(subdiffOid)))
 	{
 		Oid			typowner = get_typowner(typentry->type_id);
+		MemoryContext oldcontext = MemoryContextSwitchTo(CacheMemoryContext);
 
 		provenances = InitProvenancesForCacheWithCaller(kind, PROVENANCE_TYPE,
 														typentry->type_id,
 														typowner, &pidx);
+		MemoryContextSwitchTo(oldcontext);
 		typentry->rng_provenances = provenances;
 	}
 	if (OidIsValid(canonicalOid))

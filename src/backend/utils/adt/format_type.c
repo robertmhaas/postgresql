@@ -400,6 +400,8 @@ printTypmod(const char *typname, int32 typmod, Form_pg_type typeform)
 		tmstr = DatumGetCString(FunctionCall1(&flinfo,
 											  Int32GetDatum(typmod)));
 		res = psprintf("%s%s", typname, tmstr);
+		pfree(provenances->entries);
+		pfree(provenances);
 	}
 
 	return res;

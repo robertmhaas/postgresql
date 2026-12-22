@@ -456,20 +456,12 @@ InitProvenancesForSubscription(Oid suboid, Oid subowner)
 /*
  * Initialize a Provenances object whose root is the given system provenance.
  *
- * Unlike what GetSystemProvenances returns, this can be extended.  It lasts
- * for the life of the backend, since it is meant for function lookup data
- * that outlives any one query.
+ * Unlike what GetSystemProvenances returns, this can be extended.
  */
 Provenances *
 InitProvenancesForSystem(ProvenanceKind kind)
 {
-	MemoryContext oldcontext = MemoryContextSwitchTo(TopMemoryContext);
-	Provenances *provenances;
-
-	provenances = InitProvenances(GetSystemProvenances(kind), 0);
-	MemoryContextSwitchTo(oldcontext);
-
-	return provenances;
+	return InitProvenances(GetSystemProvenances(kind), 0);
 }
 
 /*
@@ -479,8 +471,6 @@ InitProvenancesForSystem(ProvenanceKind kind)
  * The catalog object that gives rise to the entry is at *pidx, and its parent
  * is the root, which stands for the caller.  That is the given system
  * provenance, except while SetProvenancesCaller() has said who is calling.
- * As with InitProvenancesForSystem, the object lasts for the life of the
- * backend.
  */
 Provenances *
 InitProvenancesForCacheWithCaller(ProvenanceKind system_kind,
@@ -569,7 +559,12 @@ ProvenancesForSystemOperator(ProvenanceKind kind, Oid opno, Oid oprowner,
 	Assert(kind >= 0 && kind < PROVENANCE_FIRST_REGISTERED);
 
 	if (provenances[kind] == NULL)
+	{
+		MemoryContext oldcontext = MemoryContextSwitchTo(TopMemoryContext);
+
 		provenances[kind] = InitProvenancesForSystem(kind);
+		MemoryContextSwitchTo(oldcontext);
+	}
 
 	*pidx = ProvenanceForOperator(provenances[kind], opno, oprowner, 0);
 

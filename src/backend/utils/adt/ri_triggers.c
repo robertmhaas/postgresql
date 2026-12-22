@@ -4283,11 +4283,15 @@ ri_HashCompareOp(Oid eq_opr, Oid typeid)
 			castfunc = InvalidOid;	/* simplest case */
 		else
 		{
+			MemoryContext oldcontext;
+
 			/*
 			 * A cast function is called because of the cast, which we looked
 			 * up.  ri_CallCastFunction() says what led to each call.
 			 */
+			oldcontext = MemoryContextSwitchTo(TopMemoryContext);
 			provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_RI);
+			MemoryContextSwitchTo(oldcontext);
 			pathtype = find_coercion_pathway(lefttype, typeid,
 											 COERCION_IMPLICIT,
 											 &castfunc, provenances, &pidx);

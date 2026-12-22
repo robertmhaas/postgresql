@@ -1650,9 +1650,12 @@ plperl_output_provenances(void)
 	if (provenances == NULL)
 	{
 		ProvenanceKind kind;
+		MemoryContext oldcontext;
 
 		kind = RegisterSystemProvenance("PL/Perl output function");
+		oldcontext = MemoryContextSwitchTo(TopMemoryContext);
 		provenances = InitProvenancesForSystem(kind);
+		MemoryContextSwitchTo(oldcontext);
 	}
 
 	return provenances;
@@ -1672,9 +1675,12 @@ plperl_transform_provenances(void)
 	if (provenances == NULL)
 	{
 		ProvenanceKind kind;
+		MemoryContext oldcontext;
 
 		kind = RegisterSystemProvenance("PL/Perl transform function");
+		oldcontext = MemoryContextSwitchTo(TopMemoryContext);
 		provenances = InitProvenancesForSystem(kind);
+		MemoryContextSwitchTo(oldcontext);
 	}
 
 	return provenances;

@@ -100,9 +100,12 @@ plsample_output_provenances(void)
 	if (provenances == NULL)
 	{
 		ProvenanceKind kind;
+		MemoryContext oldcontext;
 
 		kind = RegisterSystemProvenance("PL/Sample output function");
+		oldcontext = MemoryContextSwitchTo(TopMemoryContext);
 		provenances = InitProvenancesForSystem(kind);
+		MemoryContextSwitchTo(oldcontext);
 	}
 
 	return provenances;
