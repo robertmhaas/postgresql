@@ -764,6 +764,24 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regr
 (2 rows)
 
 RESET SESSION AUTHORIZATION;
+--
+-- A procedure's result, sent after the procedure has ended the transaction
+-- that the statement began in.  This one needs the extended query protocol.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE PROCEDURE wonderful_rollback(INOUT v evil_int)
+	LANGUAGE plpgsql AS 'BEGIN ROLLBACK; END';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+CALL wonderful_rollback($1) \bind '5' \g
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+ v 
+---
+ 5
+(1 row)
+
+RESET SESSION AUTHORIZATION;
 -- PL/pgSQL converting a value to text, as RAISE does
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_raise(evil_int) RETURNS void
@@ -2611,7 +2629,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 178 other objects
+NOTICE:  drop cascades to 179 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2671,6 +2689,7 @@ drop cascades to function evil_int_out(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
 drop cascades to table alice_values
+drop cascades to function wonderful_rollback(evil_int)
 drop cascades to function wonderful_raise(evil_int)
 drop cascades to function wonderful_plsample(evil_int)
 drop cascades to table fantastic_rls
@@ -2711,7 +2730,6 @@ drop cascades to table fantastic_fk
 drop cascades to view fantastic_pk_view
 drop cascades to table wonderful_checked
 drop cascades to view fantastic_checked_view
-drop cascades to function evil_int4_cast(integer)
-and 78 other objects (see server log for list)
+and 79 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

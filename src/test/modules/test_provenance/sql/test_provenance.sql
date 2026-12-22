@@ -519,6 +519,18 @@ EXPLAIN (ANALYZE, SERIALIZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
 	SELECT v FROM alice_values;
 RESET SESSION AUTHORIZATION;
 
+--
+-- A procedure's result, sent after the procedure has ended the transaction
+-- that the statement began in.  This one needs the extended query protocol.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE PROCEDURE wonderful_rollback(INOUT v evil_int)
+	LANGUAGE plpgsql AS 'BEGIN ROLLBACK; END';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+CALL wonderful_rollback($1) \bind '5' \g
+RESET SESSION AUTHORIZATION;
+
 -- PL/pgSQL converting a value to text, as RAISE does
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_raise(evil_int) RETURNS void

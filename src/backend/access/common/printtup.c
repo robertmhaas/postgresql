@@ -89,6 +89,7 @@ printtup_create_DR(CommandDest dest)
 	self->attrinfo = NULL;
 	self->nattrs = 0;
 	self->myinfo = NULL;
+	self->provenances = NULL;
 	self->buf.data = NULL;
 	self->tmpcontext = NULL;
 
@@ -107,6 +108,27 @@ SetRemoteDestReceiverParams(DestReceiver *self, Portal portal)
 		   myState->pub.mydest == DestRemoteExecute);
 
 	myState->portal = portal;
+
+	/*
+	 * Output functions are called because the statement's result is to be
+	 * sent, so their provenance starts from the statement's.
+	 *
+	 * The portal's statements all came from one original statement and so
+	 * have the same root, whichever of them is sending the result.  We look
+	 * now because the portal may have no statements left by the time there is
+	 * something to send: a procedure that ends the transaction takes the
+	 * portal's plan away.
+	 *
+	 * PROVENANCE-TODO: That says nothing of how a column came to have its
+	 * type.  And with no portal, we have nothing to start from.
+	 */
+	foreach_node(PlannedStmt, stmt, portal->stmts)
+	{
+		if (stmt->provenances == NULL)
+			continue;
+		myState->provenances = InitProvenances(stmt->provenances, 0);
+		break;
+	}
 }
 
 static void
@@ -130,28 +152,6 @@ printtup_startup(DestReceiver *self, int operation, TupleDesc typeinfo)
 	myState->tmpcontext = AllocSetContextCreate(CurrentMemoryContext,
 												"printtup",
 												ALLOCSET_DEFAULT_SIZES);
-
-	/*
-	 * Output functions are called because the statement's result is to be
-	 * sent, so their provenance starts from the statement's.
-	 *
-	 * The portal's statements all came from one original statement and so
-	 * have the same root, whichever of them is sending the result.
-	 *
-	 * PROVENANCE-TODO: That says nothing of how a column came to have its
-	 * type.  And with no portal, we have nothing to start from.
-	 */
-	myState->provenances = NULL;
-	if (portal != NULL)
-	{
-		foreach_node(PlannedStmt, stmt, portal->stmts)
-		{
-			if (stmt->provenances == NULL)
-				continue;
-			myState->provenances = InitProvenances(stmt->provenances, 0);
-			break;
-		}
-	}
 
 	/*
 	 * If we are supposed to emit row descriptions, then send the tuple
