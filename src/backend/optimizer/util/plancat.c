@@ -1651,10 +1651,10 @@ get_relation_constraints(PlannerInfo *root,
 				continue;
 
 			/* Deserialize with correct provenance. */
-			pidx = ProvenanceForConstraint(root->glob->provenances,
-										   constr->check[i].ccoid,
-										   relation->rd_rel->relowner,
-										   rte->pidx);
+			pidx = ProvenanceForRelationConstraint(root->glob->provenances,
+												   relation,
+												   constr->check[i].ccoid,
+												   rte->pidx);
 			cexpr = stringToNode(constr->check[i].ccbin, pidx);
 
 			/*

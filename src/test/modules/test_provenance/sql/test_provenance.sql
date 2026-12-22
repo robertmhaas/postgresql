@@ -2434,6 +2434,28 @@ INSERT INTO fantastic_routed VALUES (1, 3);
 RESET SESSION AUTHORIZATION;
 
 --
+-- A partition has a copy of each CHECK constraint of its parent, and the
+-- copy belongs to the partition's owner.  It is there because of the
+-- parent's constraint, and that one because of its parent's, whether alice
+-- names the partition or the table at the top.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_copied (a int4, b int4,
+	CONSTRAINT fantastic_copied_check CHECK (evil_f(a) > 0))
+	PARTITION BY LIST (b);
+CREATE TABLE wonderful_copy PARTITION OF fantastic_copied
+	FOR VALUES IN (1, 2) PARTITION BY LIST (b);
+CREATE TABLE evil_copy PARTITION OF wonderful_copy FOR VALUES IN (1);
+GRANT ALL ON fantastic_copied, evil_copy TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE wonderful_copy OWNER TO regress_wonderful;
+ALTER TABLE evil_copy OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO evil_copy VALUES (1, 1);
+INSERT INTO fantastic_copied VALUES (2, 1);
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

@@ -19,6 +19,7 @@
 #include "access/nbtree.h"
 #include "access/relation.h"
 #include "catalog/partition.h"
+#include "catalog/pg_constraint.h"
 #include "catalog/pg_opclass.h"
 #include "catalog/pg_partitioned_table.h"
 #include "miscadmin.h"
@@ -27,6 +28,8 @@
 #include "optimizer/optimizer.h"
 #include "partitioning/partbounds.h"
 #include "utils/builtins.h"
+#include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/partcache.h"
@@ -35,9 +38,27 @@
 #include "utils/syscache.h"
 
 
+/*
+ * What get_partition_constraint_parent remembers: the constraint that a
+ * partition's constraint is a copy of, if any, and the relation it is on.
+ */
+typedef struct ConstraintParentEntry
+{
+	Oid			conoid;			/* hash key */
+	Oid			parentconoid;
+	Oid			parentrelid;
+}			ConstraintParentEntry;
+
+static HTAB *ConstraintParentHash = NULL;
+
 static void RelationBuildPartitionKey(Relation relation);
 static List *generate_partition_qual(Relation rel, Provenances *provenances,
 									 ProvenanceIndex pidx);
+static ProvenanceIndex constraint_parent_provenance(Provenances *provenances,
+													Oid conoid,
+													ProvenanceIndex pidx);
+static Oid	get_partition_constraint_parent(Oid conoid, Oid *parentrelid);
+static void ConstraintParentCallback(Datum arg, Oid relid);
 
 /*
  * RelationGetPartitionKey -- get partition key, if relation is partitioned
@@ -337,6 +358,26 @@ get_partition_qual_relid(Oid relid)
 }
 
 /*
+ * ProvenanceForRelationConstraint
+ *
+ * Get the provenance index for a constraint of 'rel', where 'pidx' says what
+ * led to this use of the constraint.
+ *
+ * A partition's copy of an ancestor's constraint is there because of the
+ * ancestor's, so those come in between, the topmost ancestor's first.
+ */
+ProvenanceIndex
+ProvenanceForRelationConstraint(Provenances *provenances, Relation rel,
+								Oid conoid, ProvenanceIndex pidx)
+{
+	if (rel->rd_rel->relispartition)
+		pidx = constraint_parent_provenance(provenances, conoid, pidx);
+
+	return ProvenanceForConstraint(provenances, conoid,
+								   rel->rd_rel->relowner, pidx);
+}
+
+/*
  * generate_partition_qual
  *
  * Generate partition predicate from rel's partition bound expression. The
@@ -484,4 +525,128 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 
 	/* Return the working copy to the caller */
 	return result;
+}
+
+/*
+ * Extend the chain at 'pidx' with the constraints that the given one is a
+ * copy of, the topmost ancestor's first.
+ */
+static ProvenanceIndex
+constraint_parent_provenance(Provenances *provenances, Oid conoid,
+							 ProvenanceIndex pidx)
+{
+	Oid			parentconoid;
+	Oid			parentrelid;
+
+	parentconoid = get_partition_constraint_parent(conoid, &parentrelid);
+	if (!OidIsValid(parentconoid))
+		return pidx;
+
+	check_stack_depth();
+	pidx = constraint_parent_provenance(provenances, parentconoid, pidx);
+
+	return ProvenanceForConstraint(provenances, parentconoid,
+								   get_rel_owner(parentrelid), pidx);
+}
+
+/*
+ * get_partition_constraint_parent
+ *
+ * If a partition has the given constraint because its parent has one, return
+ * the OID of the parent's constraint and set *parentrelid to the parent.
+ * Otherwise return InvalidOid.
+ *
+ * Nothing records which constraint a partition's CHECK constraint was
+ * inherited from, so that one is found by name.  The answers are wanted each
+ * time a query uses the partition, so they are kept until the next relcache
+ * invalidation.
+ */
+static Oid
+get_partition_constraint_parent(Oid conoid, Oid *parentrelid)
+{
+	ConstraintParentEntry *entry;
+	HeapTuple	tuple;
+	Form_pg_constraint conform;
+	Oid			parentconoid = InvalidOid;
+
+	*parentrelid = InvalidOid;
+
+	if (ConstraintParentHash != NULL)
+	{
+		entry = hash_search(ConstraintParentHash, &conoid, HASH_FIND, NULL);
+		if (entry != NULL)
+		{
+			*parentrelid = entry->parentrelid;
+			return entry->parentconoid;
+		}
+	}
+
+	tuple = SearchSysCache1(CONSTROID, ObjectIdGetDatum(conoid));
+	if (!HeapTupleIsValid(tuple))
+		elog(ERROR, "cache lookup failed for constraint %u", conoid);
+	conform = (Form_pg_constraint) GETSTRUCT(tuple);
+
+	if (OidIsValid(conform->conparentid))
+	{
+		parentconoid = conform->conparentid;
+		*parentrelid = get_partition_parent(conform->conrelid, true);
+	}
+	else if (conform->contype == CONSTRAINT_CHECK &&
+			 conform->coninhcount > 0 &&
+			 get_rel_relispartition(conform->conrelid))
+	{
+		*parentrelid = get_partition_parent(conform->conrelid, true);
+		parentconoid = get_relation_constraint_oid(*parentrelid,
+												   NameStr(conform->conname),
+												   true);
+		if (!OidIsValid(parentconoid))
+			*parentrelid = InvalidOid;
+	}
+
+	ReleaseSysCache(tuple);
+
+	/*
+	 * The lookups above can have processed an invalidation, so look at the
+	 * hash table only now.
+	 */
+	if (ConstraintParentHash == NULL)
+	{
+		static bool callback_registered = false;
+		HASHCTL		ctl;
+
+		if (!callback_registered)
+		{
+			CacheRegisterRelcacheCallback(ConstraintParentCallback,
+										  (Datum) 0);
+			callback_registered = true;
+		}
+
+		ctl.keysize = sizeof(Oid);
+		ctl.entrysize = sizeof(ConstraintParentEntry);
+		ctl.hcxt = CacheMemoryContext;
+		ConstraintParentHash =
+			hash_create("partition constraint parents", 64, &ctl,
+						HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+
+	entry = hash_search(ConstraintParentHash, &conoid, HASH_ENTER, NULL);
+	entry->parentconoid = parentconoid;
+	entry->parentrelid = *parentrelid;
+
+	return parentconoid;
+}
+
+/*
+ * Relcache invalidation callback for get_partition_constraint_parent.
+ *
+ * A constraint or a partition tree may have changed; forget everything.
+ */
+static void
+ConstraintParentCallback(Datum arg, Oid relid)
+{
+	if (ConstraintParentHash != NULL)
+	{
+		hash_destroy(ConstraintParentHash);
+		ConstraintParentHash = NULL;
+	}
 }

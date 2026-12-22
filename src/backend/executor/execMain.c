@@ -1851,9 +1851,9 @@ ExecRelCheck(ResultRelInfo *resultRelInfo,
 				continue;
 
 			pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
-			pidx = ProvenanceForConstraint(estate->es_provenances,
-										   check[i].ccoid,
-										   rel->rd_rel->relowner, pidx);
+			pidx = ProvenanceForRelationConstraint(estate->es_provenances,
+												   rel, check[i].ccoid,
+												   pidx);
 			checkconstr = stringToNode(check[i].ccbin, pidx);
 			checkconstr = (Expr *)
 				expand_generated_columns_in_expr((Node *) checkconstr,

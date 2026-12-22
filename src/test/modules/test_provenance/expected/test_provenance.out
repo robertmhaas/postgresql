@@ -2855,7 +2855,7 @@ CREATE TABLE fantastic_merge1 PARTITION OF fantastic_merge
 CREATE TABLE fantastic_merge2 PARTITION OF fantastic_merge
 	FOR VALUES FROM (10) TO (20);
 INSERT INTO fantastic_merge VALUES (5);
-NOTICE:  evil_f: constraint fantastic_merge_check on table fantastic_merge1 (role: regress_fantastic) <- parent table fantastic_merge (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_f: constraint fantastic_merge_check on table fantastic_merge1 (role: regress_fantastic) <- constraint fantastic_merge_check on table fantastic_merge (role: regress_fantastic) <- parent table fantastic_merge (role: regress_fantastic) <- session (role: regress_fantastic)
 RESET SESSION AUTHORIZATION;
 ALTER TABLE fantastic_merge
 	MERGE PARTITIONS (fantastic_merge1, fantastic_merge2)
@@ -3825,6 +3825,29 @@ NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress
 ERROR:  no partition of relation "fantastic_routed_middle" found for row
 RESET SESSION AUTHORIZATION;
 --
+-- A partition has a copy of each CHECK constraint of its parent, and the
+-- copy belongs to the partition's owner.  It is there because of the
+-- parent's constraint, and that one because of its parent's, whether alice
+-- names the partition or the table at the top.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_copied (a int4, b int4,
+	CONSTRAINT fantastic_copied_check CHECK (evil_f(a) > 0))
+	PARTITION BY LIST (b);
+CREATE TABLE wonderful_copy PARTITION OF fantastic_copied
+	FOR VALUES IN (1, 2) PARTITION BY LIST (b);
+CREATE TABLE evil_copy PARTITION OF wonderful_copy FOR VALUES IN (1);
+GRANT ALL ON fantastic_copied, evil_copy TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE wonderful_copy OWNER TO regress_wonderful;
+ALTER TABLE evil_copy OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO evil_copy VALUES (1, 1);
+NOTICE:  evil_f: constraint fantastic_copied_check on table evil_copy (role: regress_evil) <- constraint fantastic_copied_check on table wonderful_copy (role: regress_wonderful) <- constraint fantastic_copied_check on table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+INSERT INTO fantastic_copied VALUES (2, 1);
+NOTICE:  evil_f: constraint fantastic_copied_check on table evil_copy (role: regress_evil) <- constraint fantastic_copied_check on table wonderful_copy (role: regress_wonderful) <- constraint fantastic_copied_check on table fantastic_copied (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3963,7 +3986,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 276 other objects
+NOTICE:  drop cascades to 277 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4064,6 +4087,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 176 other objects (see server log for list)
+and 177 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

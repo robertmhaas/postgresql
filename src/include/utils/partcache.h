@@ -53,6 +53,9 @@ extern PartitionKey RelationGetPartitionKey(Relation rel);
 extern List *RelationGetPartitionQual(Relation rel, Provenances *provenances,
 									  ProvenanceIndex pidx);
 extern Expr *get_partition_qual_relid(Oid relid);
+extern ProvenanceIndex ProvenanceForRelationConstraint(Provenances *provenances,
+													   Relation rel, Oid conoid,
+													   ProvenanceIndex pidx);
 
 /*
  * PartitionKey inquiry functions
