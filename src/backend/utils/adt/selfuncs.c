@@ -303,6 +303,31 @@ eqsel(PG_FUNCTION_ARGS)
 }
 
 /*
+ * estimator_provenances
+ *		Get the provenances, and the index within them, for what a
+ *		selectivity estimator does.
+ *
+ * That is the estimator, on top of whatever led to its call.  The functions
+ * here that apply an operator to statistics on an estimator's behalf take
+ * these, and put the operator on top.  The result is NULL if the estimator
+ * was not told what led to its call.
+ */
+Provenances *
+estimator_provenances(FunctionCallInfo fcinfo, ProvenanceIndex *pidx)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+
+	*pidx = 0;
+	if (flinfo == NULL || flinfo->fn_provenances == NULL)
+		return NULL;
+
+	*pidx = ProvenanceForFmgrInfo(flinfo->fn_provenances, fcinfo,
+								  flinfo->fn_pidx);
+
+	return flinfo->fn_provenances;
+}
+
+/*
  * Common code for eqsel() and neqsel()
  */
 static double
@@ -317,6 +342,10 @@ eqsel_internal(PG_FUNCTION_ARGS, bool negate)
 	Node	   *other;
 	bool		varonleft;
 	double		selec;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+
+	provenances = estimator_provenances(fcinfo, &pidx);
 
 	/*
 	 * When asked about <>, we do the estimation using the corresponding =
@@ -351,7 +380,7 @@ eqsel_internal(PG_FUNCTION_ARGS, bool negate)
 		selec = var_eq_const(&vardata, operator, collation,
 							 ((Const *) other)->constvalue,
 							 ((Const *) other)->constisnull,
-							 varonleft, negate);
+							 varonleft, negate, provenances, pidx);
 	else
 		selec = var_eq_non_const(&vardata, operator, collation, other,
 								 varonleft, negate);
@@ -365,11 +394,14 @@ eqsel_internal(PG_FUNCTION_ARGS, bool negate)
  * var_eq_const --- eqsel for var = const case
  *
  * This is exported so that some other estimation functions can use it.
+ *
+ * 'provenances' and 'pidx' say why the operator is being applied.
  */
 double
 var_eq_const(VariableStatData *vardata, Oid oproid, Oid collation,
 			 Datum constval, bool constisnull,
-			 bool varonleft, bool negate)
+			 bool varonleft, bool negate,
+			 Provenances *provenances, ProvenanceIndex pidx)
 {
 	double		selec;
 	double		nullfrac = 0.0;
@@ -428,7 +460,7 @@ var_eq_const(VariableStatData *vardata, Oid oproid, Oid collation,
 			LOCAL_FCINFO(fcinfo, 2);
 			FmgrInfo	eqproc;
 
-			fmgr_info_no_provenance(opfuncoid, &eqproc);
+			fmgr_info_operator(oproid, &eqproc, provenances, pidx);
 
 			/*
 			 * Save a few cycles by setting up the fcinfo struct just once.
@@ -654,7 +686,8 @@ neqsel(PG_FUNCTION_ARGS)
 static double
 scalarineqsel(PlannerInfo *root, Oid operator, bool isgt, bool iseq,
 			  Oid collation,
-			  VariableStatData *vardata, Datum constval, Oid consttype)
+			  VariableStatData *vardata, Datum constval, Oid consttype,
+			  Provenances *provenances, ProvenanceIndex pidx)
 {
 	Form_pg_statistic stats;
 	FmgrInfo	opproc;
@@ -745,7 +778,7 @@ scalarineqsel(PlannerInfo *root, Oid operator, bool isgt, bool iseq,
 	}
 	stats = (Form_pg_statistic) GETSTRUCT(vardata->statsTuple);
 
-	fmgr_info_no_provenance(get_opcode(operator), &opproc);
+	fmgr_info_operator(operator, &opproc, provenances, pidx);
 
 	/*
 	 * If we have most-common-values info, add up the fractions of the MCV
@@ -988,7 +1021,9 @@ histogram_selectivity(VariableStatData *vardata,
 double
 generic_restriction_selectivity(PlannerInfo *root, Oid oproid, Oid collation,
 								List *args, int varRelid,
-								double default_selectivity)
+								double default_selectivity,
+								Provenances *provenances,
+								ProvenanceIndex pidx)
 {
 	double		selec;
 	VariableStatData vardata;
@@ -1024,7 +1059,7 @@ generic_restriction_selectivity(PlannerInfo *root, Oid oproid, Oid collation,
 		double		nullfrac;
 		int			hist_size;
 
-		fmgr_info_no_provenance(get_opcode(oproid), &opproc);
+		fmgr_info_operator(oproid, &opproc, provenances, pidx);
 
 		/*
 		 * Calculate the selectivity for the column's most common values.
@@ -1485,6 +1520,8 @@ scalarineqsel_wrapper(PG_FUNCTION_ARGS, bool isgt, bool iseq)
 	Datum		constval;
 	Oid			consttype;
 	double		selec;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	/*
 	 * If expression is not variable op something or something op variable,
@@ -1533,8 +1570,9 @@ scalarineqsel_wrapper(PG_FUNCTION_ARGS, bool isgt, bool iseq)
 	}
 
 	/* The rest of the work is done by scalarineqsel(). */
+	provenances = estimator_provenances(fcinfo, &pidx);
 	selec = scalarineqsel(root, operator, isgt, iseq, collation,
-						  &vardata, constval, consttype);
+						  &vardata, constval, consttype, provenances, pidx);
 
 	ReleaseVariableStats(vardata);
 
@@ -1594,12 +1632,25 @@ boolvarsel(PlannerInfo *root, Node *arg, int varRelid)
 	examine_variable(root, arg, varRelid, &vardata);
 	if (HeapTupleIsValid(vardata.statsTuple))
 	{
+		ProvenanceKind kind = PROVENANCE_SYSTEM_PLANNER;
+		Provenances *provenances = root->glob->provenances;
+		ProvenanceIndex pidx;
+
+		/*
+		 * The equality operator is our own choice.
+		 *
+		 * PROVENANCE-TODO: This should go on top of what led to the variable
+		 * being tested, but we are not told that.
+		 */
+		pidx = ProvenanceForSystem(provenances, kind, 0);
+
 		/*
 		 * A boolean variable V is equivalent to the clause V = 't', so we
 		 * compute the selectivity as if that is what we have.
 		 */
 		selec = var_eq_const(&vardata, BooleanEqualOperator, InvalidOid,
-							 BoolGetDatum(true), false, true, false);
+							 BoolGetDatum(true), false, true, false,
+							 provenances, pidx);
 	}
 	else if (is_funcclause(arg))
 	{
@@ -1912,6 +1963,8 @@ scalararraysel(PlannerInfo *root,
 	bool		useOr = clause->useOr;
 	bool		isEquality = false;
 	bool		isInequality = false;
+	Provenances *provenances = root->glob->provenances;
+	ProvenanceIndex pidx;
 	Node	   *leftop;
 	Node	   *rightop;
 	Oid			nominal_element_type;
@@ -1981,7 +2034,12 @@ scalararraysel(PlannerInfo *root,
 		oprsel = get_oprrest(operator);
 	if (!oprsel)
 		return (Selectivity) 0.5;
-	fmgr_info_no_provenance(oprsel, &oprselproc);
+
+	/* The estimator is called because the clause's operator names it. */
+	set_sa_opfuncid(clause);
+	pidx = ProvenanceForOperatorFunction(provenances, operator,
+										 clause->oprowner, clause->pidx);
+	fmgr_info(oprsel, &oprselproc, provenances, pidx);
 
 	/*
 	 * In the array-containment check above, we must only believe that an
@@ -2330,6 +2388,10 @@ rowcomparesel(PlannerInfo *root,
 	Oid			inputcollid = linitial_oid(clause->inputcollids);
 	List	   *opargs;
 	bool		is_join_clause;
+	Oid			oprowner;
+
+	/* The node does not record who owns its operators. */
+	(void) get_opcode_and_owner(opno, &oprowner);
 
 	/* Build equivalent arg list for single operator */
 	opargs = list_make2(linitial(clause->largs), linitial(clause->rargs));
@@ -2370,7 +2432,9 @@ rowcomparesel(PlannerInfo *root,
 							  opargs,
 							  inputcollid,
 							  jointype,
-							  sjinfo);
+							  sjinfo,
+							  oprowner,
+							  clause->pidxarr[0]);
 	}
 	else
 	{
@@ -2378,7 +2442,9 @@ rowcomparesel(PlannerInfo *root,
 		s1 = restriction_selectivity(root, opno,
 									 opargs,
 									 inputcollid,
-									 varRelid);
+									 varRelid,
+									 oprowner,
+									 clause->pidxarr[0]);
 	}
 
 	return s1;
@@ -2407,6 +2473,8 @@ eqjoinsel(PG_FUNCTION_ARGS)
 	double		nd2;
 	bool		isdefault1;
 	bool		isdefault2;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 	Oid			opfuncoid;
 	FmgrInfo	eqproc;
 	Oid			hashLeft = InvalidOid;
@@ -2473,7 +2541,8 @@ eqjoinsel(PG_FUNCTION_ARGS)
 	/* Prepare info usable by both eqjoinsel_inner and eqjoinsel_semi */
 	if (have_mcvs1 && have_mcvs2)
 	{
-		fmgr_info_no_provenance(opfuncoid, &eqproc);
+		provenances = estimator_provenances(fcinfo, &pidx);
+		fmgr_info_operator(operator, &eqproc, provenances, pidx);
 		hasmatch1 = (bool *) palloc0(sslot1.nvalues * sizeof(bool));
 		hasmatch2 = (bool *) palloc0(sslot2.nvalues * sizeof(bool));
 
@@ -3355,6 +3424,8 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 				rightmin,
 				rightmax;
 	double		selec;
+	Provenances *provenances = root->glob->provenances;
+	ProvenanceIndex pidx;
 
 	/* Set default results if we can't figure anything out. */
 	/* XXX should default "start" fraction be a bit more than 0? */
@@ -3366,6 +3437,17 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 		return;					/* shouldn't happen */
 	opno = ((OpExpr *) clause)->opno;
 	collation = ((OpExpr *) clause)->inputcollid;
+
+	/*
+	 * The operators we apply to statistics below are ones we take from the
+	 * operator family on account of the clause's operator.
+	 */
+	set_opfuncid((OpExpr *) clause);
+	pidx = ProvenanceForOperatorFunction(provenances, opno,
+										 ((OpExpr *) clause)->oprowner,
+										 ((OpExpr *) clause)->pidx);
+	pidx = ProvenanceForSystem(provenances, PROVENANCE_SYSTEM_PLANNER, pidx);
+
 	left = get_leftop((Expr *) clause);
 	right = get_rightop((Expr *) clause);
 	if (!right)
@@ -3530,13 +3612,13 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 	 * non-default estimates, else stick with our 1.0.
 	 */
 	selec = scalarineqsel(root, leop, isgt, true, collation, &leftvar,
-						  rightmax, op_righttype);
+						  rightmax, op_righttype, provenances, pidx);
 	if (selec != DEFAULT_INEQ_SEL)
 		*leftend = selec;
 
 	/* And similarly for the right variable. */
 	selec = scalarineqsel(root, revleop, isgt, true, collation, &rightvar,
-						  leftmax, op_lefttype);
+						  leftmax, op_lefttype, provenances, pidx);
 	if (selec != DEFAULT_INEQ_SEL)
 		*rightend = selec;
 
@@ -3560,13 +3642,13 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 	 * our own default.
 	 */
 	selec = scalarineqsel(root, ltop, isgt, false, collation, &leftvar,
-						  rightmin, op_righttype);
+						  rightmin, op_righttype, provenances, pidx);
 	if (selec != DEFAULT_INEQ_SEL)
 		*leftstart = selec;
 
 	/* And similarly for the right variable. */
 	selec = scalarineqsel(root, revltop, isgt, false, collation, &rightvar,
-						  leftmin, op_lefttype);
+						  leftmin, op_lefttype, provenances, pidx);
 	if (selec != DEFAULT_INEQ_SEL)
 		*rightstart = selec;
 
@@ -3647,11 +3729,15 @@ matchingsel(PG_FUNCTION_ARGS)
 	int			varRelid = PG_GETARG_INT32(3);
 	Oid			collation = PG_GET_COLLATION();
 	double		selec;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	/* Use generic restriction selectivity logic. */
+	provenances = estimator_provenances(fcinfo, &pidx);
 	selec = generic_restriction_selectivity(root, operator, collation,
 											args, varRelid,
-											DEFAULT_MATCHING_SEL);
+											DEFAULT_MATCHING_SEL,
+											provenances, pidx);
 
 	PG_RETURN_FLOAT8((float8) selec);
 }

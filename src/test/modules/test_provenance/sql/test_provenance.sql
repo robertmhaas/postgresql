@@ -817,6 +817,28 @@ DROP TABLE fantastic_fk_int4;
 DROP CAST (int4 AS evil_int);
 
 --
+-- A selectivity estimator is called because the operator names it, and it
+-- applies the operator's function to the statistics.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR =?= (leftarg = int4, rightarg = int4, function = evil_eq,
+	restrict = eqsel, join = eqjoinsel);
+CREATE OPERATOR <?< (leftarg = int4, rightarg = int4, function = evil_lt,
+	restrict = scalarltsel);
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_stats (a int4);
+INSERT INTO alice_stats SELECT g % 3 FROM generate_series(1, 30) g;
+ANALYZE alice_stats;
+EXPLAIN (COSTS OFF) SELECT * FROM alice_stats WHERE a =?= 1;
+EXPLAIN (COSTS OFF) SELECT * FROM alice_stats WHERE a <?< 1;
+EXPLAIN (COSTS OFF)
+	SELECT * FROM alice_stats x, alice_stats y WHERE x.a =?= y.a;
+DROP TABLE alice_stats;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

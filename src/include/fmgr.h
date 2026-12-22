@@ -189,6 +189,14 @@ extern bool fmgr_info_cxt_system_operator(Oid opno, FmgrInfo *finfo,
 										  bool missing_ok);
 
 /*
+ * For the function of an operator, when provenances and pidx say why the
+ * operator is being applied.
+ */
+extern void fmgr_info_operator(Oid opno, FmgrInfo *finfo,
+							   Provenances *provenances,
+							   ProvenanceIndex pidx);
+
+/*
  * PROVENANCE-TODO: These are for callers that have not yet been taught to
  * supply a provenance.  They should go away when there are no such callers.
  */

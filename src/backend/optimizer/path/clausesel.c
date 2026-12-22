@@ -833,6 +833,9 @@ clause_selectivity_ext(PlannerInfo *root,
 		OpExpr	   *opclause = (OpExpr *) clause;
 		Oid			opno = opclause->opno;
 
+		/* A clause the planner made may not have its operator's owner yet. */
+		set_opfuncid(opclause);
+
 		if (treat_as_join_clause(root, clause, rinfo, varRelid, sjinfo))
 		{
 			/* Estimate selectivity for a join clause. */
@@ -840,7 +843,9 @@ clause_selectivity_ext(PlannerInfo *root,
 								  opclause->args,
 								  opclause->inputcollid,
 								  jointype,
-								  sjinfo);
+								  sjinfo,
+								  opclause->oprowner,
+								  opclause->pidx);
 		}
 		else
 		{
@@ -848,7 +853,9 @@ clause_selectivity_ext(PlannerInfo *root,
 			s1 = restriction_selectivity(root, opno,
 										 opclause->args,
 										 opclause->inputcollid,
-										 varRelid);
+										 varRelid,
+										 opclause->oprowner,
+										 opclause->pidx);
 		}
 
 		/*

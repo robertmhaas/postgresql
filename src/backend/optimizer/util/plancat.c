@@ -2289,9 +2289,13 @@ restriction_selectivity(PlannerInfo *root,
 						Oid operatorid,
 						List *args,
 						Oid inputcollid,
-						int varRelid)
+						int varRelid,
+						Oid oprowner,
+						ProvenanceIndex pidx)
 {
 	RegProcedure oprrest = get_oprrest(operatorid);
+	Provenances *provenances = root->glob->provenances;
+	FmgrInfo	flinfo;
 	float8		result;
 
 	/*
@@ -2301,12 +2305,17 @@ restriction_selectivity(PlannerInfo *root,
 	if (!oprrest)
 		return (Selectivity) 0.5;
 
-	result = DatumGetFloat8(OidFunctionCall4Coll(oprrest,
-												 inputcollid,
-												 PointerGetDatum(root),
-												 ObjectIdGetDatum(operatorid),
-												 PointerGetDatum(args),
-												 Int32GetDatum(varRelid)));
+	/* The estimator is called because the operator names it. */
+	pidx = ProvenanceForOperatorFunction(provenances, operatorid, oprowner,
+										 pidx);
+	fmgr_info(oprrest, &flinfo, provenances, pidx);
+
+	result = DatumGetFloat8(FunctionCall4Coll(&flinfo,
+											  inputcollid,
+											  PointerGetDatum(root),
+											  ObjectIdGetDatum(operatorid),
+											  PointerGetDatum(args),
+											  Int32GetDatum(varRelid)));
 
 	if (result < 0.0 || result > 1.0)
 		elog(ERROR, "invalid restriction selectivity: %f", result);
@@ -2329,9 +2338,13 @@ join_selectivity(PlannerInfo *root,
 				 List *args,
 				 Oid inputcollid,
 				 JoinType jointype,
-				 SpecialJoinInfo *sjinfo)
+				 SpecialJoinInfo *sjinfo,
+				 Oid oprowner,
+				 ProvenanceIndex pidx)
 {
 	RegProcedure oprjoin = get_oprjoin(operatorid);
+	Provenances *provenances = root->glob->provenances;
+	FmgrInfo	flinfo;
 	float8		result;
 
 	/*
@@ -2341,13 +2354,18 @@ join_selectivity(PlannerInfo *root,
 	if (!oprjoin)
 		return (Selectivity) 0.5;
 
-	result = DatumGetFloat8(OidFunctionCall5Coll(oprjoin,
-												 inputcollid,
-												 PointerGetDatum(root),
-												 ObjectIdGetDatum(operatorid),
-												 PointerGetDatum(args),
-												 Int16GetDatum(jointype),
-												 PointerGetDatum(sjinfo)));
+	/* The estimator is called because the operator names it. */
+	pidx = ProvenanceForOperatorFunction(provenances, operatorid, oprowner,
+										 pidx);
+	fmgr_info(oprjoin, &flinfo, provenances, pidx);
+
+	result = DatumGetFloat8(FunctionCall5Coll(&flinfo,
+											  inputcollid,
+											  PointerGetDatum(root),
+											  ObjectIdGetDatum(operatorid),
+											  PointerGetDatum(args),
+											  Int16GetDatum(jointype),
+											  PointerGetDatum(sjinfo)));
 
 	if (result < 0.0 || result > 1.0)
 		elog(ERROR, "invalid join selectivity: %f", result);

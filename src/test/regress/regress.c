@@ -762,17 +762,23 @@ test_support_func(PG_FUNCTION_ARGS)
 		SupportRequestSelectivity *req = (SupportRequestSelectivity *) rawreq;
 		Selectivity s1;
 
+		/*
+		 * PROVENANCE-TODO: A support function is not told what led to the
+		 * request, so this says the statement itself did.
+		 */
 		if (req->is_join)
 			s1 = join_selectivity(req->root, Int4EqualOperator,
 								  req->args,
 								  req->inputcollid,
 								  req->jointype,
-								  req->sjinfo);
+								  req->sjinfo,
+								  BOOTSTRAP_SUPERUSERID, 0);
 		else
 			s1 = restriction_selectivity(req->root, Int4EqualOperator,
 										 req->args,
 										 req->inputcollid,
-										 req->varRelid);
+										 req->varRelid,
+										 BOOTSTRAP_SUPERUSERID, 0);
 
 		req->selectivity = s1;
 		ret = (Node *) req;

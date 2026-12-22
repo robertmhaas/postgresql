@@ -1643,9 +1643,10 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 			Oid			collid;
 
 			/* We apply the clause's operator ourselves, for the clause. */
+			set_opfuncid(expr);
 			pidx = ProvenanceForOperatorFunction(provenances, expr->opno,
 												 expr->oprowner, expr->pidx);
-			fmgr_info(get_opcode(expr->opno), &opproc, provenances, pidx);
+			fmgr_info(expr->opfuncid, &opproc, provenances, pidx);
 
 			/* extract the var/expr and const from the expression */
 			if (!examine_opclause_args(expr->args, &clause_expr, &cst, &expronleft))
@@ -1734,9 +1735,10 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 			bool	   *elem_nulls;
 
 			/* We apply the clause's operator ourselves, for the clause. */
+			set_sa_opfuncid(expr);
 			pidx = ProvenanceForOperatorFunction(provenances, expr->opno,
 												 expr->oprowner, expr->pidx);
-			fmgr_info(get_opcode(expr->opno), &opproc, provenances, pidx);
+			fmgr_info(expr->opfuncid, &opproc, provenances, pidx);
 
 			/* extract the var/expr and const from the expression */
 			if (!examine_opclause_args(expr->args, &clause_expr, &cst, &expronleft))

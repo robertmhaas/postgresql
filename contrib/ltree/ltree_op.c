@@ -642,11 +642,14 @@ ltreeparentsel(PG_FUNCTION_ARGS)
 	List	   *args = (List *) PG_GETARG_POINTER(2);
 	int			varRelid = PG_GETARG_INT32(3);
 	double		selec;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	/* Use generic restriction selectivity logic, with default 0.001. */
+	provenances = estimator_provenances(fcinfo, &pidx);
 	selec = generic_restriction_selectivity(root, operator, InvalidOid,
 											args, varRelid,
-											0.001);
+											0.001, provenances, pidx);
 
 	PG_RETURN_FLOAT8((float8) selec);
 }

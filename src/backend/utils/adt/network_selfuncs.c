@@ -44,15 +44,21 @@
 #define MAX_CONSIDERED_ELEMS 1024
 
 static Selectivity networkjoinsel_inner(Oid operator, int opr_codenum,
-										VariableStatData *vardata1, VariableStatData *vardata2);
+										VariableStatData *vardata1, VariableStatData *vardata2,
+										Provenances *provenances,
+										ProvenanceIndex pidx);
 static Selectivity networkjoinsel_semi(Oid operator, int opr_codenum,
-									   VariableStatData *vardata1, VariableStatData *vardata2);
+									   VariableStatData *vardata1, VariableStatData *vardata2,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 static Selectivity mcv_population(float4 *mcv_numbers, int mcv_nvalues);
 static Selectivity inet_hist_value_sel(const Datum *values, int nvalues,
 									   Datum constvalue, int opr_codenum);
 static Selectivity inet_mcv_join_sel(Datum *mcv1_values,
 									 float4 *mcv1_numbers, int mcv1_nvalues, Datum *mcv2_values,
-									 float4 *mcv2_numbers, int mcv2_nvalues, Oid operator);
+									 float4 *mcv2_numbers, int mcv2_nvalues, Oid operator,
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 static Selectivity inet_mcv_hist_sel(const Datum *mcv_values, float4 *mcv_numbers,
 									 int mcv_nvalues, const Datum *hist_values, int hist_nvalues,
 									 int opr_codenum);
@@ -94,6 +100,8 @@ networksel(PG_FUNCTION_ARGS)
 	AttStatsSlot hslot;
 	double		sumcommon,
 				nullfrac;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 	FmgrInfo	proc;
 
 	/*
@@ -145,7 +153,8 @@ networksel(PG_FUNCTION_ARGS)
 	 * to the result selectivity.  Also add up the total fraction represented
 	 * by MCV entries.
 	 */
-	fmgr_info_no_provenance(get_opcode(operator), &proc);
+	provenances = estimator_provenances(fcinfo, &pidx);
+	fmgr_info_operator(operator, &proc, provenances, pidx);
 	mcv_selec = mcv_selectivity(&vardata, &proc, InvalidOid,
 								constvalue, varonleft,
 								&sumcommon);
@@ -216,6 +225,11 @@ networkjoinsel(PG_FUNCTION_ARGS)
 	VariableStatData vardata2;
 	bool		join_is_reversed;
 	Oid			oprowner;
+	Oid			commutator;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+
+	provenances = estimator_provenances(fcinfo, &pidx);
 
 	/*
 	 * Before all else, verify that the operator is one of the ones supported
@@ -239,18 +253,27 @@ networkjoinsel(PG_FUNCTION_ARGS)
 			 * join, but we neglect the difference, as eqjoinsel does.
 			 */
 			selec = networkjoinsel_inner(operator, opr_codenum,
-										 &vardata1, &vardata2);
+										 &vardata1, &vardata2,
+										 provenances, pidx);
 			break;
 		case JOIN_SEMI:
 		case JOIN_ANTI:
 			/* Here, it's important that we pass the outer var on the left. */
 			if (!join_is_reversed)
 				selec = networkjoinsel_semi(operator, opr_codenum,
-											&vardata1, &vardata2);
+											&vardata1, &vardata2,
+											provenances, pidx);
 			else
-				selec = networkjoinsel_semi(get_commutator(operator, &oprowner),
-											-opr_codenum,
-											&vardata2, &vardata1);
+			{
+				/* The commutator is used because of the operator given. */
+				commutator = get_commutator(operator, &oprowner);
+				if (provenances != NULL)
+					pidx = ProvenanceForOperator(provenances, operator,
+												 oprowner, pidx);
+				selec = networkjoinsel_semi(commutator, -opr_codenum,
+											&vardata2, &vardata1,
+											provenances, pidx);
+			}
 			break;
 		default:
 			/* other values not expected here */
@@ -282,7 +305,8 @@ networkjoinsel(PG_FUNCTION_ARGS)
  */
 static Selectivity
 networkjoinsel_inner(Oid operator, int opr_codenum,
-					 VariableStatData *vardata1, VariableStatData *vardata2)
+					 VariableStatData *vardata1, VariableStatData *vardata2,
+					 Provenances *provenances, ProvenanceIndex pidx)
 {
 	Form_pg_statistic stats;
 	double		nullfrac1 = 0.0,
@@ -353,7 +377,7 @@ networkjoinsel_inner(Oid operator, int opr_codenum,
 								   mcv1_length,
 								   mcv2_slot.values, mcv2_slot.numbers,
 								   mcv2_length,
-								   operator);
+								   operator, provenances, pidx);
 
 	/*
 	 * Add in selectivities for MCV vs histogram matches, scaling according to
@@ -406,7 +430,8 @@ networkjoinsel_inner(Oid operator, int opr_codenum,
  */
 static Selectivity
 networkjoinsel_semi(Oid operator, int opr_codenum,
-					VariableStatData *vardata1, VariableStatData *vardata2)
+					VariableStatData *vardata1, VariableStatData *vardata2,
+					Provenances *provenances, ProvenanceIndex pidx)
 {
 	Form_pg_statistic stats;
 	Selectivity selec = 0.0,
@@ -472,7 +497,7 @@ networkjoinsel_semi(Oid operator, int opr_codenum,
 		memset(&hist2_slot, 0, sizeof(hist2_slot));
 	}
 
-	fmgr_info_no_provenance(get_opcode(operator), &proc);
+	fmgr_info_operator(operator, &proc, provenances, pidx);
 
 	/* Estimate number of input rows represented by RHS histogram. */
 	if (hist2_exists && vardata2->rel)
@@ -688,14 +713,15 @@ inet_hist_value_sel(const Datum *values, int nvalues, Datum constvalue,
 static Selectivity
 inet_mcv_join_sel(Datum *mcv1_values, float4 *mcv1_numbers, int mcv1_nvalues,
 				  Datum *mcv2_values, float4 *mcv2_numbers, int mcv2_nvalues,
-				  Oid operator)
+				  Oid operator,
+				  Provenances *provenances, ProvenanceIndex pidx)
 {
 	Selectivity selec = 0.0;
 	FmgrInfo	proc;
 	int			i,
 				j;
 
-	fmgr_info_no_provenance(get_opcode(operator), &proc);
+	fmgr_info_operator(operator, &proc, provenances, pidx);
 
 	for (i = 0; i < mcv1_nvalues; i++)
 	{

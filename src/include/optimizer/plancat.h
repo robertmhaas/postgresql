@@ -43,14 +43,18 @@ extern Selectivity restriction_selectivity(PlannerInfo *root,
 										   Oid operatorid,
 										   List *args,
 										   Oid inputcollid,
-										   int varRelid);
+										   int varRelid,
+										   Oid oprowner,
+										   ProvenanceIndex pidx);
 
 extern Selectivity join_selectivity(PlannerInfo *root,
 									Oid operatorid,
 									List *args,
 									Oid inputcollid,
 									JoinType jointype,
-									SpecialJoinInfo *sjinfo);
+									SpecialJoinInfo *sjinfo,
+									Oid oprowner,
+									ProvenanceIndex pidx);
 
 extern Selectivity function_selectivity(PlannerInfo *root,
 										Oid funcid,

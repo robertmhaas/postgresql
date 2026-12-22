@@ -86,7 +86,9 @@ static double patternsel_common(PlannerInfo *root,
 								int varRelid,
 								Oid collation,
 								Pattern_Type ptype,
-								bool negate);
+								bool negate,
+								Provenances *provenances,
+								ProvenanceIndex pidx);
 static Pattern_Prefix_Status pattern_fixed_prefix(Const *patt,
 												  Pattern_Type ptype,
 												  Oid collation,
@@ -96,7 +98,9 @@ static Selectivity prefix_selectivity(PlannerInfo *root,
 									  VariableStatData *vardata,
 									  Oid eqopr, Oid ltopr, Oid geopr,
 									  Oid collation,
-									  Const *prefixcon);
+									  Const *prefixcon,
+									  Provenances *provenances,
+									  ProvenanceIndex pidx);
 static Selectivity like_selectivity(const char *patt, int pattlen,
 									bool case_insensitive);
 static Selectivity regex_selectivity(const char *patt, int pattlen,
@@ -157,6 +161,9 @@ static Node *
 like_regex_support(Node *rawreq, Pattern_Type ptype)
 {
 	Node	   *ret = NULL;
+	ProvenanceKind kind = PROVENANCE_SYSTEM_PLANNER;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	if (IsA(rawreq, SupportRequestSelectivity))
 	{
@@ -177,7 +184,14 @@ like_regex_support(Node *rawreq, Pattern_Type ptype)
 		}
 		else
 		{
-			/* Share code with operator restriction selectivity functions */
+			/*
+			 * Share code with operator restriction selectivity functions.
+			 *
+			 * PROVENANCE-TODO: A support function is not told what led to the
+			 * request, so this says only that the planner asked.
+			 */
+			provenances = req->root->glob->provenances;
+			pidx = ProvenanceForSystem(provenances, kind, 0);
 			s1 = patternsel_common(req->root,
 								   InvalidOid,
 								   req->funcid,
@@ -185,7 +199,8 @@ like_regex_support(Node *rawreq, Pattern_Type ptype)
 								   req->varRelid,
 								   req->inputcollid,
 								   ptype,
-								   false);
+								   false,
+								   provenances, pidx);
 		}
 		req->selectivity = s1;
 		ret = (Node *) req;
@@ -510,7 +525,9 @@ patternsel_common(PlannerInfo *root,
 				  int varRelid,
 				  Oid collation,
 				  Pattern_Type ptype,
-				  bool negate)
+				  bool negate,
+				  Provenances *provenances,
+				  ProvenanceIndex pidx)
 {
 	VariableStatData vardata;
 	Node	   *other;
@@ -664,7 +681,7 @@ patternsel_common(PlannerInfo *root,
 		 * Pattern specifies an exact match, so estimate as for '='
 		 */
 		result = var_eq_const(&vardata, eqopr, collation, prefix->constvalue,
-							  false, true, false);
+							  false, true, false, provenances, pidx);
 	}
 	else
 	{
@@ -691,9 +708,10 @@ patternsel_common(PlannerInfo *root,
 					sumcommon;
 
 		/* Try to use the histogram entries to get selectivity */
-		if (!OidIsValid(opfuncid))
-			opfuncid = get_opcode(oprid);
-		fmgr_info_no_provenance(opfuncid, &opproc);
+		if (OidIsValid(opfuncid))
+			fmgr_info(opfuncid, &opproc, provenances, pidx);
+		else
+			fmgr_info_operator(oprid, &opproc, provenances, pidx);
 
 		selec = histogram_selectivity(&vardata, &opproc, collation,
 									  constval, true,
@@ -709,7 +727,8 @@ patternsel_common(PlannerInfo *root,
 				prefixsel = prefix_selectivity(root, &vardata,
 											   eqopr, ltopr, geopr,
 											   collation,
-											   prefix);
+											   prefix,
+											   provenances, pidx);
 			else
 				prefixsel = 1.0;
 			heursel = prefixsel * rest_selec;
@@ -784,6 +803,8 @@ patternsel(PG_FUNCTION_ARGS, Pattern_Type ptype, bool negate)
 	List	   *args = (List *) PG_GETARG_POINTER(2);
 	int			varRelid = PG_GETARG_INT32(3);
 	Oid			collation = PG_GET_COLLATION();
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	/*
 	 * If this is for a NOT LIKE or similar operator, get the corresponding
@@ -798,6 +819,8 @@ patternsel(PG_FUNCTION_ARGS, Pattern_Type ptype, bool negate)
 			elog(ERROR, "patternsel called for operator without a negator");
 	}
 
+	provenances = estimator_provenances(fcinfo, &pidx);
+
 	return patternsel_common(root,
 							 operator,
 							 InvalidOid,
@@ -805,7 +828,8 @@ patternsel(PG_FUNCTION_ARGS, Pattern_Type ptype, bool negate)
 							 varRelid,
 							 collation,
 							 ptype,
-							 negate);
+							 negate,
+							 provenances, pidx);
 }
 
 /*
@@ -1324,7 +1348,8 @@ static Selectivity
 prefix_selectivity(PlannerInfo *root, VariableStatData *vardata,
 				   Oid eqopr, Oid ltopr, Oid geopr,
 				   Oid collation,
-				   Const *prefixcon)
+				   Const *prefixcon,
+				   Provenances *provenances, ProvenanceIndex pidx)
 {
 	Selectivity prefixsel;
 	FmgrInfo	opproc;
@@ -1389,7 +1414,7 @@ prefix_selectivity(PlannerInfo *root, VariableStatData *vardata,
 	 * small estimate from the >= condition; so we still need to clamp.
 	 */
 	eq_sel = var_eq_const(vardata, eqopr, collation, prefixcon->constvalue,
-						  false, true, false);
+						  false, true, false, provenances, pidx);
 
 	prefixsel = Max(prefixsel, eq_sel);
 

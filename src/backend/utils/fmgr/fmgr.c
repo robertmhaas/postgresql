@@ -308,6 +308,26 @@ fmgr_info_cxt_system_operator(Oid opno, FmgrInfo *finfo, MemoryContext mcxt,
 }
 
 /*
+ * Fill a FmgrInfo struct for the function of operator 'opno', where
+ * 'provenances' and 'pidx' say why the operator is being applied.  The
+ * function is called because of the operator, so its chain is that one
+ * extended by the operator.
+ */
+void
+fmgr_info_operator(Oid opno, FmgrInfo *finfo,
+				   Provenances *provenances, ProvenanceIndex pidx)
+{
+	Oid			oprowner;
+	Oid			functionId = get_opcode_and_owner(opno, &oprowner);
+
+	if (!OidIsValid(functionId))
+		elog(ERROR, "missing function for operator %u", opno);
+
+	pidx = ProvenanceForOperatorFunction(provenances, opno, oprowner, pidx);
+	fmgr_info(functionId, finfo, provenances, pidx);
+}
+
+/*
  * PROVENANCE-TODO: Fill a FmgrInfo struct without any provenance.
  */
 void
