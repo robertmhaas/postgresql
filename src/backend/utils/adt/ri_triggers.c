@@ -334,7 +334,7 @@ static RI_ConstraintInfo *ri_FetchConstraintInfo(Trigger *trigger,
 static RI_ConstraintInfo *ri_LoadConstraintInfo(Oid constraintOid);
 static Oid	get_ri_constraint_root(Oid constrOid);
 static SPIPlanPtr ri_PlanCheck(const char *querystr, int nargs,
-							   Oid *argtypes,
+							   const Oid *argtypes,
 							   RI_QueryKey *qkey, Relation fk_rel,
 							   Relation pk_rel,
 							   const RI_ConstraintInfo *riinfo,
@@ -2677,7 +2677,7 @@ InvalidateConstraintCacheCallBack(Datum arg, SysCacheIdentifier cacheid,
  * Prepare execution plan for a query to enforce an RI restriction
  */
 static SPIPlanPtr
-ri_PlanCheck(const char *querystr, int nargs, Oid *argtypes,
+ri_PlanCheck(const char *querystr, int nargs, const Oid *argtypes,
 			 RI_QueryKey *qkey, Relation fk_rel, Relation pk_rel,
 			 const RI_ConstraintInfo *riinfo, FunctionCallInfo fcinfo)
 {
