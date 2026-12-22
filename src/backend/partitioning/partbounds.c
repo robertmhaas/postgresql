@@ -4460,6 +4460,8 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 		ExprState  *test_exprstate;
 		Datum		test_result;
 		bool		isNull;
+		ProvenanceKind kind = PROVENANCE_SYSTEM_PARTITIONING;
+		Provenances *test_provenances;
 
 		ldatum = lfirst_node(PartitionRangeDatum, cell1);
 		udatum = lfirst_node(PartitionRangeDatum, cell2);
@@ -4492,8 +4494,15 @@ get_qual_for_range(Relation parent, PartitionBoundSpec *spec,
 										   (Expr *) lower_val,
 										   (Expr *) upper_val);
 		fix_opfuncids((Node *) test_expr);
+
+		/*
+		 * We make this comparison for purposes of our own, with an operator
+		 * from the partition key's operator class, so its provenance starts
+		 * with us and not with whatever led to our being called.
+		 */
+		test_provenances = InitProvenances(GetSystemProvenances(kind), 0);
 		test_exprstate = ExecInitExprWithParams(test_expr, NULL,
-												provenances);
+												test_provenances);
 		test_result = ExecEvalExprSwitchContext(test_exprstate,
 												GetPerTupleExprContext(estate),
 												&isNull);
