@@ -9,6 +9,9 @@
  * ordinary functions, operator implementations, trigger functions and so
  * on, to see what chain reaches a function called in that way.
  *
+ * The module can also check every function call against the functions that
+ * are running at the time: see _PG_init().
+ *
  * Portions Copyright (c) 2026, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -19,6 +22,7 @@
 
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_authid_d.h"
 #include "commands/event_trigger.h"
 #include "commands/trigger.h"
@@ -30,6 +34,7 @@
 #include "nodes/supportnodes.h"
 #include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
+#include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/tuplestore.h"
 
@@ -53,8 +58,21 @@ PG_FUNCTION_INFO_V1(prov_event_trigger);
 PG_FUNCTION_INFO_V1(prov_trigger);
 PG_FUNCTION_INFO_V1(prov_registered_round_trip);
 
+/* Functions being called that are not built in, most recent last. */
+#define MAX_RUNNING_FUNCTIONS 256
+static Oid	running_functions[MAX_RUNNING_FUNCTIONS];
+static int	num_running_functions = 0;
+static bool check_running = false;
+
+static needs_fmgr_hook_type prev_needs_fmgr_hook = NULL;
+static fmgr_hook_type prev_fmgr_hook = NULL;
+
 static void report_provenance(FunctionCallInfo fcinfo);
 static char *describe_chain(Provenances *provenances, ProvenanceIndex pidx);
+static bool prov_needs_fmgr_hook(Oid functionId);
+static void prov_fmgr_hook(FmgrHookEventType event, FmgrInfo *flinfo,
+						   Datum *arg);
+static void check_running_functions(FmgrInfo *flinfo);
 
 /*
  * Return the argument.
@@ -274,6 +292,104 @@ report_provenance(FunctionCallInfo fcinfo)
 
 	ereport(NOTICE,
 			errmsg("%s: %s", get_func_name(flinfo->fn_oid), chain));
+}
+
+/*
+ * Arrange to see every call of a function that is not built in, so as to
+ * check it against the functions that are running, if the setting below is
+ * turned on: see check_running_functions().  That is a check to be run over
+ * other tests, with their expected output ignored: among other things, it
+ * keeps SQL functions from being inlined.  It has to be on from the start of
+ * the session, for instance with
+ *
+ * PGOPTIONS='-c session_preload_libraries=test_provenance
+ *		-c test_provenance.check_running_functions=on'
+ */
+void
+_PG_init(void)
+{
+	DefineCustomBoolVariable("test_provenance.check_running_functions",
+							 "Checks each function call against the functions that are running.",
+							 NULL,
+							 &check_running,
+							 false,
+							 PGC_SUSET,
+							 0,
+							 NULL, NULL, NULL);
+	MarkGUCPrefixReserved("test_provenance");
+
+	prev_needs_fmgr_hook = needs_fmgr_hook;
+	needs_fmgr_hook = prov_needs_fmgr_hook;
+	prev_fmgr_hook = fmgr_hook;
+	fmgr_hook = prov_fmgr_hook;
+}
+
+static bool
+prov_needs_fmgr_hook(Oid functionId)
+{
+	if (check_running && functionId >= FirstNormalObjectId)
+		return true;
+
+	return prev_needs_fmgr_hook ? prev_needs_fmgr_hook(functionId) : false;
+}
+
+static void
+prov_fmgr_hook(FmgrHookEventType event, FmgrInfo *flinfo, Datum *arg)
+{
+	if (check_running && flinfo->fn_oid >= FirstNormalObjectId)
+	{
+		if (event == FHET_START)
+		{
+			check_running_functions(flinfo);
+			if (num_running_functions < MAX_RUNNING_FUNCTIONS)
+				running_functions[num_running_functions] = flinfo->fn_oid;
+			num_running_functions++;
+		}
+		else
+			num_running_functions--;
+	}
+
+	if (prev_fmgr_hook)
+		prev_fmgr_hook(event, flinfo, arg);
+}
+
+/*
+ * Log it if a function that is running is missing from the provenance chain
+ * of a function that is about to be called.
+ *
+ * Whatever is running had a hand in the call, so the new function's chain
+ * should pass through each running function, the most recently called one
+ * first.  The exception is a chain that by design does not say how the call
+ * came about, which is one that ends somewhere other than a session.
+ */
+static void
+check_running_functions(FmgrInfo *flinfo)
+{
+	Provenances *provenances = flinfo->fn_provenances;
+	ProvenanceIndex pidx = flinfo->fn_pidx;
+	int			depth = num_running_functions;
+	ProvenanceEntry *pentry;
+
+	if (provenances == NULL || depth == 0 || depth > MAX_RUNNING_FUNCTIONS)
+		return;
+	pentry = ProvenanceChainEnd(provenances, pidx);
+	if (pentry->prov_kind != PROVENANCE_SESSION)
+		return;
+
+	do
+	{
+		pentry = &provenances->entries[pidx];
+		if (depth > 0 && pentry->prov_kind == PROVENANCE_FUNCTION &&
+			pentry->prov_object_id == running_functions[depth - 1])
+			depth--;
+	} while (ProvenanceChainNext(&provenances, &pidx));
+
+	if (depth > 0)
+		ereport(LOG,
+				errmsg("function %u is running, but is not in the provenance chain of function %u: %s",
+					   running_functions[depth - 1], flinfo->fn_oid,
+					   describe_chain(flinfo->fn_provenances,
+									  flinfo->fn_pidx)));
 }
 
 /*
