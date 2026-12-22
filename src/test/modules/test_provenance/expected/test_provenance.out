@@ -1587,7 +1587,7 @@ LINE 1: INSERT INTO alice_ranges VALUES ('[2000,2002)');
 NOTICE:  evil_subtype_diff: type evil_range (role: regress_evil) <- function range_gist_penalty(internal,internal,internal) (bootstrap superuser) <- index access method (bootstrap superuser)
 NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_gist_union(internal,internal) (bootstrap superuser) <- index access method (bootstrap superuser)
 ANALYZE alice_ranges;
-NOTICE:  evil_subtype_diff: type prov.evil_range (role: regress_evil) <- type cache (bootstrap superuser)
+NOTICE:  evil_subtype_diff: type prov.evil_range (role: regress_evil) <- function range_typanalyze(internal) (bootstrap superuser) <- type prov.evil_range (role: regress_evil) <- column property of prov.alice_ranges (role: regress_alice) <- session (role: regress_alice)
 EXPLAIN (COSTS OFF) SELECT * FROM alice_ranges WHERE r << evil_range(3, 4);
 NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function evil_range(integer,integer) (bootstrap superuser) <- session (role: regress_alice)
 NOTICE:  evil_subtype_diff: type evil_range (role: regress_evil) <- function rangesel(internal,oid,internal,integer) (bootstrap superuser) <- operator <<(anyrange,anyrange) (bootstrap superuser) <- session (role: regress_alice)
@@ -4189,6 +4189,64 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- exec
  t
 (1 row)
 
+RESET SESSION AUTHORIZATION;
+--
+-- ANALYZE calls a type's analyze function because of the column it is
+-- gathering statistics for.  For a type that can be compared for equality
+-- but not sorted, it counts distinct values with the equality operator.  The
+-- same goes for an expression in a statistics object.
+--
+CREATE TYPE evil_analyzed;
+CREATE FUNCTION evil_analyzed_in(cstring) RETURNS evil_analyzed
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  return type evil_analyzed is only a shell
+CREATE FUNCTION evil_analyzed_out(evil_analyzed) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  argument type evil_analyzed is only a shell
+LINE 1: CREATE FUNCTION evil_analyzed_out(evil_analyzed) RETURNS cst...
+                                          ^
+CREATE FUNCTION evil_analyze(internal) RETURNS bool
+	AS 'test_provenance', 'prov_zero' LANGUAGE C STRICT;
+ALTER FUNCTION evil_analyze(internal) OWNER TO regress_evil;
+CREATE TYPE evil_analyzed (input = evil_analyzed_in,
+						   output = evil_analyzed_out, like = int4,
+						   analyze = evil_analyze);
+ALTER TYPE evil_analyzed OWNER TO regress_evil;
+CREATE TYPE evil_unsorted;
+CREATE FUNCTION evil_unsorted_in(cstring) RETURNS evil_unsorted
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  return type evil_unsorted is only a shell
+CREATE FUNCTION evil_unsorted_out(evil_unsorted) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  argument type evil_unsorted is only a shell
+LINE 1: CREATE FUNCTION evil_unsorted_out(evil_unsorted) RETURNS cst...
+                                          ^
+CREATE TYPE evil_unsorted (input = evil_unsorted_in,
+						   output = evil_unsorted_out, like = int4);
+ALTER TYPE evil_unsorted OWNER TO regress_evil;
+CREATE FUNCTION evil_unsorted_eq(evil_unsorted, evil_unsorted) RETURNS bool
+	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_unsorted_hash(evil_unsorted) RETURNS int4
+	AS 'hashint4' LANGUAGE internal STRICT IMMUTABLE;
+ALTER FUNCTION evil_unsorted_eq(evil_unsorted, evil_unsorted)
+	OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR = (leftarg = evil_unsorted, rightarg = evil_unsorted,
+				   function = evil_unsorted_eq, commutator = =, hashes);
+RESET SESSION AUTHORIZATION;
+CREATE OPERATOR CLASS evil_unsorted_ops DEFAULT FOR TYPE evil_unsorted
+	USING hash AS OPERATOR 1 =, FUNCTION 1 evil_unsorted_hash(evil_unsorted);
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_analyzed (a evil_analyzed, u evil_unsorted);
+INSERT INTO alice_analyzed VALUES ('1', '1'), ('2', '2'), ('3', '2');
+ANALYZE alice_analyzed;
+NOTICE:  evil_analyze: type prov.evil_analyzed (role: regress_evil) <- column property of prov.alice_analyzed (role: regress_alice) <- session (role: regress_alice)
+NOTICE:  evil_unsorted_eq: operator prov.=(prov.evil_unsorted,prov.evil_unsorted) (role: regress_evil) <- ANALYZE (bootstrap superuser) <- column property of prov.alice_analyzed (role: regress_alice) <- session (role: regress_alice)
+CREATE STATISTICS alice_analyzed_stat ON (COALESCE(u, u))
+	FROM alice_analyzed;
+ANALYZE alice_analyzed (u);
+NOTICE:  evil_unsorted_eq: operator prov.=(prov.evil_unsorted,prov.evil_unsorted) (role: regress_evil) <- ANALYZE (bootstrap superuser) <- column property of prov.alice_analyzed (role: regress_alice) <- session (role: regress_alice)
+NOTICE:  evil_unsorted_eq: operator prov.=(prov.evil_unsorted,prov.evil_unsorted) (role: regress_evil) <- ANALYZE (bootstrap superuser) <- statistics object prov.alice_analyzed_stat (role: regress_alice) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- A support function that replaces a call in FROM with a query of its own

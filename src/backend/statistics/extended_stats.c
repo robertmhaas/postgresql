@@ -73,13 +73,16 @@ typedef struct StatExtEntry
 	List	   *types;			/* 'char' list of enabled statistics kinds */
 	int			stattarget;		/* statistics target (-1 for default) */
 	List	   *exprs;			/* expressions */
+	ProvenanceIndex pidx;		/* what led to the expressions, if any */
 } StatExtEntry;
 
 
 static List *fetch_statentries_for_relation(Relation pg_statext, Relation rel,
 											Provenances *provenances);
 static VacAttrStats **lookup_var_attr_stats(Bitmapset *attrs, List *exprs,
-											int nvacatts, VacAttrStats **vacatts);
+											int nvacatts, VacAttrStats **vacatts,
+											Provenances *provenances,
+											ProvenanceIndex pidx);
 static void statext_store(Oid statOid, bool inh,
 						  MVNDistinct *ndistinct, MVDependencies *dependencies,
 						  MCVList *mcv, Datum exprs, VacAttrStats **stats);
@@ -98,7 +101,9 @@ static void compute_expr_stats(Relation onerel, AnlExprData *exprdata,
 							   Provenances *provenances);
 static Datum serialize_expr_stats(AnlExprData *exprdata, int nexprs);
 static Datum expr_fetch_func(VacAttrStatsP stats, int rownum, bool *isNull);
-static AnlExprData *build_expr_data(List *exprs, int stattarget);
+static AnlExprData *build_expr_data(List *exprs, int stattarget,
+									Provenances *provenances,
+									ProvenanceIndex pidx);
 
 static StatsBuildData *make_build_data(Relation rel, StatExtEntry *stat,
 									   int numrows, HeapTuple *rows,
@@ -175,7 +180,8 @@ BuildRelationExtStatistics(Relation onerel, bool inh, double totalrows,
 		 * not, report this fact (except in autovacuum) and move on.
 		 */
 		stats = lookup_var_attr_stats(stat->columns, stat->exprs,
-									  natts, vacattrstats);
+									  natts, vacattrstats,
+									  provenances, stat->pidx);
 		if (!stats)
 		{
 			if (!AmAutoVacuumWorkerProcess())
@@ -226,7 +232,8 @@ BuildRelationExtStatistics(Relation onerel, bool inh, double totalrows,
 				if (!stat->exprs)
 					elog(ERROR, "requested expression stats, but there are no expressions");
 
-				exprdata = build_expr_data(stat->exprs, stattarget);
+				exprdata = build_expr_data(stat->exprs, stattarget,
+										   provenances, stat->pidx);
 				nexprs = list_length(stat->exprs);
 
 				compute_expr_stats(onerel, exprdata, nexprs, rows, numrows,
@@ -341,7 +348,8 @@ ComputeExtStatisticsRows(Relation onerel,
 		 * during the actual build BuildRelationExtStatistics).
 		 */
 		stats = lookup_var_attr_stats(stat->columns, stat->exprs,
-									  natts, vacattrstats);
+									  natts, vacattrstats,
+									  provenances, stat->pidx);
 
 		if (!stats)
 			continue;
@@ -538,6 +546,7 @@ fetch_statentries_for_relation(Relation pg_statext, Relation rel,
 
 			pidx = ProvenanceForStatistics(provenances, entry->statOid,
 										   staForm->stxowner, 0);
+			entry->pidx = pidx;
 			exprsString = TextDatumGetCString(datum);
 			exprs = (List *) stringToNode(exprsString, pidx);
 
@@ -581,7 +590,7 @@ fetch_statentries_for_relation(Relation pg_statext, Relation rel,
  * a VacAttrStats struct for it.  If not, return NULL.
  */
 static VacAttrStats *
-examine_attribute(Node *expr)
+examine_attribute(Node *expr, Provenances *provenances, ProvenanceIndex pidx)
 {
 	HeapTuple	typtuple;
 	VacAttrStats *stats;
@@ -593,6 +602,8 @@ examine_attribute(Node *expr)
 	 */
 	stats = palloc0_object(VacAttrStats);
 	stats->attstattarget = -1;
+	stats->provenances = provenances;
+	stats->pidx = pidx;
 
 	/*
 	 * When analyzing an expression, believe the expression tree's type not
@@ -652,7 +663,8 @@ examine_attribute(Node *expr)
  * a VacAttrStats struct for it.  If not, return NULL.
  */
 static VacAttrStats *
-examine_expression(Node *expr, int stattarget)
+examine_expression(Node *expr, int stattarget, Provenances *provenances,
+				   ProvenanceIndex pidx)
 {
 	HeapTuple	typtuple;
 	VacAttrStats *stats;
@@ -672,6 +684,8 @@ examine_expression(Node *expr, int stattarget)
 	 * for the extended statistics. The second option seems more reasonable.
 	 */
 	stats->attstattarget = stattarget;
+	stats->provenances = provenances;
+	stats->pidx = pidx;
 
 	/*
 	 * When analyzing an expression, believe the expression tree's type.
@@ -731,7 +745,8 @@ examine_expression(Node *expr, int stattarget)
  */
 static VacAttrStats **
 lookup_var_attr_stats(Bitmapset *attrs, List *exprs,
-					  int nvacatts, VacAttrStats **vacatts)
+					  int nvacatts, VacAttrStats **vacatts,
+					  Provenances *provenances, ProvenanceIndex pidx)
 {
 	int			i = 0;
 	int			x = -1;
@@ -777,7 +792,7 @@ lookup_var_attr_stats(Bitmapset *attrs, List *exprs,
 	{
 		Node	   *expr = (Node *) lfirst(lc);
 
-		stats[i] = examine_attribute(expr);
+		stats[i] = examine_attribute(expr, provenances, pidx);
 
 		/*
 		 * If the expression has been found as non-analyzable, give up.  We
@@ -2298,7 +2313,8 @@ expr_fetch_func(VacAttrStatsP stats, int rownum, bool *isNull)
  * the fields in examine_expression().
  */
 static AnlExprData *
-build_expr_data(List *exprs, int stattarget)
+build_expr_data(List *exprs, int stattarget, Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	int			idx;
 	int			nexprs = list_length(exprs);
@@ -2314,7 +2330,8 @@ build_expr_data(List *exprs, int stattarget)
 		AnlExprData *thisdata = &exprdata[idx];
 
 		thisdata->expr = expr;
-		thisdata->vacattrstat = examine_expression(expr, stattarget);
+		thisdata->vacattrstat = examine_expression(expr, stattarget,
+												   provenances, pidx);
 		idx++;
 	}
 
@@ -2596,7 +2613,8 @@ make_build_data(Relation rel, StatExtEntry *stat, int numrows, HeapTuple *rows,
 		Node	   *expr = (Node *) lfirst(lc);
 
 		result->attnums[idx] = k;
-		result->stats[idx] = examine_expression(expr, stattarget);
+		result->stats[idx] = examine_expression(expr, stattarget,
+												provenances, stat->pidx);
 
 		idx++;
 		k--;

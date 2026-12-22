@@ -87,8 +87,11 @@ static void compute_index_stats(Relation onerel, double totalrows,
 								MemoryContext col_context,
 								Provenances *provenances);
 static void validate_va_cols_list(Relation onerel, List *va_cols);
+static void analyze_operator_function(VacAttrStats *stats, Oid opno,
+									  FmgrInfo *finfo);
 static VacAttrStats *examine_attribute(Relation onerel, int attnum,
-									   Node *index_expr);
+									   Node *index_expr,
+									   Provenances *provenances);
 static int	acquire_sample_rows(Relation onerel, int elevel,
 								HeapTuple *rows, int targrows,
 								double *totalrows, double *totaldeadrows,
@@ -420,7 +423,8 @@ do_analyze_rel(Relation onerel, const VacuumParams *params,
 
 			i = attnameAttNum(onerel, col, false);
 			Assert(i != InvalidAttrNumber);
-			vacattrstats[tcnt] = examine_attribute(onerel, i, NULL);
+			vacattrstats[tcnt] = examine_attribute(onerel, i, NULL,
+												   analyze_provenances);
 			if (vacattrstats[tcnt] != NULL)
 				tcnt++;
 		}
@@ -434,7 +438,8 @@ do_analyze_rel(Relation onerel, const VacuumParams *params,
 		tcnt = 0;
 		for (i = 1; i <= attr_cnt; i++)
 		{
-			vacattrstats[tcnt] = examine_attribute(onerel, i, NULL);
+			vacattrstats[tcnt] = examine_attribute(onerel, i, NULL,
+												   analyze_provenances);
 			if (vacattrstats[tcnt] != NULL)
 				tcnt++;
 		}
@@ -504,7 +509,8 @@ do_analyze_rel(Relation onerel, const VacuumParams *params,
 						indexpr_item = lnext(indexInfo->ii_Expressions,
 											 indexpr_item);
 						thisdata->vacattrstats[tcnt] =
-							examine_attribute(Irel[ind], i + 1, indexkey);
+							examine_attribute(Irel[ind], i + 1, indexkey,
+											  analyze_provenances);
 						if (thisdata->vacattrstats[tcnt] != NULL)
 							tcnt++;
 					}
@@ -1105,7 +1111,8 @@ validate_va_cols_list(Relation onerel, List *va_cols)
  * and index_expr is the expression tree representing the column's data.
  */
 static VacAttrStats *
-examine_attribute(Relation onerel, int attnum, Node *index_expr)
+examine_attribute(Relation onerel, int attnum, Node *index_expr,
+				  Provenances *provenances)
 {
 	Form_pg_attribute attr = TupleDescAttr(onerel->rd_att, attnum - 1);
 	int			attstattarget;
@@ -1164,6 +1171,9 @@ examine_attribute(Relation onerel, int attnum, Node *index_expr)
 	stats->attrtype = (Form_pg_type) GETSTRUCT(typtuple);
 	stats->anl_context = anl_context;
 	stats->tupattnum = attnum;
+	stats->provenances = provenances;
+	stats->pidx = ProvenanceForRelationColumn(provenances,
+											  RelationGetRelid(onerel), 0);
 
 	/*
 	 * The fields describing the stats->stavalues[n] element types default to
@@ -1979,11 +1989,40 @@ call_typanalyze(VacAttrStats *stats)
 	if (!OidIsValid(attrtype->typanalyze))
 		return std_typanalyze(stats);
 
-	provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_ANALYZE);
-	pidx = ProvenanceForType(provenances, attrtype->oid, attrtype->typowner, 0);
+	/* The type names the function; ANALYZE is the root if we know no more. */
+	provenances = stats->provenances;
+	pidx = stats->pidx;
+	if (provenances == NULL)
+	{
+		provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_ANALYZE);
+		pidx = 0;
+	}
+	pidx = ProvenanceForType(provenances, attrtype->oid, attrtype->typowner,
+							 pidx);
 	fmgr_info(attrtype->typanalyze, &flinfo, provenances, pidx);
 
 	return DatumGetBool(FunctionCall1(&flinfo, PointerGetDatum(stats)));
+}
+
+/*
+ * Fill a FmgrInfo struct for the function of an operator that ANALYZE found
+ * in an operator class, for the data that 'stats' describes.
+ */
+static void
+analyze_operator_function(VacAttrStats *stats, Oid opno, FmgrInfo *finfo)
+{
+	ProvenanceIndex pidx;
+
+	if (stats->provenances == NULL)
+	{
+		fmgr_info_system_operator(opno, finfo, PROVENANCE_SYSTEM_ANALYZE,
+								  false);
+		return;
+	}
+
+	pidx = ProvenanceForSystem(stats->provenances, PROVENANCE_SYSTEM_ANALYZE,
+							   stats->pidx);
+	fmgr_info_operator(opno, finfo, stats->provenances, pidx);
 }
 
 /*
@@ -2193,8 +2232,7 @@ compute_distinct_stats(VacAttrStatsP stats,
 	track = (TrackItem *) palloc(track_max * sizeof(TrackItem));
 	track_cnt = 0;
 
-	fmgr_info_system_operator(mystats->eqopr, &f_cmpeq,
-							  PROVENANCE_SYSTEM_ANALYZE, false);
+	analyze_operator_function(stats, mystats->eqopr, &f_cmpeq);
 
 	for (i = 0; i < samplerows; i++)
 	{

@@ -2633,6 +2633,53 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- ANALYZE calls a type's analyze function because of the column it is
+-- gathering statistics for.  For a type that can be compared for equality
+-- but not sorted, it counts distinct values with the equality operator.  The
+-- same goes for an expression in a statistics object.
+--
+CREATE TYPE evil_analyzed;
+CREATE FUNCTION evil_analyzed_in(cstring) RETURNS evil_analyzed
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_analyzed_out(evil_analyzed) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_analyze(internal) RETURNS bool
+	AS 'test_provenance', 'prov_zero' LANGUAGE C STRICT;
+ALTER FUNCTION evil_analyze(internal) OWNER TO regress_evil;
+CREATE TYPE evil_analyzed (input = evil_analyzed_in,
+						   output = evil_analyzed_out, like = int4,
+						   analyze = evil_analyze);
+ALTER TYPE evil_analyzed OWNER TO regress_evil;
+CREATE TYPE evil_unsorted;
+CREATE FUNCTION evil_unsorted_in(cstring) RETURNS evil_unsorted
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_unsorted_out(evil_unsorted) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+CREATE TYPE evil_unsorted (input = evil_unsorted_in,
+						   output = evil_unsorted_out, like = int4);
+ALTER TYPE evil_unsorted OWNER TO regress_evil;
+CREATE FUNCTION evil_unsorted_eq(evil_unsorted, evil_unsorted) RETURNS bool
+	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_unsorted_hash(evil_unsorted) RETURNS int4
+	AS 'hashint4' LANGUAGE internal STRICT IMMUTABLE;
+ALTER FUNCTION evil_unsorted_eq(evil_unsorted, evil_unsorted)
+	OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR = (leftarg = evil_unsorted, rightarg = evil_unsorted,
+				   function = evil_unsorted_eq, commutator = =, hashes);
+RESET SESSION AUTHORIZATION;
+CREATE OPERATOR CLASS evil_unsorted_ops DEFAULT FOR TYPE evil_unsorted
+	USING hash AS OPERATOR 1 =, FUNCTION 1 evil_unsorted_hash(evil_unsorted);
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_analyzed (a evil_analyzed, u evil_unsorted);
+INSERT INTO alice_analyzed VALUES ('1', '1'), ('2', '2'), ('3', '2');
+ANALYZE alice_analyzed;
+CREATE STATISTICS alice_analyzed_stat ON (COALESCE(u, u))
+	FROM alice_analyzed;
+ANALYZE alice_analyzed (u);
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

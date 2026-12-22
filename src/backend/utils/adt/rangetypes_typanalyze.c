@@ -33,6 +33,16 @@
 #include "utils/rangetypes.h"
 #include "varatt.h"
 
+/* What compute_range_stats needs from the call to the typanalyze function */
+typedef struct RangeAnalyzeData
+{
+	TypeCacheEntry *typcache;	/* the range or multirange type */
+	FmgrInfo	flinfo;			/* copy of the typanalyze call's */
+} RangeAnalyzeData;
+
+static RangeAnalyzeData *make_range_analyze_data(FunctionCallInfo fcinfo,
+												 VacAttrStats *stats,
+												 TypeCacheEntry *typcache);
 static int	float8_qsort_cmp(const void *a1, const void *a2, void *arg);
 static int	range_bound_qsort_cmp(const void *a1, const void *a2, void *arg);
 static void compute_range_stats(VacAttrStats *stats,
@@ -55,7 +65,7 @@ range_typanalyze(PG_FUNCTION_ARGS)
 		stats->attstattarget = default_statistics_target;
 
 	stats->compute_stats = compute_range_stats;
-	stats->extra_data = typcache;
+	stats->extra_data = make_range_analyze_data(fcinfo, stats, typcache);
 	/* same as in std_typanalyze */
 	stats->minrows = 300 * stats->attstattarget;
 
@@ -81,11 +91,30 @@ multirange_typanalyze(PG_FUNCTION_ARGS)
 		stats->attstattarget = default_statistics_target;
 
 	stats->compute_stats = compute_range_stats;
-	stats->extra_data = typcache;
+	stats->extra_data = make_range_analyze_data(fcinfo, stats, typcache);
 	/* same as in std_typanalyze */
 	stats->minrows = 300 * stats->attstattarget;
 
 	PG_RETURN_BOOL(true);
+}
+
+/*
+ * Make what compute_range_stats needs from the typanalyze call.
+ *
+ * It runs after that call is over, and calls the subtype difference function
+ * on its behalf, so it needs to know what led to the call.
+ */
+static RangeAnalyzeData *
+make_range_analyze_data(FunctionCallInfo fcinfo, VacAttrStats *stats,
+						TypeCacheEntry *typcache)
+{
+	RangeAnalyzeData *data;
+
+	data = palloc_object(RangeAnalyzeData);
+	data->typcache = typcache;
+	fmgr_info_copy(&data->flinfo, fcinfo->flinfo, CurrentMemoryContext);
+
+	return data;
 }
 
 /*
@@ -125,8 +154,11 @@ static void
 compute_range_stats(VacAttrStats *stats, AnalyzeAttrFetchFunc fetchfunc,
 					int samplerows, double totalrows)
 {
-	TypeCacheEntry *typcache = (TypeCacheEntry *) stats->extra_data;
+	RangeAnalyzeData *data = (RangeAnalyzeData *) stats->extra_data;
+	TypeCacheEntry *typcache = data->typcache;
 	TypeCacheEntry *mltrng_typcache = NULL;
+
+	LOCAL_FCINFO(typanalyze_fcinfo, 0);
 	bool		has_subdiff;
 	int			null_cnt = 0;
 	int			non_null_cnt = 0;
@@ -149,6 +181,10 @@ compute_range_stats(VacAttrStats *stats, AnalyzeAttrFetchFunc fetchfunc,
 	else
 		Assert(typcache->typtype == TYPTYPE_RANGE);
 	has_subdiff = OidIsValid(typcache->rng_subdiff_finfo.fn_oid);
+
+	/* The subtype difference function is called for the typanalyze call. */
+	InitFunctionCallInfoData(*typanalyze_fcinfo, &data->flinfo, 0,
+							 InvalidOid, NULL, NULL);
 
 	/* Allocate memory to hold range bounds and lengths of the sample ranges. */
 	lowers = palloc_array(RangeBound, samplerows);
@@ -226,13 +262,10 @@ compute_range_stats(VacAttrStats *stats, AnalyzeAttrFetchFunc fetchfunc,
 				/*
 				 * For an ordinary range, use subdiff function between upper
 				 * and lower bound values.
-				 *
-				 * PROVENANCE-TODO: We are not in a function here, so the
-				 * chain goes no further than the type cache.  It should go to
-				 * the column being analyzed.
 				 */
 				length = range_call_subtype_diff(typcache, upper.val,
-												 lower.val, NULL);
+												 lower.val,
+												 typanalyze_fcinfo);
 			}
 			else
 			{

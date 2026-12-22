@@ -2539,6 +2539,7 @@ RWConflictData
 RWConflictPoolHeader
 RadixSortInfo
 Range
+RangeAnalyzeData
 RangeBound
 RangeBox
 RangeFunction

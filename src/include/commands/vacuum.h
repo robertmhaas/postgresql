@@ -129,6 +129,14 @@ typedef struct VacAttrStats
 	MemoryContext anl_context;	/* where to save long-lived data */
 
 	/*
+	 * What led to this data being analyzed: the relation whose column it is,
+	 * or the statistics object whose expression it is, on top of the chain of
+	 * the command.  NULL if that is not known.
+	 */
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+
+	/*
 	 * These fields must be filled in by the typanalyze routine, unless it
 	 * returns false.
 	 */
