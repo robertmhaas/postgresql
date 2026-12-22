@@ -201,6 +201,7 @@ MJExamineQuals(List *mergeclauses,
 		Oid			op_lefttype;
 		Oid			op_righttype;
 		Oid			sortfunc;
+		FmgrInfo	flinfo;
 
 		if (!IsA(qual, OpExpr))
 			elog(ERROR, "mergejoin clause is not an OpExpr");
@@ -243,7 +244,8 @@ MJExamineQuals(List *mergeclauses,
 		if (OidIsValid(sortfunc))
 		{
 			/* The sort support function can provide a comparator */
-			OidFunctionCall1(sortfunc, PointerGetDatum(&clause->ssup));
+			fmgr_info_system(sortfunc, &flinfo, PROVENANCE_SYSTEM_SORT);
+			FunctionCall1(&flinfo, PointerGetDatum(&clause->ssup));
 		}
 		if (clause->ssup.comparator == NULL)
 		{

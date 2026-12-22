@@ -1187,6 +1187,7 @@ _bt_allequalimage(Relation rel, bool debugmessage)
 		Oid			opcintype = rel->rd_opcintype[i];
 		Oid			collation = rel->rd_indcollation[i];
 		Oid			equalimageproc;
+		FmgrInfo	flinfo;
 
 		equalimageproc = get_opfamily_proc(opfamily, opcintype, opcintype,
 										   BTEQUALIMAGE_PROC);
@@ -1195,9 +1196,15 @@ _bt_allequalimage(Relation rel, bool debugmessage)
 		 * If there is no BTEQUALIMAGE_PROC then deduplication is assumed to
 		 * be unsafe.  Otherwise, actually call proc and see what it says.
 		 */
-		if (!OidIsValid(equalimageproc) ||
-			!DatumGetBool(OidFunctionCall1Coll(equalimageproc, collation,
-											   ObjectIdGetDatum(opcintype))))
+		if (!OidIsValid(equalimageproc))
+		{
+			allequalimage = false;
+			break;
+		}
+		fmgr_info_system(equalimageproc, &flinfo,
+						 PROVENANCE_SYSTEM_INDEX_AM);
+		if (!DatumGetBool(FunctionCall1Coll(&flinfo, collation,
+											ObjectIdGetDatum(opcintype))))
 		{
 			allequalimage = false;
 			break;

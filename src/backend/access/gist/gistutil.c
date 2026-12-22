@@ -1049,6 +1049,7 @@ gisttranslatecmptype(CompareType cmptype, Oid opfamily)
 {
 	Oid			funcid;
 	Datum		result;
+	FmgrInfo	flinfo;
 
 	/* Check whether the function is provided. */
 	funcid = get_opfamily_proc(opfamily, ANYOID, ANYOID, GIST_TRANSLATE_CMPTYPE_PROC);
@@ -1056,6 +1057,7 @@ gisttranslatecmptype(CompareType cmptype, Oid opfamily)
 		return InvalidStrategy;
 
 	/* Ask the translation function */
-	result = OidFunctionCall1Coll(funcid, InvalidOid, Int32GetDatum(cmptype));
+	fmgr_info_system(funcid, &flinfo, PROVENANCE_SYSTEM_INDEX_AM);
+	result = FunctionCall1(&flinfo, Int32GetDatum(cmptype));
 	return DatumGetUInt16(result);
 }

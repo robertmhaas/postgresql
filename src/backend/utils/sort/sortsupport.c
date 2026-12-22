@@ -95,6 +95,7 @@ static void
 FinishSortSupportFunction(Oid opfamily, Oid opcintype, SortSupport ssup)
 {
 	Oid			sortSupportFunction;
+	FmgrInfo	flinfo;
 
 	/* Look for a sort support function */
 	sortSupportFunction = get_opfamily_proc(opfamily, opcintype, opcintype,
@@ -105,7 +106,9 @@ FinishSortSupportFunction(Oid opfamily, Oid opcintype, SortSupport ssup)
 		 * The sort support function can provide a comparator, but it can also
 		 * choose not to so (e.g. based on the selected collation).
 		 */
-		OidFunctionCall1(sortSupportFunction, PointerGetDatum(ssup));
+		fmgr_info_system(sortSupportFunction, &flinfo,
+						 PROVENANCE_SYSTEM_SORT);
+		FunctionCall1(&flinfo, PointerGetDatum(ssup));
 	}
 
 	if (ssup->comparator == NULL)
@@ -188,6 +191,7 @@ PrepareSortSupportFromGistIndexRel(Relation indexRel, SortSupport ssup)
 	Oid			opfamily = indexRel->rd_opfamily[ssup->ssup_attno - 1];
 	Oid			opcintype = indexRel->rd_opcintype[ssup->ssup_attno - 1];
 	Oid			sortSupportFunction;
+	FmgrInfo	flinfo;
 
 	Assert(ssup->comparator == NULL);
 
@@ -204,5 +208,6 @@ PrepareSortSupportFromGistIndexRel(Relation indexRel, SortSupport ssup)
 	if (!OidIsValid(sortSupportFunction))
 		elog(ERROR, "missing support function %d(%u,%u) in opfamily %u",
 			 GIST_SORTSUPPORT_PROC, opcintype, opcintype, opfamily);
-	OidFunctionCall1(sortSupportFunction, PointerGetDatum(ssup));
+	fmgr_info_system(sortSupportFunction, &flinfo, PROVENANCE_SYSTEM_SORT);
+	FunctionCall1(&flinfo, PointerGetDatum(ssup));
 }

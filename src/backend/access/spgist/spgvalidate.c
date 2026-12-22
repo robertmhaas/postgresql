@@ -53,6 +53,7 @@ spgvalidate(Oid opclassoid)
 	ListCell   *lc;
 	spgConfigIn configIn;
 	spgConfigOut configOut;
+	FmgrInfo	flinfo;
 	Oid			configOutLefttype = InvalidOid;
 	Oid			configOutRighttype = InvalidOid;
 	Oid			configOutLeafType = InvalidOid;
@@ -106,9 +107,11 @@ spgvalidate(Oid opclassoid)
 				configIn.attType = procform->amproclefttype;
 				memset(&configOut, 0, sizeof(configOut));
 
-				OidFunctionCall2(procform->amproc,
-								 PointerGetDatum(&configIn),
-								 PointerGetDatum(&configOut));
+				fmgr_info_system(procform->amproc, &flinfo,
+								 PROVENANCE_SYSTEM_INDEX_AM);
+				FunctionCall2(&flinfo,
+							  PointerGetDatum(&configIn),
+							  PointerGetDatum(&configOut));
 
 				configOutLefttype = procform->amproclefttype;
 				configOutRighttype = procform->amprocrighttype;

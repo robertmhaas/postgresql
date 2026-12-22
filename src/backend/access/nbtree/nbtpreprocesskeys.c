@@ -1067,10 +1067,13 @@ _bt_compare_scankey_args(IndexScanDesc scan, ScanKey op,
 
 		if (RegProcedureIsValid(cmp_proc))
 		{
-			*result = DatumGetBool(OidFunctionCall2Coll(cmp_proc,
-														op->sk_collation,
-														leftarg->sk_argument,
-														rightarg->sk_argument));
+			FmgrInfo	flinfo;
+
+			fmgr_info_system(cmp_proc, &flinfo, PROVENANCE_SYSTEM_INDEX_AM);
+			*result = DatumGetBool(FunctionCall2Coll(&flinfo,
+													 op->sk_collation,
+													 leftarg->sk_argument,
+													 rightarg->sk_argument));
 			return true;
 		}
 	}

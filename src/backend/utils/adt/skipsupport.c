@@ -31,6 +31,7 @@ PrepareSkipSupportFromOpclass(Oid opfamily, Oid opcintype, bool reverse)
 {
 	Oid			skipSupportFunction;
 	SkipSupport sksup;
+	FmgrInfo	flinfo;
 
 	/* Look for a skip support function */
 	skipSupportFunction = get_opfamily_proc(opfamily, opcintype, opcintype,
@@ -39,7 +40,9 @@ PrepareSkipSupportFromOpclass(Oid opfamily, Oid opcintype, bool reverse)
 		return NULL;
 
 	sksup = palloc_object(SkipSupportData);
-	OidFunctionCall1(skipSupportFunction, PointerGetDatum(sksup));
+	fmgr_info_system(skipSupportFunction, &flinfo,
+					 PROVENANCE_SYSTEM_INDEX_AM);
+	FunctionCall1(&flinfo, PointerGetDatum(sksup));
 
 	if (reverse)
 	{

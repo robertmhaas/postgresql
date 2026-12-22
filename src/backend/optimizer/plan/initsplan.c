@@ -946,6 +946,7 @@ create_grouping_expr_infos(PlannerInfo *root)
 		TargetEntry *tle = get_sortgroupclause_tle(sgc, root->processed_tlist);
 		TypeCacheEntry *tce;
 		Oid			equalimageproc;
+		FmgrInfo	flinfo;
 
 		Assert(tle->ressortgroupref > 0);
 
@@ -983,10 +984,12 @@ create_grouping_expr_infos(PlannerInfo *root)
 		 * data type's default collation, to ensure that non-deterministic
 		 * collations are correctly handled.
 		 */
-		if (!OidIsValid(equalimageproc) ||
-			!DatumGetBool(OidFunctionCall1Coll(equalimageproc,
-											   exprCollation((Node *) tle->expr),
-											   ObjectIdGetDatum(tce->btree_opintype))))
+		if (!OidIsValid(equalimageproc))
+			return;
+		fmgr_info_system(equalimageproc, &flinfo, PROVENANCE_SYSTEM_PLANNER);
+		if (!DatumGetBool(FunctionCall1Coll(&flinfo,
+											exprCollation((Node *) tle->expr),
+											ObjectIdGetDatum(tce->btree_opintype))))
 			return;
 
 		exprs = lappend(exprs, tle->expr);

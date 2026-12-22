@@ -103,6 +103,7 @@ _hash_datum2hashkey_type(Relation rel, Datum key, Oid keytype)
 {
 	RegProcedure hash_proc;
 	Oid			collation;
+	FmgrInfo	flinfo;
 
 	/* XXX assumes index has only one attribute */
 	hash_proc = get_opfamily_proc(rel->rd_opfamily[0],
@@ -115,7 +116,9 @@ _hash_datum2hashkey_type(Relation rel, Datum key, Oid keytype)
 			 RelationGetRelationName(rel));
 	collation = rel->rd_indcollation[0];
 
-	return DatumGetUInt32(OidFunctionCall1Coll(hash_proc, collation, key));
+	fmgr_info_system(hash_proc, &flinfo, PROVENANCE_SYSTEM_INDEX_AM);
+
+	return DatumGetUInt32(FunctionCall1Coll(&flinfo, collation, key));
 }
 
 /*

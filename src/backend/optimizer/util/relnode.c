@@ -3014,6 +3014,7 @@ init_grouping_targets(PlannerInfo *root, RelOptInfo *rel,
 			SortGroupClause *sgc;
 			TypeCacheEntry *tce;
 			Oid			equalimageproc;
+			FmgrInfo	flinfo;
 
 			/*
 			 * But first, check if equality implies image equality for this
@@ -3038,10 +3039,13 @@ init_grouping_targets(PlannerInfo *root, RelOptInfo *rel,
 			 * rather than the data type's default collation, to ensure that
 			 * non-deterministic collations are correctly handled.
 			 */
-			if (!OidIsValid(equalimageproc) ||
-				!DatumGetBool(OidFunctionCall1Coll(equalimageproc,
-												   exprCollation((Node *) expr),
-												   ObjectIdGetDatum(tce->btree_opintype))))
+			if (!OidIsValid(equalimageproc))
+				return false;
+			fmgr_info_system(equalimageproc, &flinfo,
+							 PROVENANCE_SYSTEM_PLANNER);
+			if (!DatumGetBool(FunctionCall1Coll(&flinfo,
+												exprCollation((Node *) expr),
+												ObjectIdGetDatum(tce->btree_opintype))))
 				return false;
 
 			/* Create the SortGroupClause. */
