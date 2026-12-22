@@ -143,6 +143,7 @@ static Expr *domainAddCheckConstraint(Oid domainOid, Oid domainNamespace,
 									  int typMod, Constraint *constr,
 									  const char *domainName,
 									  ObjectAddress *constrAddr,
+									  bool is_readd,
 									  Provenances *provenances);
 static Node *replace_domain_constraint_value(ParseState *pstate,
 											 ColumnRef *cref);
@@ -1059,6 +1060,15 @@ DefineDomain(ParseState *pstate, CreateDomainStmt *stmt)
 		}
 	}
 
+	/*
+	 * The below call to TypeCreate() calls GenerateTypeDependencies(), which
+	 * adds the dependencies on types.  We are responsible for checking USAGE.
+	 */
+	if (defaultValueBin)
+		CheckUsageOnTypesInExpr(stringToNode(defaultValueBin,
+											 PI_NEVER_EXECUTED),
+								NIL, GetUserId());
+
 	/* Allocate OID for array type */
 	domainArrayOid = AssignTypeArrayOid();
 
@@ -1156,7 +1166,7 @@ DefineDomain(ParseState *pstate, CreateDomainStmt *stmt)
 			case CONSTR_CHECK:
 				domainAddCheckConstraint(address.objectId, domainNamespace,
 										 basetypeoid, basetypeMod,
-										 constr, domainName, NULL,
+										 constr, domainName, NULL, false,
 										 pstate->p_provenances);
 				break;
 
@@ -1530,6 +1540,10 @@ DefineRange(ParseState *pstate, CreateRangeStmt *stmt)
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
 				 errmsg("range subtype cannot be %s",
 						format_type_be(rangeSubtype))));
+
+	aclresult = object_aclcheck(TypeRelationId, rangeSubtype, GetUserId(), ACL_USAGE);
+	if (aclresult != ACLCHECK_OK)
+		aclcheck_error_type(aclresult, rangeSubtype);
 
 	/* Identify subopclass */
 	rangeSubOpclass = findRangeSubOpclass(rangeSubOpclassName, rangeSubtype);
@@ -2727,6 +2741,12 @@ AlterDomainDefault(ParseState *pstate, List *names, Node *defaultRaw)
 		else
 		{
 			/*
+			 * The below call to GenerateTypeDependencies() creates the
+			 * dependencies on types.  We are responsible for checking USAGE.
+			 */
+			CheckUsageOnTypesInExpr(defaultExpr, NIL, GetUserId());
+
+			/*
 			 * Expression must be stored as a nodeToString result, but we also
 			 * require a valid textual representation (mainly to make life
 			 * easier for pg_dump).
@@ -2984,6 +3004,7 @@ AlterDomainDropConstraint(List *names, const char *constrName,
 ObjectAddress
 AlterDomainAddConstraint(List *names, Node *newConstraint,
 						 ObjectAddress *constrAddr,
+						 bool is_readd,
 						 Provenances *provenances)
 {
 	TypeName   *typename;
@@ -3029,7 +3050,7 @@ AlterDomainAddConstraint(List *names, Node *newConstraint,
 		expr = domainAddCheckConstraint(domainoid, typTup->typnamespace,
 										typTup->typbasetype, typTup->typtypmod,
 										constr, NameStr(typTup->typname),
-										constrAddr, provenances);
+										constrAddr, is_readd, provenances);
 
 
 		/*
@@ -3590,6 +3611,7 @@ static Expr *
 domainAddCheckConstraint(Oid domainOid, Oid domainNamespace, Oid baseTypeOid,
 						 int typMod, Constraint *constr,
 						 const char *domainName, ObjectAddress *constrAddr,
+						 bool is_readd,
 						 Provenances *provenances)
 {
 	Node	   *expr;
@@ -3654,6 +3676,13 @@ domainAddCheckConstraint(Oid domainOid, Oid domainNamespace, Oid baseTypeOid,
 	 * Fix up collation information.
 	 */
 	assign_expr_collations(pstate, expr);
+
+	/*
+	 * The below call to CreateConstraintEntry() creates the dependencies on
+	 * types.  We are responsible for checking USAGE.
+	 */
+	if (!is_readd)
+		CheckUsageOnTypesInExpr(expr, NIL, GetUserId());
 
 	/*
 	 * Domains don't allow variables (this is probably dead code now that

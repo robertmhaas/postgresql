@@ -1382,6 +1382,7 @@ ProcessUtilitySlow(ParseState *pstate,
 								AlterDomainAddConstraint(stmt->typeName,
 														 stmt->def,
 														 &secondaryObject,
+														 false,
 														 pstate->p_provenances);
 							break;
 						case AD_DropConstraint:

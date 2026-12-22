@@ -38,6 +38,7 @@ extern ObjectAddress AlterDomainDefault(ParseState *pstate,
 extern ObjectAddress AlterDomainNotNull(List *names, bool notNull);
 extern ObjectAddress AlterDomainAddConstraint(List *names, Node *newConstraint,
 											  ObjectAddress *constrAddr,
+											  bool is_readd,
 											  struct Provenances *provenances);
 extern ObjectAddress AlterDomainValidateConstraint(List *names,
 												   const char *constrName,
