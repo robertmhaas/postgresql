@@ -729,7 +729,7 @@ static void ATPostAlterTypeParse(Relation rel, Oid refRelId,
 								 Oid ownerId,
 								 Provenances *provenances,
 								 ProvenanceIndex provenance_index,
-								 char *cmd, List **wqueue,
+								 const char *cmdstring, List **wqueue,
 								 LOCKMODE lockmode, bool rewrite);
 static void RebuildConstraintComment(AlteredTableInfo *tab, AlterTablePass pass,
 									 Oid objid, Relation rel, List *domname,
@@ -16698,7 +16698,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 static void
 ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
 					 Provenances *provenances,
-					 ProvenanceIndex provenance_index, char *cmd,
+					 ProvenanceIndex provenance_index, const char *cmdstring,
 					 List **wqueue, LOCKMODE lockmode, bool rewrite)
 {
 	Oid			oldRelId = RelationGetRelid(rel);
@@ -16713,7 +16713,7 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
 	 * parse_analyze_*() or the rewriter, but instead we need to pass them
 	 * through parse_utilcmd.c to make them ready for execution.
 	 */
-	raw_parsetree_list = raw_parser(cmd, RAW_PARSE_DEFAULT);
+	raw_parsetree_list = raw_parser(cmdstring, RAW_PARSE_DEFAULT);
 	querytree_list = NIL;
 	foreach(list_item, raw_parsetree_list)
 	{
@@ -16724,7 +16724,7 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
 			querytree_list = lappend(querytree_list,
 									 transformIndexStmt(oldRelId,
 														(IndexStmt *) stmt,
-														cmd,
+														cmdstring,
 														provenances,
 														provenance_index));
 		else if (IsA(stmt, AlterTableStmt))
@@ -16734,7 +16734,7 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Oid ownerId,
 
 			stmt = (Node *) transformAlterTableStmt(oldRelId,
 													(AlterTableStmt *) stmt,
-													cmd,
+													cmdstring,
 													&beforeStmts,
 													&afterStmts,
 													provenances,
