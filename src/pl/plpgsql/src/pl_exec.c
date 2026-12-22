@@ -8878,8 +8878,12 @@ exec_check_rw_parameter(PLpgSQL_expr *expr, int paramid)
 		 */
 		fargs = list_make2(sbsref->refexpr, sbsref->refassgnexpr);
 
-		/* PROVENANCE-TODO: a SubscriptingRef has no index of its own */
-		pidx = 0;
+		/*
+		 * A SubscriptingRef has no index of its own: the expression asked for
+		 * the container type, and the type names the function.
+		 */
+		pidx = ProvenanceForType(provenances, sbsref->refcontainertype,
+								 get_typowner(sbsref->refcontainertype), 0);
 	}
 	else
 		return;
