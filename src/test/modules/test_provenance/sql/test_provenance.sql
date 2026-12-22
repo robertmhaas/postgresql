@@ -2083,6 +2083,20 @@ RESET debug_parallel_query;
 RESET SESSION AUTHORIZATION;
 
 --
+-- REFRESH MATERIALIZED VIEW CONCURRENTLY, run by the superuser on fantastic's
+-- materialized view, compares the old rows with the new ones using the
+-- equality operator of the view's unique index.  The column's type is evil's.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_concurrent_source (v evil_int);
+INSERT INTO fantastic_concurrent_source VALUES ('1'), ('2');
+CREATE MATERIALIZED VIEW fantastic_concurrent AS
+	SELECT v FROM fantastic_concurrent_source;
+CREATE UNIQUE INDEX fantastic_concurrent_idx ON fantastic_concurrent (v);
+RESET SESSION AUTHORIZATION;
+REFRESH MATERIALIZED VIEW CONCURRENTLY fantastic_concurrent;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

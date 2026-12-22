@@ -633,9 +633,18 @@ refresh_by_match_merge(Oid matviewOid, Oid tempOid, Oid relowner,
 	ListCell   *indexoidscan;
 	int16		relnatts;
 	Oid		   *opUsedForQual;
+	ProvenanceIndex pidx;
 
 	initStringInfo(&querybuf);
 	matviewRel = table_open(matviewOid, NoLock);
+
+	/*
+	 * The queries we run here are for the materialized view, and its indexes
+	 * decide which operators they use.
+	 */
+	pidx = ProvenanceForMaterializedView(provenances, matviewRel, 0);
+	provenances = InitProvenances(provenances, pidx);
+
 	matviewname = quote_qualified_identifier(get_namespace_name(RelationGetNamespace(matviewRel)),
 											 RelationGetRelationName(matviewRel));
 	tempRel = table_open(tempOid, NoLock);

@@ -3184,6 +3184,30 @@ PL/pgSQL function wonderful_parallel() line 1 at RETURN QUERY
 RESET debug_parallel_query;
 RESET SESSION AUTHORIZATION;
 --
+-- REFRESH MATERIALIZED VIEW CONCURRENTLY, run by the superuser on fantastic's
+-- materialized view, compares the old rows with the new ones using the
+-- equality operator of the view's unique index.  The column's type is evil's.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_concurrent_source (v evil_int);
+INSERT INTO fantastic_concurrent_source VALUES ('1'), ('2');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_concurrent_source VALUES ('1'), ('2');
+                                                        ^
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_concurrent_source VALUES ('1'), ('2');
+                                                               ^
+CREATE MATERIALIZED VIEW fantastic_concurrent AS
+	SELECT v FROM fantastic_concurrent_source;
+CREATE UNIQUE INDEX fantastic_concurrent_idx ON fantastic_concurrent (v);
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
+RESET SESSION AUTHORIZATION;
+REFRESH MATERIALIZED VIEW CONCURRENTLY fantastic_concurrent;
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser)
+NOTICE:  evil_int_eq: operator prov.=(prov.evil_int,prov.evil_int) (role: regress_evil) <- materialized view prov.fantastic_concurrent (role: regress_fantastic) <- session (bootstrap superuser)
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3270,7 +3294,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 225 other objects
+NOTICE:  drop cascades to 227 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3371,6 +3395,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 125 other objects (see server log for list)
+and 127 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

@@ -378,6 +378,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 #define ProvenanceForIndexPredicate(provenances, rel, pidx) \
 	GetProvenance((provenances), PROVENANCE_INDEX_PREDICATE, \
 				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
+#define ProvenanceForMaterializedView(provenances, rel, pidx) \
+	GetProvenance((provenances), PROVENANCE_MATERIALIZED_VIEW, \
+				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
 #define ProvenanceForOpclass(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_OPCLASS, \
 				  (oid), (owner), (pidx))
