@@ -666,6 +666,13 @@ typedef struct ResultRelInfo
 	struct ResultRelInfo *ri_RootResultRelInfo;
 	TupleTableSlot *ri_PartitionTupleSlot;
 
+	/*
+	 * For a partition found by tuple routing, which has no range table entry,
+	 * the provenance index for the parents that led to it.
+	 */
+	bool		ri_ProvenanceIndexValid;
+	ProvenanceIndex ri_ProvenanceIndex;
+
 	/* for use by copyfrom.c when performing multi-inserts */
 	struct CopyMultiInsertBuffer *ri_CopyMultiInsertBuffer;
 

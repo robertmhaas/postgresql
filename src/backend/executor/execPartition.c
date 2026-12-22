@@ -151,6 +151,7 @@ typedef struct PartitionDispatchData
 	PartitionDesc partdesc;
 	TupleTableSlot *tupslot;
 	AttrMap    *tupmap;
+	ProvenanceIndex pidx;		/* what brought reldesc into the query */
 	int			indexes[FLEXIBLE_ARRAY_MEMBER];
 }			PartitionDispatchData;
 
@@ -174,7 +175,6 @@ static PartitionDispatch ExecInitPartitionDispatchInfo(EState *estate,
 static void FormPartitionKeyDatum(PartitionDispatch pd,
 								  TupleTableSlot *slot,
 								  EState *estate,
-								  ResultRelInfo *rootResultRelInfo,
 								  Datum *values,
 								  bool *isnull);
 static int	get_partition_for_tuple(PartitionDispatch pd, const Datum *values,
@@ -298,6 +298,7 @@ ExecFindPartition(ModifyTableState *mtstate,
 
 	/* start with the root partitioned table */
 	dispatch = pd[0];
+	dispatch->pidx = ExecGetResultRelProvenance(rootResultRelInfo, estate);
 	while (dispatch != NULL)
 	{
 		int			partidx = -1;
@@ -317,8 +318,7 @@ ExecFindPartition(ModifyTableState *mtstate,
 		 * So update ecxt_scantuple accordingly.
 		 */
 		ecxt->ecxt_scantuple = slot;
-		FormPartitionKeyDatum(dispatch, slot, estate, rootResultRelInfo,
-							  values, isnull);
+		FormPartitionKeyDatum(dispatch, slot, estate, values, isnull);
 
 		/*
 		 * If this partitioned table has no partitions or no partition for
@@ -328,14 +328,11 @@ ExecFindPartition(ModifyTableState *mtstate,
 			(partidx = get_partition_for_tuple(dispatch, values, isnull)) < 0)
 		{
 			char	   *val_desc;
-			ProvenanceIndex pidx;
 
-			/* The row was to go into the table the query names. */
-			pidx = ExecGetResultRelProvenance(rootResultRelInfo, estate);
 			val_desc = ExecBuildSlotPartitionKeyDescription(rel,
 															values, isnull, 64,
 															estate->es_provenances,
-															pidx);
+															dispatch->pidx);
 			Assert(OidIsValid(RelationGetRelid(rel)));
 			ereport(ERROR,
 					(errcode(ERRCODE_CHECK_VIOLATION),
@@ -600,6 +597,12 @@ ExecInitPartitionInfo(ModifyTableState *mtstate, EState *estate,
 					  0,
 					  rootResultRelInfo,
 					  estate->es_instrument);
+
+	/* The partition is in the query because of its parent. */
+	leaf_part_rri->ri_ProvenanceIndex =
+		ProvenanceForInheritanceParent(estate->es_provenances,
+									   dispatch->reldesc, dispatch->pidx);
+	leaf_part_rri->ri_ProvenanceIndexValid = true;
 
 	/*
 	 * Verify result relation is a valid target for an INSERT.  An UPDATE of a
@@ -1349,12 +1352,20 @@ ExecInitPartitionDispatchInfo(EState *estate,
 												  false);
 		pd->tupslot = pd->tupmap ?
 			MakeSingleTupleTableSlot(tupdesc, &TTSOpsVirtual) : NULL;
+
+		/* This table is in the query because of its parent. */
+		pd->pidx = ProvenanceForInheritanceParent(estate->es_provenances,
+												  parent_pd->reldesc,
+												  parent_pd->pidx);
 	}
 	else
 	{
 		/* Not required for the root partitioned table */
 		pd->tupmap = NULL;
 		pd->tupslot = NULL;
+
+		/* ExecFindPartition will say what brought the root into the query. */
+		pd->pidx = 0;
 	}
 
 	/*
@@ -1398,6 +1409,8 @@ ExecInitPartitionDispatchInfo(EState *estate,
 		ResultRelInfo *rri = makeNode(ResultRelInfo);
 
 		InitResultRelInfo(rri, rel, 0, rootResultRelInfo, 0);
+		rri->ri_ProvenanceIndex = pd->pidx;
+		rri->ri_ProvenanceIndexValid = true;
 		proute->nonleaf_partitions[dispatchidx] = rri;
 	}
 	else
@@ -1478,8 +1491,6 @@ ExecCleanupTupleRouting(ModifyTableState *mtstate,
  *	slot			Heap tuple from which to extract partition key
  *	estate			executor state for evaluating any partition key
  *					expressions (must be non-NULL)
- *	rootResultRelInfo	the table that the tuple is being routed from, as
- *					the query named it
  *	values			Array of partition key Datums (output area)
  *	isnull			Array of is-null indicators (output area)
  *
@@ -1491,7 +1502,6 @@ static void
 FormPartitionKeyDatum(PartitionDispatch pd,
 					  TupleTableSlot *slot,
 					  EState *estate,
-					  ResultRelInfo *rootResultRelInfo,
 					  Datum *values,
 					  bool *isnull)
 {
@@ -1518,12 +1528,10 @@ FormPartitionKeyDatum(PartitionDispatch pd,
 		if (kept != NULL)
 		{
 			MemoryContext oldcxt = MemoryContextSwitchTo(estate->es_query_cxt);
-			ProvenanceIndex pidx;
 
-			pidx = ExecGetResultRelProvenance(rootResultRelInfo, estate);
 			provenances = InitProvenancesFromCache(kept,
 												   estate->es_provenances,
-												   pidx);
+												   pd->pidx);
 			MemoryContextSwitchTo(oldcxt);
 		}
 		pd->keystate = ExecPrepareExprListWithProvenances(pd->key->partexprs,

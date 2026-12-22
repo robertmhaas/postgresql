@@ -1530,8 +1530,8 @@ RESET SESSION AUTHORIZATION;
 -- A child table inherits fantastic's CHECK constraint and column default.
 -- alice inserts into the child, and updates it through the parent.
 -- Then the child is given to wonderful, and alice updates it through the
--- parent again: the chain names the child's owner, and does not say that
--- fantastic's table is what led there.
+-- parent again: the chain names the child's owner, and fantastic's table
+-- as what led there.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_parent (a int4 CHECK (evil_f(a) > 0),
@@ -2406,6 +2406,31 @@ MERGE INTO fantastic_stored t USING (SELECT 1 AS a) s ON t.a = s.a
 	WHEN MATCHED THEN UPDATE SET n = 13, d = 14;
 INSERT INTO fantastic_stored (a, n, d)
 	VALUES (3, 5::evil_num, 6::evil_null_domain);
+RESET SESSION AUTHORIZATION;
+
+--
+-- Partitions of partitions, each level with a different owner.  Whether a
+-- row is routed to the leaf or the planner adds the leaf to the query, what
+-- the leaf's constraint and the middle table's partition key do is there
+-- because of each table above them.  The last INSERT finds no partition in
+-- the middle table.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_routed (a int4, b int4) PARTITION BY LIST (a);
+CREATE TABLE fantastic_routed_middle PARTITION OF fantastic_routed
+	FOR VALUES IN (1, 2) PARTITION BY LIST (evil_immutable(b));
+CREATE TABLE fantastic_routed_leaf PARTITION OF fantastic_routed_middle
+	FOR VALUES IN (1);
+ALTER TABLE fantastic_routed_leaf ADD CHECK (evil_f(a) > 0);
+GRANT ALL ON fantastic_routed TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_routed_middle OWNER TO regress_wonderful;
+ALTER TABLE fantastic_routed_leaf OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_routed VALUES (1, 1);
+UPDATE fantastic_routed SET a = 2;
+SELECT count(*) FROM fantastic_routed WHERE b = 1;
+INSERT INTO fantastic_routed VALUES (1, 3);
 RESET SESSION AUTHORIZATION;
 
 --

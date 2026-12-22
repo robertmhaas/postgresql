@@ -96,6 +96,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_INDEX_DEFINITION,	/* for ALTER TABLE, recreating an index */
 	PROVENANCE_INDEX_EXPRESSION,	/* pg_index.indxexprs */
 	PROVENANCE_INDEX_PREDICATE, /* pg_index.indpred */
+	PROVENANCE_INHERITANCE_PARENT,	/* pg_inherits.inhparent */
 	PROVENANCE_MATERIALIZED_VIEW,	/* pg_class with RELKIND_MATVIEW */
 	PROVENANCE_OPCLASS,			/* pg_opclass */
 	PROVENANCE_OPERATOR,		/* pg_operator */
@@ -377,6 +378,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
 #define ProvenanceForIndexPredicate(provenances, rel, pidx) \
 	GetProvenance((provenances), PROVENANCE_INDEX_PREDICATE, \
+				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
+#define ProvenanceForInheritanceParent(provenances, rel, pidx) \
+	GetProvenance((provenances), PROVENANCE_INHERITANCE_PARENT, \
 				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
 #define ProvenanceForMaterializedView(provenances, rel, pidx) \
 	GetProvenance((provenances), PROVENANCE_MATERIALIZED_VIEW, \

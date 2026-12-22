@@ -498,6 +498,12 @@ expand_single_inheritance_child(PlannerInfo *root, RangeTblEntry *parentrte,
 	/* No permission checking for child RTEs. */
 	childrte->perminfoindex = 0;
 
+	/* A child is in the query because of its parent. */
+	if (childOID != parentOID)
+		childrte->pidx = ProvenanceForInheritanceParent(root->glob->provenances,
+														parentrel,
+														parentrte->pidx);
+
 	/* Link not-yet-fully-filled child RTE into data structures */
 	parse->rtable = lappend(parse->rtable, childrte);
 	childRTindex = list_length(parse->rtable);

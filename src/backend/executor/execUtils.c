@@ -1530,17 +1530,25 @@ ExecGetResultRelCheckAsUser(ResultRelInfo *relInfo, EState *estate)
  *		Returns the provenance index for whatever brought the passed-in
  *		result relation into the query
  *
- * As for permissions, a child table is there because of its root parent.
+ * A child table that the planner added has a range table entry that says
+ * which parents it is there because of.  A partition found by tuple routing
+ * has none, and tuple routing says which parents led to it.
  */
 ProvenanceIndex
 ExecGetResultRelProvenance(ResultRelInfo *relInfo, EState *estate)
 {
-	Index		rti;
+	Index		rti = relInfo->ri_RangeTableIndex;
+	ResultRelInfo *rootRelInfo = relInfo->ri_RootResultRelInfo;
+	ProvenanceIndex pidx;
 
-	if (relInfo->ri_RootResultRelInfo)
-		rti = relInfo->ri_RootResultRelInfo->ri_RangeTableIndex;
-	else
-		rti = relInfo->ri_RangeTableIndex;
+	if (rti != 0)
+		return exec_rt_fetch(rti, estate)->pidx;
+
+	if (relInfo->ri_ProvenanceIndexValid)
+		return relInfo->ri_ProvenanceIndex;
+
+	if (rootRelInfo != NULL)
+		rti = rootRelInfo->ri_RangeTableIndex;
 
 	/*
 	 * PROVENANCE-TODO: With no range table entry, this ResultRelInfo was
@@ -1550,5 +1558,8 @@ ExecGetResultRelProvenance(ResultRelInfo *relInfo, EState *estate)
 	if (rti == 0)
 		return 0;
 
-	return exec_rt_fetch(rti, estate)->pidx;
+	pidx = exec_rt_fetch(rti, estate)->pidx;
+
+	return ProvenanceForInheritanceParent(estate->es_provenances,
+										  rootRelInfo->ri_RelationDesc, pidx);
 }

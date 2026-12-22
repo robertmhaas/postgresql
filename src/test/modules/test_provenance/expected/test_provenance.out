@@ -1773,9 +1773,9 @@ SELECT a FROM wonderful_part1_view WHERE b = 4;
 (1 row)
 
 UPDATE fantastic_parted SET a = a + 10 WHERE b = 1;
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- parent table fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_alice)
 SELECT * FROM fantastic_parted WHERE evil_immutable(a) = 2;
 NOTICE:  evil_immutable: session (role: regress_alice)
@@ -2355,8 +2355,8 @@ RESET SESSION AUTHORIZATION;
 -- A child table inherits fantastic's CHECK constraint and column default.
 -- alice inserts into the child, and updates it through the parent.
 -- Then the child is given to wonderful, and alice updates it through the
--- parent again: the chain names the child's owner, and does not say that
--- fantastic's table is what led there.
+-- parent again: the chain names the child's owner, and fantastic's table
+-- as what led there.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_parent (a int4 CHECK (evil_f(a) > 0),
@@ -2369,12 +2369,12 @@ INSERT INTO fantastic_child (a) VALUES (1);
 NOTICE:  evil_f: default value for column b of table fantastic_child (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_fantastic) <- session (role: regress_alice)
 UPDATE fantastic_parent SET a = 2;
-NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_fantastic) <- parent table fantastic_parent (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 ALTER TABLE fantastic_child OWNER TO regress_wonderful;
 SET SESSION AUTHORIZATION regress_alice;
 UPDATE fantastic_parent SET a = 3;
-NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_wonderful) <- parent table fantastic_parent (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- COPY FROM fills in fantastic's column default, and filters rows with a
@@ -2855,7 +2855,7 @@ CREATE TABLE fantastic_merge1 PARTITION OF fantastic_merge
 CREATE TABLE fantastic_merge2 PARTITION OF fantastic_merge
 	FOR VALUES FROM (10) TO (20);
 INSERT INTO fantastic_merge VALUES (5);
-NOTICE:  evil_f: constraint fantastic_merge_check on table fantastic_merge1 (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_f: constraint fantastic_merge_check on table fantastic_merge1 (role: regress_fantastic) <- parent table fantastic_merge (role: regress_fantastic) <- session (role: regress_fantastic)
 RESET SESSION AUTHORIZATION;
 ALTER TABLE fantastic_merge
 	MERGE PARTITIONS (fantastic_merge1, fantastic_merge2)
@@ -3789,6 +3789,42 @@ NOTICE:  evil_num_cast: cast from integer to evil_num (no role) <- session (role
 NOTICE:  evil_f: constraint evil_null_domain_check (role: regress_evil) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- Partitions of partitions, each level with a different owner.  Whether a
+-- row is routed to the leaf or the planner adds the leaf to the query, what
+-- the leaf's constraint and the middle table's partition key do is there
+-- because of each table above them.  The last INSERT finds no partition in
+-- the middle table.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_routed (a int4, b int4) PARTITION BY LIST (a);
+CREATE TABLE fantastic_routed_middle PARTITION OF fantastic_routed
+	FOR VALUES IN (1, 2) PARTITION BY LIST (evil_immutable(b));
+CREATE TABLE fantastic_routed_leaf PARTITION OF fantastic_routed_middle
+	FOR VALUES IN (1);
+ALTER TABLE fantastic_routed_leaf ADD CHECK (evil_f(a) > 0);
+GRANT ALL ON fantastic_routed TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_routed_middle OWNER TO regress_wonderful;
+ALTER TABLE fantastic_routed_leaf OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_routed VALUES (1, 1);
+NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint fantastic_routed_leaf_a_check on table fantastic_routed_leaf (role: regress_evil) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+UPDATE fantastic_routed SET a = 2;
+NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint fantastic_routed_leaf_a_check on table fantastic_routed_leaf (role: regress_evil) <- parent table fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+SELECT count(*) FROM fantastic_routed WHERE b = 1;
+ count 
+-------
+     1
+(1 row)
+
+INSERT INTO fantastic_routed VALUES (1, 3);
+NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress_wonderful) <- parent table fantastic_routed (role: regress_fantastic) <- session (role: regress_alice)
+ERROR:  no partition of relation "fantastic_routed_middle" found for row
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3895,6 +3931,7 @@ SELECT describe_kinds();
  index with OID 1                        +
  index expressions on relation with OID 1+
  index predicate of relation with OID 1  +
+ parent table with OID 1                 +
  materialized view with OID 1            +
  operator class with OID 1               +
  operator with OID 1                     +
@@ -3926,7 +3963,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 275 other objects
+NOTICE:  drop cascades to 276 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4027,6 +4064,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 175 other objects (see server log for list)
+and 176 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

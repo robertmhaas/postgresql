@@ -1211,6 +1211,7 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_INDEX_DEFINITION:
 		case PROVENANCE_INDEX_EXPRESSION:
 		case PROVENANCE_INDEX_PREDICATE:
+		case PROVENANCE_INHERITANCE_PARENT:
 		case PROVENANCE_MATERIALIZED_VIEW:
 		case PROVENANCE_PARTITION_KEY:
 		case PROVENANCE_PROPERTY_GRAPH:
@@ -1276,6 +1277,9 @@ DescribeRelationProvenance(ProvenanceKind kind, Oid object_id)
 			case PROVENANCE_INDEX_PREDICATE:
 				return psprintf(_("index predicate of relation with OID %u"),
 								object_id);
+			case PROVENANCE_INHERITANCE_PARENT:
+				return psprintf(_("parent table with OID %u"),
+								object_id);
 			case PROVENANCE_MATERIALIZED_VIEW:
 				return psprintf(_("materialized view with OID %u"),
 								object_id);
@@ -1316,6 +1320,8 @@ DescribeRelationProvenance(ProvenanceKind kind, Oid object_id)
 			return psprintf(_("index expressions on %s"), relname);
 		case PROVENANCE_INDEX_PREDICATE:
 			return psprintf(_("index predicate of %s"), relname);
+		case PROVENANCE_INHERITANCE_PARENT:
+			return psprintf(_("parent table %s"), relname);
 		case PROVENANCE_MATERIALIZED_VIEW:
 			return psprintf(_("materialized view %s"), relname);
 		case PROVENANCE_PARTITION_KEY:
