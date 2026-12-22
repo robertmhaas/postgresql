@@ -4943,7 +4943,7 @@ transformPartitionBound(ParseState *pstate, Relation parent,
 			colname = deparse_expression((Node *) linitial(partexprs),
 										 deparse_context_for(RelationGetRelationName(parent),
 															 RelationGetRelid(parent)),
-										 false, false);
+										 false, false, pstate->p_provenances);
 		/* Need its type data too */
 		coltype = get_partition_col_typid(key, 0);
 		coltypmod = get_partition_col_typmod(key, 0);
@@ -5095,7 +5095,8 @@ transformPartitionRangeBounds(ParseState *pstate, List *blist,
 				colname = deparse_expression((Node *) list_nth(partexprs, j),
 											 deparse_context_for(RelationGetRelationName(parent),
 																 RelationGetRelid(parent)),
-											 false, false);
+											 false, false,
+											 pstate->p_provenances);
 				++j;
 			}
 

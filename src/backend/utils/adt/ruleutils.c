@@ -131,6 +131,8 @@ typedef struct
 	bool		varInOrderBy;	/* deparsing simple Var in ORDER BY? */
 	Bitmapset  *appendparents;	/* if not null, map child Vars of these relids
 								 * back to the parent rel */
+	Provenances *provenances;	/* what led to the deparsing, from its root;
+								 * NULL if we were not told */
 } deparse_context;
 
 /*
@@ -355,35 +357,49 @@ bool		quote_all_identifiers = false;
  */
 static char *deparse_expression_pretty(Node *expr, List *dpcontext,
 									   bool forceprefix, bool showimplicit,
-									   int prettyFlags, int startIndent);
+									   int prettyFlags, int startIndent,
+									   Provenances *provenances);
 static char *pg_get_viewdef_worker(Oid viewoid,
 								   int prettyFlags, int wrapColumn,
-								   FunctionCallInfo fcinfo);
-static char *pg_get_triggerdef_worker(Oid trigid, bool pretty);
+								   FunctionCallInfo fcinfo,
+								   Provenances *provenances);
+static char *pg_get_triggerdef_worker(Oid trigid, bool pretty,
+									  Provenances *provenances);
 static int	decompile_column_index_array(Datum column_index_array, Oid relId,
 										 bool withPeriod, StringInfo buf);
 static char *pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
-								   FunctionCallInfo fcinfo);
+								   FunctionCallInfo fcinfo,
+								   Provenances *provenances);
 static char *pg_get_indexdef_worker(Oid indexrelid, int colno,
 									const Oid *excludeOps,
 									bool attrsOnly, bool keysOnly,
 									bool showTblSpc, bool inherits,
-									int prettyFlags, bool missing_ok);
-static void make_propgraphdef_elements(StringInfo buf, Oid pgrelid, char pgekind);
-static void make_propgraphdef_labels(StringInfo buf, Oid elid, const char *elalias, Oid elrelid);
-static void make_propgraphdef_properties(StringInfo buf, Oid ellabelid, Oid elrelid);
+									int prettyFlags, bool missing_ok,
+									Provenances *provenances);
+static void make_propgraphdef_elements(StringInfo buf, Oid pgrelid, char pgekind,
+									   Provenances *provenances);
+static void make_propgraphdef_labels(StringInfo buf, Oid elid, const char *elalias, Oid elrelid,
+									 Provenances *provenances);
+static void make_propgraphdef_properties(StringInfo buf, Oid ellabelid, Oid elrelid,
+										 Provenances *provenances);
 static char *pg_get_statisticsobj_worker(Oid statextid, bool columns_only,
-										 bool missing_ok);
+										 bool missing_ok,
+										 Provenances *provenances);
 static char *pg_get_partkeydef_worker(Oid relid, int prettyFlags,
-									  bool attrsOnly, bool missing_ok);
+									  bool attrsOnly, bool missing_ok,
+									  Provenances *provenances);
 static char *pg_get_constraintdef_worker(Oid constraintId, bool fullCommand,
-										 int prettyFlags, bool missing_ok);
-static text *pg_get_expr_worker(text *expr, Oid relid, int prettyFlags);
+										 int prettyFlags, bool missing_ok,
+										 Provenances *provenances);
+static text *pg_get_expr_worker(text *expr, Oid relid, int prettyFlags,
+								Provenances *provenances);
 static int	print_function_arguments(StringInfo buf, HeapTuple proctup,
-									 bool print_table_args, bool print_defaults);
+									 bool print_table_args, bool print_defaults,
+									 Provenances *provenances);
 static void print_function_rettype(StringInfo buf, HeapTuple proctup);
 static void print_function_trftypes(StringInfo buf, HeapTuple proctup);
-static void print_function_sqlbody(StringInfo buf, HeapTuple proctup);
+static void print_function_sqlbody(StringInfo buf, HeapTuple proctup,
+								   Provenances *provenances);
 static void set_rtable_names(deparse_namespace *dpns, List *parent_namespaces,
 							 Bitmapset *rels_used);
 static void set_deparse_for_query(deparse_namespace *dpns, Query *query,
@@ -420,12 +436,14 @@ static void push_ancestor_plan(deparse_namespace *dpns, ListCell *ancestor_cell,
 static void pop_ancestor_plan(deparse_namespace *dpns,
 							  deparse_namespace *save_dpns);
 static void make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
-						 int prettyFlags);
+						 int prettyFlags, Provenances *provenances);
 static void make_viewdef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
-						 int prettyFlags, int wrapColumn);
+						 int prettyFlags, int wrapColumn,
+						 Provenances *provenances);
 static void get_query_def(Query *query, StringInfo buf, List *parentnamespace,
 						  TupleDesc resultDesc, bool colNamesVisible,
-						  int prettyFlags, int wrapColumn, int startIndent);
+						  int prettyFlags, int wrapColumn, int startIndent,
+						  Provenances *provenances);
 static void get_values_def(List *values_lists, deparse_context *context);
 static void get_with_clause(Query *query, deparse_context *context);
 static void get_select_query_def(Query *query, deparse_context *context);
@@ -564,6 +582,23 @@ static void get_json_table_nested_columns(TableFunc *tf, JsonTablePlan *plan,
 #define only_marker(rte)  ((rte)->inh ? "" : "ONLY ")
 
 
+/*
+ * Get provenances that say what led to a call of one of the SQL-callable
+ * functions here, for the type output functions that deparsing a constant
+ * calls.
+ *
+ * PROVENANCE-TODO: The C-callable entry points are not told, and pass NULL.
+ */
+static Provenances *
+deparse_call_provenances(FunctionCallInfo fcinfo)
+{
+	/* someone may have used DirectFunctionCall */
+	if (fcinfo->flinfo == NULL)
+		return NULL;
+
+	return InitProvenancesForFunctionCall(fcinfo);
+}
+
 /* ----------
  * pg_get_ruledef		- Do it all and return a text
  *				  that could be used as a statement
@@ -579,7 +614,8 @@ pg_get_ruledef(PG_FUNCTION_ARGS)
 
 	prettyFlags = PRETTYFLAG_INDENT;
 
-	res = pg_get_ruledef_worker(ruleoid, prettyFlags, fcinfo);
+	res = pg_get_ruledef_worker(ruleoid, prettyFlags, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -598,7 +634,8 @@ pg_get_ruledef_ext(PG_FUNCTION_ARGS)
 
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
-	res = pg_get_ruledef_worker(ruleoid, prettyFlags, fcinfo);
+	res = pg_get_ruledef_worker(ruleoid, prettyFlags, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -608,7 +645,8 @@ pg_get_ruledef_ext(PG_FUNCTION_ARGS)
 
 
 static char *
-pg_get_ruledef_worker(Oid ruleoid, int prettyFlags, FunctionCallInfo fcinfo)
+pg_get_ruledef_worker(Oid ruleoid, int prettyFlags, FunctionCallInfo fcinfo,
+					  Provenances *provenances)
 {
 	Datum		args[1];
 	char		nulls[1];
@@ -672,7 +710,8 @@ pg_get_ruledef_worker(Oid ruleoid, int prettyFlags, FunctionCallInfo fcinfo)
 		 */
 		ruletup = SPI_tuptable->vals[0];
 		rulettc = SPI_tuptable->tupdesc;
-		make_ruledef(&buf, ruletup, rulettc, prettyFlags);
+		make_ruledef(&buf, ruletup, rulettc, prettyFlags,
+					 deparse_call_provenances(fcinfo));
 	}
 
 	/*
@@ -704,7 +743,8 @@ pg_get_viewdef(PG_FUNCTION_ARGS)
 	prettyFlags = PRETTYFLAG_INDENT;
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT, fcinfo);
+								WRAP_COLUMN_DEFAULT, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -725,7 +765,8 @@ pg_get_viewdef_ext(PG_FUNCTION_ARGS)
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT, fcinfo);
+								WRAP_COLUMN_DEFAULT, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -745,7 +786,8 @@ pg_get_viewdef_wrap(PG_FUNCTION_ARGS)
 	/* calling this implies we want pretty printing */
 	prettyFlags = GET_PRETTY_FLAGS(true);
 
-	res = pg_get_viewdef_worker(viewoid, prettyFlags, wrap, fcinfo);
+	res = pg_get_viewdef_worker(viewoid, prettyFlags, wrap, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -770,7 +812,8 @@ pg_get_viewdef_name(PG_FUNCTION_ARGS)
 	viewoid = RangeVarGetRelid(viewrel, NoLock, false);
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT, fcinfo);
+								WRAP_COLUMN_DEFAULT, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -797,7 +840,8 @@ pg_get_viewdef_name_ext(PG_FUNCTION_ARGS)
 	viewoid = RangeVarGetRelid(viewrel, NoLock, false);
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT, fcinfo);
+								WRAP_COLUMN_DEFAULT, fcinfo,
+								deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -810,7 +854,7 @@ pg_get_viewdef_name_ext(PG_FUNCTION_ARGS)
  */
 static char *
 pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
-					  FunctionCallInfo fcinfo)
+					  FunctionCallInfo fcinfo, Provenances *provenances)
 {
 	Datum		args[2];
 	char		nulls[2];
@@ -877,7 +921,8 @@ pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
 		 */
 		ruletup = SPI_tuptable->vals[0];
 		rulettc = SPI_tuptable->tupdesc;
-		make_viewdef(&buf, ruletup, rulettc, prettyFlags, wrapColumn);
+		make_viewdef(&buf, ruletup, rulettc, prettyFlags, wrapColumn,
+					 deparse_call_provenances(fcinfo));
 	}
 
 	/*
@@ -902,7 +947,8 @@ pg_get_triggerdef(PG_FUNCTION_ARGS)
 	Oid			trigid = PG_GETARG_OID(0);
 	char	   *res;
 
-	res = pg_get_triggerdef_worker(trigid, false);
+	res = pg_get_triggerdef_worker(trigid, false,
+								   deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -917,7 +963,8 @@ pg_get_triggerdef_ext(PG_FUNCTION_ARGS)
 	bool		pretty = PG_GETARG_BOOL(1);
 	char	   *res;
 
-	res = pg_get_triggerdef_worker(trigid, pretty);
+	res = pg_get_triggerdef_worker(trigid, pretty,
+								   deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -926,7 +973,7 @@ pg_get_triggerdef_ext(PG_FUNCTION_ARGS)
 }
 
 static char *
-pg_get_triggerdef_worker(Oid trigid, bool pretty)
+pg_get_triggerdef_worker(Oid trigid, bool pretty, Provenances *provenances)
 {
 	HeapTuple	ht_trig;
 	Form_pg_trigger trigrec;
@@ -1135,6 +1182,7 @@ pg_get_triggerdef_worker(Oid trigid, bool pretty)
 
 		/* Set up context with one-deep namespace stack */
 		context.buf = &buf;
+		context.provenances = provenances;
 		context.namespaces = list_make1(&dpns);
 		context.resultDesc = NULL;
 		context.targetList = NIL;
@@ -1215,7 +1263,8 @@ pg_get_indexdef(PG_FUNCTION_ARGS)
 	res = pg_get_indexdef_worker(indexrelid, 0, NULL,
 								 false, false,
 								 false, false,
-								 prettyFlags, true);
+								 prettyFlags, true,
+								 deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -1237,7 +1286,8 @@ pg_get_indexdef_ext(PG_FUNCTION_ARGS)
 	res = pg_get_indexdef_worker(indexrelid, colno, NULL,
 								 colno != 0, false,
 								 false, false,
-								 prettyFlags, true);
+								 prettyFlags, true,
+								 deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -1256,7 +1306,7 @@ pg_get_indexdef_string(Oid indexrelid)
 	return pg_get_indexdef_worker(indexrelid, 0, NULL,
 								  false, false,
 								  true, true,
-								  0, false);
+								  0, false, NULL);
 }
 
 /* Internal version that just reports the key-column definitions */
@@ -1270,7 +1320,7 @@ pg_get_indexdef_columns(Oid indexrelid, bool pretty)
 	return pg_get_indexdef_worker(indexrelid, 0, NULL,
 								  true, true,
 								  false, false,
-								  prettyFlags, false);
+								  prettyFlags, false, NULL);
 }
 
 /* Internal version, extensible with flags to control its behavior */
@@ -1286,7 +1336,7 @@ pg_get_indexdef_columns_extended(Oid indexrelid, uint16 flags)
 	return pg_get_indexdef_worker(indexrelid, 0, NULL,
 								  true, keys_only,
 								  false, false,
-								  prettyFlags, false);
+								  prettyFlags, false, NULL);
 }
 
 /*
@@ -1300,7 +1350,8 @@ pg_get_indexdef_worker(Oid indexrelid, int colno,
 					   const Oid *excludeOps,
 					   bool attrsOnly, bool keysOnly,
 					   bool showTblSpc, bool inherits,
-					   int prettyFlags, bool missing_ok)
+					   int prettyFlags, bool missing_ok,
+					   Provenances *provenances)
 {
 	/* might want a separate isConstraint parameter later */
 	bool		isConstraint = (excludeOps != NULL);
@@ -1471,7 +1522,7 @@ pg_get_indexdef_worker(Oid indexrelid, int colno,
 			indexpr_item = lnext(indexprs, indexpr_item);
 			/* Deparse */
 			str = deparse_expression_pretty(indexkey, context, false, false,
-											prettyFlags, 0);
+											prettyFlags, 0, provenances);
 			if (!colno || colno == keyno + 1)
 			{
 				/* Need parens if it's not a bare function call */
@@ -1588,7 +1639,7 @@ pg_get_indexdef_worker(Oid indexrelid, int colno,
 
 			/* Deparse */
 			str = deparse_expression_pretty(node, context, false, false,
-											prettyFlags, 0);
+											prettyFlags, 0, provenances);
 			if (isConstraint)
 				appendStringInfo(&buf, " WHERE (%s)", str);
 			else
@@ -1624,7 +1675,8 @@ pg_get_querydef(Query *query, bool pretty)
 	initStringInfo(&buf);
 
 	get_query_def(query, &buf, NIL, NULL, true,
-				  prettyFlags, WRAP_COLUMN_DEFAULT, 0);
+				  prettyFlags, WRAP_COLUMN_DEFAULT, 0,
+				  NULL);
 
 	return buf.data;
 }
@@ -1663,8 +1715,10 @@ pg_get_propgraphdef(PG_FUNCTION_ARGS)
 
 	ReleaseSysCache(classtup);
 
-	make_propgraphdef_elements(&buf, pgrelid, PGEKIND_VERTEX);
-	make_propgraphdef_elements(&buf, pgrelid, PGEKIND_EDGE);
+	make_propgraphdef_elements(&buf, pgrelid, PGEKIND_VERTEX,
+							   deparse_call_provenances(fcinfo));
+	make_propgraphdef_elements(&buf, pgrelid, PGEKIND_EDGE,
+							   deparse_call_provenances(fcinfo));
 
 	PG_RETURN_TEXT_P(string_to_text(buf.data));
 }
@@ -1675,7 +1729,8 @@ pg_get_propgraphdef(PG_FUNCTION_ARGS)
  * is appended to buf.
  */
 static void
-make_propgraphdef_elements(StringInfo buf, Oid pgrelid, char pgekind)
+make_propgraphdef_elements(StringInfo buf, Oid pgrelid, char pgekind,
+						   Provenances *provenances)
 {
 	Relation	pgerel;
 	ScanKeyData scankey[1];
@@ -1783,7 +1838,8 @@ make_propgraphdef_elements(StringInfo buf, Oid pgrelid, char pgekind)
 			ReleaseSysCache(tup2);
 		}
 
-		make_propgraphdef_labels(buf, pgeform->oid, NameStr(pgeform->pgealias), pgeform->pgerelid);
+		make_propgraphdef_labels(buf, pgeform->oid, NameStr(pgeform->pgealias), pgeform->pgerelid,
+								 provenances);
 	}
 	if (!first)
 		appendStringInfoString(buf, "\n    )");
@@ -1812,7 +1868,8 @@ list_oid_str_pair_cmp_by_str(const ListCell *p1, const ListCell *p2)
  * alias, and the graph relation OID.  Result is appended to buf.
  */
 static void
-make_propgraphdef_labels(StringInfo buf, Oid elid, const char *elalias, Oid elrelid)
+make_propgraphdef_labels(StringInfo buf, Oid elid, const char *elalias, Oid elrelid,
+						 Provenances *provenances)
 {
 	Relation	pglrel;
 	ScanKeyData scankey[1];
@@ -1871,7 +1928,7 @@ make_propgraphdef_labels(StringInfo buf, Oid elid, const char *elalias, Oid elre
 		else
 			appendStringInfo(buf, " LABEL %s", quote_identifier(osp->str));
 
-		make_propgraphdef_properties(buf, osp->oid, elrelid);
+		make_propgraphdef_properties(buf, osp->oid, elrelid, provenances);
 	}
 }
 
@@ -1896,7 +1953,8 @@ propdata_by_name_cmp(const ListCell *a, const ListCell *b)
  * to buf.
  */
 static void
-make_propgraphdef_properties(StringInfo buf, Oid ellabelid, Oid elrelid)
+make_propgraphdef_properties(StringInfo buf, Oid ellabelid, Oid elrelid,
+							 Provenances *provenances)
 {
 	Relation	plprel;
 	ScanKeyData scankey[1];
@@ -1967,7 +2025,8 @@ make_propgraphdef_properties(StringInfo buf, Oid ellabelid, Oid elrelid)
 				appendStringInfoString(buf, quote_identifier(propname));
 			else
 				appendStringInfo(buf, "%s AS %s",
-								 deparse_expression_pretty(expr, context, false, false, 0, 0),
+								 deparse_expression_pretty(expr, context, false, false, 0, 0,
+														   provenances),
 								 quote_identifier(propname));
 		}
 
@@ -1987,7 +2046,8 @@ pg_get_statisticsobjdef(PG_FUNCTION_ARGS)
 	Oid			statextid = PG_GETARG_OID(0);
 	char	   *res;
 
-	res = pg_get_statisticsobj_worker(statextid, false, true);
+	res = pg_get_statisticsobj_worker(statextid, false, true,
+									  deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -2002,7 +2062,8 @@ pg_get_statisticsobjdef(PG_FUNCTION_ARGS)
 char *
 pg_get_statisticsobjdef_string(Oid statextid)
 {
-	return pg_get_statisticsobj_worker(statextid, false, false);
+	return pg_get_statisticsobj_worker(statextid, false, false,
+									   NULL);
 }
 
 /*
@@ -2015,7 +2076,8 @@ pg_get_statisticsobjdef_columns(PG_FUNCTION_ARGS)
 	Oid			statextid = PG_GETARG_OID(0);
 	char	   *res;
 
-	res = pg_get_statisticsobj_worker(statextid, true, true);
+	res = pg_get_statisticsobj_worker(statextid, true, true,
+									  deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -2027,7 +2089,8 @@ pg_get_statisticsobjdef_columns(PG_FUNCTION_ARGS)
  * Internal workhorse to decompile an extended statistics object.
  */
 static char *
-pg_get_statisticsobj_worker(Oid statextid, bool columns_only, bool missing_ok)
+pg_get_statisticsobj_worker(Oid statextid, bool columns_only, bool missing_ok,
+							Provenances *provenances)
 {
 	Form_pg_statistic_ext statextrec;
 	HeapTuple	statexttup;
@@ -2184,7 +2247,8 @@ pg_get_statisticsobj_worker(Oid statextid, bool columns_only, bool missing_ok)
 		int			prettyFlags = PRETTYFLAG_PAREN;
 
 		str = deparse_expression_pretty(expr, context, false, false,
-										prettyFlags, 0);
+										prettyFlags, 0,
+										provenances);
 
 		if (colno > 0)
 			appendStringInfoString(&buf, ", ");
@@ -2260,7 +2324,8 @@ pg_get_statisticsobjdef_expressions(PG_FUNCTION_ARGS)
 		int			prettyFlags = PRETTYFLAG_INDENT;
 
 		str = deparse_expression_pretty(expr, context, false, false,
-										prettyFlags, 0);
+										prettyFlags, 0,
+										deparse_call_provenances(fcinfo));
 
 		astate = accumArrayResult(astate,
 								  PointerGetDatum(cstring_to_text(str)),
@@ -2287,7 +2352,8 @@ pg_get_partkeydef(PG_FUNCTION_ARGS)
 	Oid			relid = PG_GETARG_OID(0);
 	char	   *res;
 
-	res = pg_get_partkeydef_worker(relid, PRETTYFLAG_INDENT, false, true);
+	res = pg_get_partkeydef_worker(relid, PRETTYFLAG_INDENT, false, true,
+								   deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -2303,7 +2369,7 @@ pg_get_partkeydef_columns(Oid relid, bool pretty)
 
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
-	return pg_get_partkeydef_worker(relid, prettyFlags, true, false);
+	return pg_get_partkeydef_worker(relid, prettyFlags, true, false, NULL);
 }
 
 /*
@@ -2311,7 +2377,8 @@ pg_get_partkeydef_columns(Oid relid, bool pretty)
  */
 static char *
 pg_get_partkeydef_worker(Oid relid, int prettyFlags,
-						 bool attrsOnly, bool missing_ok)
+						 bool attrsOnly, bool missing_ok,
+						 Provenances *provenances)
 {
 	Form_pg_partitioned_table form;
 	HeapTuple	tuple;
@@ -2432,7 +2499,8 @@ pg_get_partkeydef_worker(Oid relid, int prettyFlags,
 
 			/* Deparse */
 			str = deparse_expression_pretty(partkey, context, false, false,
-											prettyFlags, 0);
+											prettyFlags, 0,
+											provenances);
 			/* Need parens if it's not a bare function call */
 			if (looks_like_function(partkey))
 				appendStringInfoString(&buf, str);
@@ -2489,7 +2557,8 @@ pg_get_partition_constraintdef(PG_FUNCTION_ARGS)
 	prettyFlags = PRETTYFLAG_INDENT;
 	context = deparse_context_for(get_relation_name(relationId), relationId);
 	consrc = deparse_expression_pretty((Node *) constr_expr, context, false,
-									   false, prettyFlags, 0);
+									   false, prettyFlags, 0,
+									   deparse_call_provenances(fcinfo));
 
 	PG_RETURN_TEXT_P(string_to_text(consrc));
 }
@@ -2509,7 +2578,8 @@ pg_get_partconstrdef_string(Oid partitionId, char *aliasname)
 	constr_expr = get_partition_qual_relid(partitionId);
 	context = deparse_context_for(aliasname, partitionId);
 
-	return deparse_expression((Node *) constr_expr, context, true, false);
+	return deparse_expression((Node *) constr_expr, context, true, false,
+							  NULL);
 }
 
 /*
@@ -2527,7 +2597,8 @@ pg_get_constraintdef(PG_FUNCTION_ARGS)
 
 	prettyFlags = PRETTYFLAG_INDENT;
 
-	res = pg_get_constraintdef_worker(constraintId, false, prettyFlags, true);
+	res = pg_get_constraintdef_worker(constraintId, false, prettyFlags, true,
+									  deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -2545,7 +2616,8 @@ pg_get_constraintdef_ext(PG_FUNCTION_ARGS)
 
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
-	res = pg_get_constraintdef_worker(constraintId, false, prettyFlags, true);
+	res = pg_get_constraintdef_worker(constraintId, false, prettyFlags, true,
+									  deparse_call_provenances(fcinfo));
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -2559,7 +2631,7 @@ pg_get_constraintdef_ext(PG_FUNCTION_ARGS)
 char *
 pg_get_constraintdef_command(Oid constraintId)
 {
-	return pg_get_constraintdef_worker(constraintId, true, 0, false);
+	return pg_get_constraintdef_worker(constraintId, true, 0, false, NULL);
 }
 
 /*
@@ -2567,7 +2639,8 @@ pg_get_constraintdef_command(Oid constraintId)
  */
 static char *
 pg_get_constraintdef_worker(Oid constraintId, bool fullCommand,
-							int prettyFlags, bool missing_ok)
+							int prettyFlags, bool missing_ok,
+							Provenances *provenances)
 {
 	HeapTuple	tup;
 	Form_pg_constraint conForm;
@@ -2879,7 +2952,8 @@ pg_get_constraintdef_worker(Oid constraintId, bool fullCommand,
 				}
 
 				consrc = deparse_expression_pretty(expr, context, false, false,
-												   prettyFlags, 0);
+												   prettyFlags, 0,
+												   provenances);
 
 				/*
 				 * Now emit the constraint definition, adding NO INHERIT if
@@ -2961,7 +3035,8 @@ pg_get_constraintdef_worker(Oid constraintId, bool fullCommand,
 															  false,
 															  false,
 															  prettyFlags,
-															  false));
+															  false,
+															  provenances));
 				break;
 			}
 		default:
@@ -3057,7 +3132,8 @@ pg_get_expr(PG_FUNCTION_ARGS)
 
 	prettyFlags = PRETTYFLAG_INDENT;
 
-	result = pg_get_expr_worker(expr, relid, prettyFlags);
+	result = pg_get_expr_worker(expr, relid, prettyFlags,
+								deparse_call_provenances(fcinfo));
 	if (result)
 		PG_RETURN_TEXT_P(result);
 	else
@@ -3075,7 +3151,8 @@ pg_get_expr_ext(PG_FUNCTION_ARGS)
 
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
-	result = pg_get_expr_worker(expr, relid, prettyFlags);
+	result = pg_get_expr_worker(expr, relid, prettyFlags,
+								deparse_call_provenances(fcinfo));
 	if (result)
 		PG_RETURN_TEXT_P(result);
 	else
@@ -3083,7 +3160,8 @@ pg_get_expr_ext(PG_FUNCTION_ARGS)
 }
 
 static text *
-pg_get_expr_worker(text *expr, Oid relid, int prettyFlags)
+pg_get_expr_worker(text *expr, Oid relid, int prettyFlags,
+				   Provenances *provenances)
 {
 	Node	   *node;
 	Node	   *tst;
@@ -3153,7 +3231,8 @@ pg_get_expr_worker(text *expr, Oid relid, int prettyFlags)
 
 	/* Deparse */
 	str = deparse_expression_pretty(node, context, false, false,
-									prettyFlags, 0);
+									prettyFlags, 0,
+									provenances);
 
 	if (rel != NULL)
 		relation_close(rel, AccessShareLock);
@@ -3341,7 +3420,8 @@ pg_get_functiondef(PG_FUNCTION_ARGS)
 	appendStringInfo(&buf, "CREATE OR REPLACE %s %s(",
 					 isfunction ? "FUNCTION" : "PROCEDURE",
 					 quote_qualified_identifier(nsp, name));
-	(void) print_function_arguments(&buf, proctup, false, true);
+	(void) print_function_arguments(&buf, proctup, false, true,
+									deparse_call_provenances(fcinfo));
 	appendStringInfoString(&buf, ")\n");
 	if (isfunction)
 	{
@@ -3506,7 +3586,8 @@ pg_get_functiondef(PG_FUNCTION_ARGS)
 	(void) SysCacheGetAttr(PROCOID, proctup, Anum_pg_proc_prosqlbody, &isnull);
 	if (proc->prolang == SQLlanguageId && !isnull)
 	{
-		print_function_sqlbody(&buf, proctup);
+		print_function_sqlbody(&buf, proctup,
+							   deparse_call_provenances(fcinfo));
 	}
 	else
 	{
@@ -3568,7 +3649,8 @@ pg_get_function_arguments(PG_FUNCTION_ARGS)
 
 	initStringInfo(&buf);
 
-	(void) print_function_arguments(&buf, proctup, false, true);
+	(void) print_function_arguments(&buf, proctup, false, true,
+									deparse_call_provenances(fcinfo));
 
 	ReleaseSysCache(proctup);
 
@@ -3594,7 +3676,8 @@ pg_get_function_identity_arguments(PG_FUNCTION_ARGS)
 
 	initStringInfo(&buf);
 
-	(void) print_function_arguments(&buf, proctup, false, false);
+	(void) print_function_arguments(&buf, proctup, false, false,
+									deparse_call_provenances(fcinfo));
 
 	ReleaseSysCache(proctup);
 
@@ -3649,7 +3732,8 @@ print_function_rettype(StringInfo buf, HeapTuple proctup)
 	{
 		/* It might be a table function; try to print the arguments */
 		appendStringInfoString(&rbuf, "TABLE(");
-		ntabargs = print_function_arguments(&rbuf, proctup, true, false);
+		ntabargs = print_function_arguments(&rbuf, proctup, true, false,
+											NULL);
 		if (ntabargs > 0)
 			appendStringInfoChar(&rbuf, ')');
 		else
@@ -3676,7 +3760,8 @@ print_function_rettype(StringInfo buf, HeapTuple proctup)
  */
 static int
 print_function_arguments(StringInfo buf, HeapTuple proctup,
-						 bool print_table_args, bool print_defaults)
+						 bool print_table_args, bool print_defaults,
+						 Provenances *provenances)
 {
 	Form_pg_proc proc = (Form_pg_proc) GETSTRUCT(proctup);
 	int			numargs;
@@ -3806,7 +3891,8 @@ print_function_arguments(StringInfo buf, HeapTuple proctup,
 			nextargdefault = lnext(argdefaults, nextargdefault);
 
 			appendStringInfo(buf, " DEFAULT %s",
-							 deparse_expression(expr, NIL, false, false));
+							 deparse_expression(expr, NIL, false, false,
+												provenances));
 		}
 		argsprinted++;
 
@@ -3925,7 +4011,8 @@ pg_get_function_arg_default(PG_FUNCTION_ARGS)
 		PG_RETURN_NULL();
 	}
 	node = list_nth(argdefaults, nth_default);
-	str = deparse_expression(node, NIL, false, false);
+	str = deparse_expression(node, NIL, false, false,
+							 deparse_call_provenances(fcinfo));
 
 	ReleaseSysCache(proctup);
 
@@ -3933,7 +4020,8 @@ pg_get_function_arg_default(PG_FUNCTION_ARGS)
 }
 
 static void
-print_function_sqlbody(StringInfo buf, HeapTuple proctup)
+print_function_sqlbody(StringInfo buf, HeapTuple proctup,
+					   Provenances *provenances)
 {
 	int			numargs;
 	Oid		   *argtypes;
@@ -3968,7 +4056,8 @@ print_function_sqlbody(StringInfo buf, HeapTuple proctup)
 			/* It seems advisable to get at least AccessShareLock on rels */
 			AcquireRewriteLocks(query, false, false);
 			get_query_def(query, buf, list_make1(&dpns), NULL, false,
-						  PRETTYFLAG_INDENT, WRAP_COLUMN_DEFAULT, 1);
+						  PRETTYFLAG_INDENT, WRAP_COLUMN_DEFAULT, 1,
+						  provenances);
 			appendStringInfoChar(buf, ';');
 			appendStringInfoChar(buf, '\n');
 		}
@@ -3982,7 +4071,8 @@ print_function_sqlbody(StringInfo buf, HeapTuple proctup)
 		/* It seems advisable to get at least AccessShareLock on rels */
 		AcquireRewriteLocks(query, false, false);
 		get_query_def(query, buf, list_make1(&dpns), NULL, false,
-					  0, WRAP_COLUMN_DEFAULT, 0);
+					  0, WRAP_COLUMN_DEFAULT, 0,
+					  provenances);
 	}
 }
 
@@ -4008,7 +4098,7 @@ pg_get_function_sqlbody(PG_FUNCTION_ARGS)
 		PG_RETURN_NULL();
 	}
 
-	print_function_sqlbody(&buf, proctup);
+	print_function_sqlbody(&buf, proctup, deparse_call_provenances(fcinfo));
 
 	ReleaseSysCache(proctup);
 
@@ -4023,10 +4113,11 @@ pg_get_function_sqlbody(PG_FUNCTION_ARGS)
  */
 char *
 deparse_expression(Node *expr, List *dpcontext,
-				   bool forceprefix, bool showimplicit)
+				   bool forceprefix, bool showimplicit,
+				   Provenances *provenances)
 {
 	return deparse_expression_pretty(expr, dpcontext, forceprefix,
-									 showimplicit, 0, 0);
+									 showimplicit, 0, 0, provenances);
 }
 
 /* ----------
@@ -4051,13 +4142,15 @@ deparse_expression(Node *expr, List *dpcontext,
 static char *
 deparse_expression_pretty(Node *expr, List *dpcontext,
 						  bool forceprefix, bool showimplicit,
-						  int prettyFlags, int startIndent)
+						  int prettyFlags, int startIndent,
+						  Provenances *provenances)
 {
 	StringInfoData buf;
 	deparse_context context;
 
 	initStringInfo(&buf);
 	context.buf = &buf;
+	context.provenances = provenances;
 	context.namespaces = dpcontext;
 	context.resultDesc = NULL;
 	context.targetList = NIL;
@@ -5725,7 +5818,7 @@ pop_ancestor_plan(deparse_namespace *dpns, deparse_namespace *save_dpns)
  */
 static void
 make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
-			 int prettyFlags)
+			 int prettyFlags, Provenances *provenances)
 {
 	char	   *rulename;
 	char		ev_type;
@@ -5853,6 +5946,7 @@ make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 		AcquireRewriteLocks(query, false, false);
 
 		context.buf = buf;
+		context.provenances = provenances;
 		context.namespaces = list_make1(&dpns);
 		context.resultDesc = NULL;
 		context.targetList = NIL;
@@ -5888,7 +5982,7 @@ make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 		{
 			query = (Query *) lfirst(action);
 			get_query_def(query, buf, NIL, viewResultDesc, true,
-						  prettyFlags, WRAP_COLUMN_DEFAULT, 0);
+						  prettyFlags, WRAP_COLUMN_DEFAULT, 0, provenances);
 			if (prettyFlags)
 				appendStringInfoString(buf, ";\n");
 			else
@@ -5902,7 +5996,7 @@ make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 
 		query = (Query *) linitial(actions);
 		get_query_def(query, buf, NIL, viewResultDesc, true,
-					  prettyFlags, WRAP_COLUMN_DEFAULT, 0);
+					  prettyFlags, WRAP_COLUMN_DEFAULT, 0, provenances);
 		appendStringInfoChar(buf, ';');
 	}
 
@@ -5917,7 +6011,7 @@ make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
  */
 static void
 make_viewdef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
-			 int prettyFlags, int wrapColumn)
+			 int prettyFlags, int wrapColumn, Provenances *provenances)
 {
 	Query	   *query;
 	char		ev_type;
@@ -5976,7 +6070,7 @@ make_viewdef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 	ev_relation = table_open(ev_class, AccessShareLock);
 
 	get_query_def(query, buf, NIL, RelationGetDescr(ev_relation), true,
-				  prettyFlags, wrapColumn, 0);
+				  prettyFlags, wrapColumn, 0, provenances);
 	appendStringInfoChar(buf, ';');
 
 	table_close(ev_relation, AccessShareLock);
@@ -6003,7 +6097,8 @@ make_viewdef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc,
 static void
 get_query_def(Query *query, StringInfo buf, List *parentnamespace,
 			  TupleDesc resultDesc, bool colNamesVisible,
-			  int prettyFlags, int wrapColumn, int startIndent)
+			  int prettyFlags, int wrapColumn, int startIndent,
+			  Provenances *provenances)
 {
 	deparse_context context;
 	deparse_namespace dpns;
@@ -6044,6 +6139,7 @@ get_query_def(Query *query, StringInfo buf, List *parentnamespace,
 	AcquireRewriteLocks(query, false, false);
 
 	context.buf = buf;
+	context.provenances = provenances;
 	context.namespaces = lcons(&dpns, list_copy(parentnamespace));
 	context.resultDesc = NULL;
 	context.targetList = NIL;
@@ -6207,7 +6303,7 @@ get_with_clause(Query *query, deparse_context *context)
 		get_query_def((Query *) cte->ctequery, buf, context->namespaces, NULL,
 					  true,
 					  context->prettyFlags, context->wrapColumn,
-					  context->indentLevel);
+					  context->indentLevel, context->provenances);
 		if (PRETTY_INDENT(context))
 			appendContextKeyword(context, "", 0, 0, 0);
 		appendStringInfoChar(buf, ')');
@@ -6831,7 +6927,7 @@ get_setop_query(Node *setOp, Query *query, deparse_context *context)
 		get_query_def(subquery, buf, context->namespaces,
 					  context->resultDesc, context->colNamesVisible,
 					  context->prettyFlags, context->wrapColumn,
-					  context->indentLevel);
+					  context->indentLevel, context->provenances);
 		if (need_paren)
 			appendStringInfoChar(buf, ')');
 	}
@@ -7292,13 +7388,15 @@ get_window_frame_options(int frameOptions,
 char *
 get_window_frame_options_for_explain(int frameOptions,
 									 Node *startOffset, Node *endOffset,
-									 List *dpcontext, bool forceprefix)
+									 List *dpcontext, bool forceprefix,
+									 Provenances *provenances)
 {
 	StringInfoData buf;
 	deparse_context context;
 
 	initStringInfo(&buf);
 	context.buf = &buf;
+	context.provenances = provenances;
 	context.namespaces = dpcontext;
 	context.resultDesc = NULL;
 	context.targetList = NIL;
@@ -7436,7 +7534,7 @@ get_insert_query_def(Query *query, deparse_context *context)
 		get_query_def(select_rte->subquery, buf, context->namespaces, NULL,
 					  false,
 					  context->prettyFlags, context->wrapColumn,
-					  context->indentLevel);
+					  context->indentLevel, context->provenances);
 	}
 	else if (values_rte)
 	{
@@ -11071,8 +11169,10 @@ get_rule_expr(Node *node, deparse_context *context,
 							   list_length(spec->upperdatums));
 
 						appendStringInfo(buf, "FOR VALUES FROM %s TO %s",
-										 get_range_partbound_string(spec->lowerdatums),
-										 get_range_partbound_string(spec->upperdatums));
+										 get_range_partbound_string(spec->lowerdatums,
+																	context->provenances),
+										 get_range_partbound_string(spec->upperdatums,
+																	context->provenances));
 						break;
 
 					default:
@@ -12101,7 +12201,9 @@ get_const_expr(Const *constval, deparse_context *context, int showtype)
 	getTypeOutputInfo(constval->consttype,
 					  &typoutput, &typIsVarlena);
 
-	extval = OidOutputFunctionCall(typoutput, constval->constvalue);
+	extval = OidTypeOutputFunctionCall(typoutput, constval->consttype,
+									   constval->constvalue,
+									   context->provenances, 0);
 
 	switch (constval->consttype)
 	{
@@ -12307,7 +12409,7 @@ get_json_constructor(JsonConstructorExpr *ctor, deparse_context *context,
 
 		get_query_def(query, buf, context->namespaces, NULL, false,
 					  context->prettyFlags, context->wrapColumn,
-					  context->indentLevel);
+					  context->indentLevel, context->provenances);
 
 		get_json_constructor_options(ctor, buf);
 		appendStringInfoChar(buf, ')');
@@ -12552,7 +12654,7 @@ get_sublink_expr(SubLink *sublink, deparse_context *context)
 
 	get_query_def(query, buf, context->namespaces, NULL, false,
 				  context->prettyFlags, context->wrapColumn,
-				  context->indentLevel);
+				  context->indentLevel, context->provenances);
 
 	if (need_paren)
 		appendStringInfoString(buf, "))");
@@ -13016,7 +13118,7 @@ get_from_clause_item(Node *jtnode, Query *query, deparse_context *context)
 				get_query_def(rte->subquery, buf, context->namespaces, NULL,
 							  true,
 							  context->prettyFlags, context->wrapColumn,
-							  context->indentLevel);
+							  context->indentLevel, context->provenances);
 				appendStringInfoChar(buf, ')');
 				break;
 			case RTE_FUNCTION:
@@ -14347,7 +14449,7 @@ flatten_reloptions(Oid relid)
  *		A C string representation of one range partition bound
  */
 char *
-get_range_partbound_string(List *bound_datums)
+get_range_partbound_string(List *bound_datums, Provenances *provenances)
 {
 	deparse_context context;
 	StringInfoData buf;
@@ -14357,6 +14459,7 @@ get_range_partbound_string(List *bound_datums)
 	initStringInfo(&buf);
 	memset(&context, 0, sizeof(deparse_context));
 	context.buf = &buf;
+	context.provenances = provenances;
 
 	appendStringInfoChar(&buf, '(');
 	sep = "";

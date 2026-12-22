@@ -933,7 +933,8 @@ DefineDomain(ParseState *pstate, CreateDomainStmt *stmt)
 						 */
 						defaultValue =
 							deparse_expression(defaultExpr,
-											   NIL, false, false);
+											   NIL, false, false,
+											   pstate->p_provenances);
 						defaultValueBin = nodeToString(defaultExpr);
 					}
 				}
@@ -2717,7 +2718,8 @@ AlterDomainDefault(ParseState *pstate, List *names, Node *defaultRaw)
 			 * easier for pg_dump).
 			 */
 			defaultValue = deparse_expression(defaultExpr,
-											  NIL, false, false);
+											  NIL, false, false,
+											  pstate->p_provenances);
 
 			/*
 			 * Form an updated tuple with the new default and write it back.

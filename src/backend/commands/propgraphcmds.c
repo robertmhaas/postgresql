@@ -1135,8 +1135,10 @@ check_element_properties(Oid peoid)
 						elform = (Form_pg_propgraph_element) GETSTRUCT(tuple3);
 						dpcontext = deparse_context_for(get_rel_name(elform->pgerelid), elform->pgerelid);
 
-						dpa = deparse_expression(na, dpcontext, false, false);
-						dpb = deparse_expression(nb, dpcontext, false, false);
+						dpa = deparse_expression(na, dpcontext, false, false,
+												 NULL);
+						dpb = deparse_expression(nb, dpcontext, false, false,
+												 NULL);
 
 						/*
 						 * show in sorted order to keep output independent of

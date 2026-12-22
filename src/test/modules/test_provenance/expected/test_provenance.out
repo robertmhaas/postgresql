@@ -1362,6 +1362,35 @@ NOTICE:  evil_int_lt: operator <(evil_int,evil_int) (role: regress_evil) <- plan
 
 RESET SESSION AUTHORIZATION;
 --
+-- Turning a constant in an expression tree back into text calls the type's
+-- output function, on account of whatever asked for the text: the function
+-- that alice called, or the statement that she asked to have explained.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_const_view AS SELECT '4'::evil_int AS v;
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: CREATE VIEW wonderful_const_view AS SELECT '4'::evil_int AS ...
+                                                   ^
+GRANT SELECT ON wonderful_const_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT pg_get_viewdef('wonderful_const_view'::regclass);
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- function pg_get_viewdef(oid) (bootstrap superuser) <- session (role: regress_alice)
+       pg_get_viewdef        
+-----------------------------
+  SELECT '4'::evil_int AS v;
+(1 row)
+
+EXPLAIN (VERBOSE, COSTS OFF) SELECT v FROM wonderful_const_view;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+       QUERY PLAN        
+-------------------------
+ Result
+   Output: '4'::evil_int
+(2 rows)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -1382,7 +1411,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 102 other objects
+NOTICE:  drop cascades to 103 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1483,6 +1512,6 @@ drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
 drop cascades to operator =!=(integer,integer)
-and 2 other objects (see server log for list)
+and 3 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

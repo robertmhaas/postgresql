@@ -908,6 +908,20 @@ SELECT v <@ '[1,3)'::evil_int_range FROM alice_values;
 RESET SESSION AUTHORIZATION;
 
 --
+-- Turning a constant in an expression tree back into text calls the type's
+-- output function, on account of whatever asked for the text: the function
+-- that alice called, or the statement that she asked to have explained.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_const_view AS SELECT '4'::evil_int AS v;
+GRANT SELECT ON wonderful_const_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT pg_get_viewdef('wonderful_const_view'::regclass);
+EXPLAIN (VERBOSE, COSTS OFF) SELECT v FROM wonderful_const_view;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

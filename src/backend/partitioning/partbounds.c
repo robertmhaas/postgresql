@@ -2907,6 +2907,7 @@ void
 check_new_partition_bound(char *relname, Relation parent,
 						  PartitionBoundSpec *spec, ParseState *pstate)
 {
+	Provenances *provenances = pstate ? pstate->p_provenances : NULL;
 	PartitionKey key = RelationGetPartitionKey(parent);
 	PartitionDesc partdesc = RelationGetPartitionDesc(parent, false);
 	PartitionBoundInfo boundinfo = partdesc->boundinfo;
@@ -3138,8 +3139,8 @@ check_new_partition_bound(char *relname, Relation parent,
 							 errmsg("empty range bound specified for partition \"%s\"",
 									relname),
 							 errdetail("Specified lower bound %s is greater than or equal to upper bound %s.",
-									   get_range_partbound_string(spec->lowerdatums),
-									   get_range_partbound_string(spec->upperdatums)),
+									   get_range_partbound_string(spec->lowerdatums, provenances),
+									   get_range_partbound_string(spec->upperdatums, provenances)),
 							 parser_errposition(pstate, datum->location)));
 				}
 
@@ -5413,6 +5414,7 @@ check_partition_bounds_for_split_range(Relation parent,
 									   bool defaultPart,
 									   ParseState *pstate)
 {
+	Provenances *provenances = pstate ? pstate->p_provenances : NULL;
 	PartitionKey key = RelationGetPartitionKey(parent);
 	PartitionRangeBound *lower,
 			   *upper;
@@ -5445,8 +5447,8 @@ check_partition_bounds_for_split_range(Relation parent,
 				errmsg("empty range bound specified for partition \"%s\"",
 					   relname),
 				errdetail("Specified lower bound %s is greater than or equal to upper bound %s.",
-						  get_range_partbound_string(spec->lowerdatums),
-						  get_range_partbound_string(spec->upperdatums)),
+						  get_range_partbound_string(spec->lowerdatums, provenances),
+						  get_range_partbound_string(spec->upperdatums, provenances)),
 				parser_errposition(pstate, exprLocation((Node *) datum)));
 	}
 
@@ -5707,6 +5709,7 @@ check_parent_values_in_new_partitions(Relation parent,
 									  int nparts,
 									  ParseState *pstate)
 {
+	Provenances *provenances = pstate ? pstate->p_provenances : NULL;
 	PartitionKey key = RelationGetPartitionKey(parent);
 	PartitionDesc partdesc = RelationGetPartitionDesc(parent, false);
 	PartitionBoundInfo boundinfo = partdesc->boundinfo;
@@ -5775,7 +5778,8 @@ check_parent_values_in_new_partitions(Relation parent,
 		ereport(ERROR,
 				errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 				errmsg("new partitions' combined partition bounds do not contain value (%s) but split partition \"%s\" does",
-					   deparse_expression((Node *) notFoundVal, NIL, false, false),
+					   deparse_expression((Node *) notFoundVal, NIL, false, false,
+										  provenances),
 					   get_rel_name(partOid)),
 				errhint("%s requires the combined bounds of the new partitions to exactly match the bound of the split partition.",
 						"ALTER TABLE ... SPLIT PARTITION"));

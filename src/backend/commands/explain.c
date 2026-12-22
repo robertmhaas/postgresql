@@ -2510,7 +2510,8 @@ show_plan_tlist(PlanState *planstate, List *ancestors, ExplainState *es)
 
 		result = lappend(result,
 						 deparse_expression((Node *) tle->expr, context,
-											useprefix, false));
+											useprefix, false,
+											es->pstmt->provenances));
 	}
 
 	/* Print results */
@@ -2534,7 +2535,8 @@ show_expression(Node *node, const char *qlabel,
 									   ancestors);
 
 	/* Deparse the expression */
-	exprstr = deparse_expression(node, context, useprefix, false);
+	exprstr = deparse_expression(node, context, useprefix, false,
+								 es->pstmt->provenances);
 
 	/* And add to es->str */
 	ExplainPropertyText(qlabel, exprstr, es);
@@ -2750,7 +2752,8 @@ show_grouping_set_keys(PlanState *planstate,
 				elog(ERROR, "no tlist entry for key %d", keyresno);
 			/* Deparse the expression, showing any top-level cast */
 			exprstr = deparse_expression((Node *) target->expr, context,
-										 useprefix, true);
+										 useprefix, true,
+										 es->pstmt->provenances);
 
 			result = lappend(result, exprstr);
 		}
@@ -2829,7 +2832,7 @@ show_sort_group_keys(PlanState *planstate, const char *qlabel,
 			elog(ERROR, "no tlist entry for key %d", keyresno);
 		/* Deparse the expression, showing any top-level cast */
 		exprstr = deparse_expression((Node *) target->expr, context,
-									 useprefix, true);
+									 useprefix, true, es->pstmt->provenances);
 		resetStringInfo(&sortkeybuf);
 		appendStringInfoString(&sortkeybuf, exprstr);
 		/* Append sort order information, if relevant */
@@ -2958,7 +2961,8 @@ show_window_def(WindowAggState *planstate, List *ancestors, ExplainState *es)
 														wagg->startOffset,
 														wagg->endOffset,
 														context,
-														useprefix);
+														useprefix,
+														es->pstmt->provenances);
 		if (needspace)
 			appendStringInfoChar(&wbuf, ' ');
 		appendStringInfoString(&wbuf, framestr);
@@ -3002,7 +3006,7 @@ show_window_keys(StringInfo buf, PlanState *planstate,
 			elog(ERROR, "no tlist entry for key %d", keyresno);
 		/* Deparse the expression, showing any top-level cast */
 		exprstr = deparse_expression((Node *) target->expr, context,
-									 useprefix, true);
+									 useprefix, true, es->pstmt->provenances);
 		if (keyno > 0)
 			appendStringInfoString(buf, ", ");
 		appendStringInfoString(buf, exprstr);
@@ -3069,11 +3073,13 @@ show_tablesample(TableSampleClause *tsc, PlanState *planstate,
 
 		params = lappend(params,
 						 deparse_expression(arg, context,
-											useprefix, false));
+											useprefix, false,
+											es->pstmt->provenances));
 	}
 	if (tsc->repeatable)
 		repeatable = deparse_expression((Node *) tsc->repeatable, context,
-										useprefix, false);
+										useprefix, false,
+										es->pstmt->provenances);
 	else
 		repeatable = NULL;
 
@@ -3638,7 +3644,8 @@ show_memoize_info(MemoizeState *mstate, List *ancestors, ExplainState *es)
 		appendStringInfoString(&keystr, separator);
 
 		appendStringInfoString(&keystr, deparse_expression(expr, context,
-														   useprefix, false));
+														   useprefix, false,
+														   es->pstmt->provenances));
 		separator = ", ";
 	}
 
