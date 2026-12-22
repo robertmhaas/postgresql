@@ -4127,6 +4127,15 @@ ri_CompareWithCast(Oid eq_opr, Oid typeid, Oid collid,
 	{
 		FmgrInfo   *finfo = &entry->cast_func_finfo;
 		ProvenanceIndex pidx = 0;
+		Oid			castfunc = finfo->fn_oid;
+		AclResult	aclresult;
+
+		aclresult = object_aclcheck(ProcedureRelationId, castfunc,
+									GetUserId(), ACL_EXECUTE);
+		if (aclresult != ACLCHECK_OK)
+			aclcheck_error(aclresult, OBJECT_FUNCTION,
+						   get_func_name(castfunc));
+		InvokeFunctionExecuteHook(castfunc);
 
 		/*
 		 * The cast function is called for the constraint, on account of the
