@@ -1526,6 +1526,8 @@ OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset)
 		((CommonTableExpr *) node)->pidx += *offset;
 	else if (IsA(node, ForPortionOfExpr))
 		((ForPortionOfExpr *) node)->pidx += *offset;
+	else if (IsA(node, XmlExpr))
+		((XmlExpr *) node)->pidx += *offset;
 
 	return expression_tree_walker(node,
 								  OffsetProvenancesWalker,

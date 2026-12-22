@@ -187,7 +187,8 @@ static const char *map_sql_typecoll_to_xmlschema_types(List *tupdesc_list);
 static const char *map_sql_type_to_xmlschema_type(Oid typeoid, int typmod);
 static void SPI_sql_row_to_xmlelement(uint64 rownum, StringInfo result,
 									  char *tablename, bool nulls, bool tableforest,
-									  const char *targetns, bool top_level);
+									  const char *targetns, bool top_level,
+									  Provenances *provenances);
 
 /* XMLTABLE support */
 #ifdef USE_LIBXML
@@ -892,7 +893,7 @@ xmltotext_with_options(xmltype *data, XmlOptionType xmloption_arg, bool indent)
 
 
 xmltype *
-xmlelement(XmlExpr *xexpr,
+xmlelement(XmlExpr *xexpr, Provenances *provenances,
 		   const Datum *named_argvalue, const bool *named_argnull,
 		   const Datum *argvalue, const bool *argnull)
 {
@@ -926,7 +927,8 @@ xmlelement(XmlExpr *xexpr,
 		else
 			str = map_sql_value_to_xml_value(named_argvalue[i],
 											 exprType((Node *) e),
-											 false);
+											 false,
+											 provenances, xexpr->pidx);
 		named_arg_strings = lappend(named_arg_strings, str);
 		i++;
 	}
@@ -943,7 +945,8 @@ xmlelement(XmlExpr *xexpr,
 		{
 			str = map_sql_value_to_xml_value(argvalue[i],
 											 exprType((Node *) e),
-											 true);
+											 true,
+											 provenances, xexpr->pidx);
 			arg_strings = lappend(arg_strings, str);
 		}
 		i++;
@@ -2516,9 +2519,12 @@ map_xml_name_to_sql_identifier(const char *name)
  * wanted.  The false case is mainly useful when the resulting value
  * is used with xmlTextWriterWriteAttribute() to write out an
  * attribute, because that function does the escaping itself.
+ *
+ * 'provenances' and 'pidx' say why the value is being converted.
  */
 char *
-map_sql_value_to_xml_value(Datum value, Oid type, bool xml_escape_strings)
+map_sql_value_to_xml_value(Datum value, Oid type, bool xml_escape_strings,
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	if (type_is_array_domain(type))
 	{
@@ -2551,7 +2557,9 @@ map_sql_value_to_xml_value(Datum value, Oid type, bool xml_escape_strings)
 			appendStringInfoString(&buf, "<element>");
 			appendStringInfoString(&buf,
 								   map_sql_value_to_xml_value(elem_values[i],
-															  elmtype, true));
+															  elmtype, true,
+															  provenances,
+															  pidx));
 			appendStringInfoString(&buf, "</element>");
 		}
 
@@ -2717,7 +2725,8 @@ map_sql_value_to_xml_value(Datum value, Oid type, bool xml_escape_strings)
 		 * otherwise, just use the type's native text representation
 		 */
 		getTypeOutputInfo(type, &typeOut, &isvarlena);
-		str = OidOutputFunctionCall(typeOut, value);
+		str = OidTypeOutputFunctionCall(typeOut, type, value,
+										provenances, pidx);
 
 		/* ... exactly as-is for XML, and when escaping is not wanted */
 		if (type == XMLOID || !xml_escape_strings)
@@ -2975,6 +2984,7 @@ cursor_to_xml(PG_FUNCTION_ARGS)
 	bool		nulls = PG_GETARG_BOOL(2);
 	bool		tableforest = PG_GETARG_BOOL(3);
 	const char *targetns = text_to_cstring(PG_GETARG_TEXT_PP(4));
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	StringInfoData result;
 	Portal		portal;
@@ -2998,7 +3008,8 @@ cursor_to_xml(PG_FUNCTION_ARGS)
 	SPI_cursor_fetch(portal, true, count);
 	for (i = 0; i < SPI_processed; i++)
 		SPI_sql_row_to_xmlelement(i, &result, NULL, nulls,
-								  tableforest, targetns, true);
+								  tableforest, targetns, true,
+								  provenances);
 
 	SPI_finish();
 
@@ -3090,7 +3101,8 @@ query_to_xml_internal(const char *query, char *tablename,
 
 	for (i = 0; i < SPI_processed; i++)
 		SPI_sql_row_to_xmlelement(i, result, tablename, nulls,
-								  tableforest, targetns, top_level);
+								  tableforest, targetns, top_level,
+								  provenances);
 
 	if (!tableforest)
 		xmldata_root_element_end(result, xmltn);
@@ -4183,7 +4195,8 @@ map_sql_type_to_xmlschema_type(Oid typeoid, int typmod)
 static void
 SPI_sql_row_to_xmlelement(uint64 rownum, StringInfo result, char *tablename,
 						  bool nulls, bool tableforest,
-						  const char *targetns, bool top_level)
+						  const char *targetns, bool top_level,
+						  Provenances *provenances)
 {
 	int			i;
 	char	   *xmltn;
@@ -4224,7 +4237,9 @@ SPI_sql_row_to_xmlelement(uint64 rownum, StringInfo result, char *tablename,
 			appendStringInfo(result, "  <%s>%s</%s>\n",
 							 colname,
 							 map_sql_value_to_xml_value(colval,
-														SPI_gettypeid(SPI_tuptable->tupdesc, i), true),
+														SPI_gettypeid(SPI_tuptable->tupdesc, i),
+														true,
+														provenances, 0),
 							 colname);
 	}
 
@@ -4408,7 +4423,12 @@ xml_xpathobjtoxmlarray(xmlXPathObjectPtr xpathobj,
 	}
 
 	/* Common code for scalar-value cases */
-	result_str = map_sql_value_to_xml_value(datum, datumtype, true);
+
+	/*
+	 * PROVENANCE-TODO: This calls float8out or cstring_out with no
+	 * provenance.
+	 */
+	result_str = map_sql_value_to_xml_value(datum, datumtype, true, NULL, 0);
 	datum = PointerGetDatum(cstring_to_xmltype(result_str));
 	(void) accumArrayResult(astate, datum, false,
 							XMLOID, CurrentMemoryContext);

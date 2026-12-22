@@ -2441,35 +2441,28 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 		case T_XmlExpr:
 			{
 				XmlExpr    *xexpr = (XmlExpr *) node;
+				XmlExprState *xstate = palloc0_object(XmlExprState);
 				int			nnamed = list_length(xexpr->named_args);
 				int			nargs = list_length(xexpr->args);
 				int			off;
 				ListCell   *arg;
 
 				scratch.opcode = EEOP_XMLEXPR;
-				scratch.d.xmlexpr.xexpr = xexpr;
+				scratch.d.xmlexpr.xstate = xstate;
+				xstate->xexpr = xexpr;
+				xstate->provenances = provenances;
 
 				/* allocate space for storing all the arguments */
 				if (nnamed)
 				{
-					scratch.d.xmlexpr.named_argvalue = palloc_array(Datum, nnamed);
-					scratch.d.xmlexpr.named_argnull = palloc_array(bool, nnamed);
-				}
-				else
-				{
-					scratch.d.xmlexpr.named_argvalue = NULL;
-					scratch.d.xmlexpr.named_argnull = NULL;
+					xstate->named_argvalue = palloc_array(Datum, nnamed);
+					xstate->named_argnull = palloc_array(bool, nnamed);
 				}
 
 				if (nargs)
 				{
-					scratch.d.xmlexpr.argvalue = palloc_array(Datum, nargs);
-					scratch.d.xmlexpr.argnull = palloc_array(bool, nargs);
-				}
-				else
-				{
-					scratch.d.xmlexpr.argvalue = NULL;
-					scratch.d.xmlexpr.argnull = NULL;
+					xstate->argvalue = palloc_array(Datum, nargs);
+					xstate->argnull = palloc_array(bool, nargs);
 				}
 
 				/* prepare argument execution */
@@ -2479,8 +2472,8 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 					Expr	   *e = (Expr *) lfirst(arg);
 
 					ExecInitExprRec(e, state, provenances,
-									&scratch.d.xmlexpr.named_argvalue[off],
-									&scratch.d.xmlexpr.named_argnull[off]);
+									&xstate->named_argvalue[off],
+									&xstate->named_argnull[off]);
 					off++;
 				}
 
@@ -2490,8 +2483,8 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 					Expr	   *e = (Expr *) lfirst(arg);
 
 					ExecInitExprRec(e, state, provenances,
-									&scratch.d.xmlexpr.argvalue[off],
-									&scratch.d.xmlexpr.argnull[off]);
+									&xstate->argvalue[off],
+									&xstate->argnull[off]);
 					off++;
 				}
 

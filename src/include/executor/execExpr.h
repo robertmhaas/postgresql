@@ -654,13 +654,7 @@ typedef struct ExprEvalStep
 		/* for EEOP_XMLEXPR */
 		struct
 		{
-			XmlExpr    *xexpr;	/* original expression node */
-			/* workspace for evaluating named args, if any */
-			Datum	   *named_argvalue;
-			bool	   *named_argnull;
-			/* workspace for evaluating unnamed args, if any */
-			Datum	   *argvalue;
-			bool	   *argnull;
+			struct XmlExprState *xstate;
 		}			xmlexpr;
 
 		/* for EEOP_JSON_CONSTRUCTOR */
@@ -823,6 +817,20 @@ typedef struct SubscriptExecSteps
 	ExecEvalSubroutine sbs_assign;	/* assign to an element */
 	ExecEvalSubroutine sbs_fetch_old;	/* fetch old value for assignment */
 } SubscriptExecSteps;
+
+/* EEOP_XMLEXPR state, too big to inline */
+typedef struct XmlExprState
+{
+	XmlExpr    *xexpr;			/* original expression node */
+	/* what xexpr->pidx is an index into */
+	Provenances *provenances;
+	/* workspace for evaluating named args, if any */
+	Datum	   *named_argvalue;
+	bool	   *named_argnull;
+	/* workspace for evaluating unnamed args, if any */
+	Datum	   *argvalue;
+	bool	   *argnull;
+} XmlExprState;
 
 /* EEOP_JSON_CONSTRUCTOR state, too big to inline */
 typedef struct JsonConstructorExprState

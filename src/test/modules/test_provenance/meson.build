@@ -23,6 +23,7 @@ tests += {
   'regress': {
     'sql': [
       'test_provenance',
+      'xml',
     ],
   },
   'isolation': {

@@ -70,7 +70,7 @@ extern void xml_ereport(PgXmlErrorContext *errcxt, int level, int sqlcode,
 						const char *msg);
 
 extern xmltype *xmlconcat(List *args);
-extern xmltype *xmlelement(XmlExpr *xexpr,
+extern xmltype *xmlelement(XmlExpr *xexpr, Provenances *provenances,
 						   const Datum *named_argvalue, const bool *named_argnull,
 						   const Datum *argvalue, const bool *argnull);
 extern xmltype *xmlparse(text *data, XmlOptionType xmloption_arg, bool preserve_whitespace, Node *escontext);
@@ -83,7 +83,10 @@ extern char *escape_xml(const char *str);
 
 extern char *map_sql_identifier_to_xml_name(const char *ident, bool fully_escaped, bool escape_period);
 extern char *map_xml_name_to_sql_identifier(const char *name);
-extern char *map_sql_value_to_xml_value(Datum value, Oid type, bool xml_escape_strings);
+extern char *map_sql_value_to_xml_value(Datum value, Oid type,
+										bool xml_escape_strings,
+										Provenances *provenances,
+										ProvenanceIndex pidx);
 
 extern PGDLLIMPORT int xmlbinary;	/* XmlBinaryType, but int for guc enum */
 

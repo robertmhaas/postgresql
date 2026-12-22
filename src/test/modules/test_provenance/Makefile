@@ -6,7 +6,7 @@ OBJS = \
 	test_provenance.o
 PGFILEDESC = "test_provenance - report the provenance of function calls"
 
-REGRESS = test_provenance
+REGRESS = test_provenance xml
 ISOLATION = recheck
 EXTRA_INSTALL = src/test/modules/plsample contrib/file_fdw
 

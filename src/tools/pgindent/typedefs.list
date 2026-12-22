@@ -3557,6 +3557,7 @@ XidCommitStatus
 XidStatus
 XmlExpr
 XmlExprOp
+XmlExprState
 XmlOptionType
 XmlSerialize
 XmlTableBuilderData

@@ -4528,7 +4528,8 @@ ExecEvalConstraintCheck(ExprState *state, ExprEvalStep *op)
 void
 ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 {
-	XmlExpr    *xexpr = op->d.xmlexpr.xexpr;
+	XmlExprState *xstate = op->d.xmlexpr.xstate;
+	XmlExpr    *xexpr = xstate->xexpr;
 	Datum		value;
 
 	*op->resnull = true;		/* until we get a result */
@@ -4538,8 +4539,8 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 	{
 		case IS_XMLCONCAT:
 			{
-				Datum	   *argvalue = op->d.xmlexpr.argvalue;
-				bool	   *argnull = op->d.xmlexpr.argnull;
+				Datum	   *argvalue = xstate->argvalue;
+				bool	   *argnull = xstate->argnull;
 				List	   *values = NIL;
 
 				for (int i = 0; i < list_length(xexpr->args); i++)
@@ -4558,8 +4559,8 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 
 		case IS_XMLFOREST:
 			{
-				Datum	   *argvalue = op->d.xmlexpr.named_argvalue;
-				bool	   *argnull = op->d.xmlexpr.named_argnull;
+				Datum	   *argvalue = xstate->named_argvalue;
+				bool	   *argnull = xstate->named_argnull;
 				StringInfoData buf;
 				ListCell   *lc;
 				ListCell   *lc2;
@@ -4579,7 +4580,10 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 						appendStringInfo(&buf, "<%s>%s</%s>",
 										 argname,
 										 map_sql_value_to_xml_value(value,
-																	exprType((Node *) e), true),
+																	exprType((Node *) e),
+																	true,
+																	xstate->provenances,
+																	xexpr->pidx),
 										 argname);
 						*op->resnull = false;
 					}
@@ -4600,17 +4604,18 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 
 		case IS_XMLELEMENT:
 			*op->resvalue = PointerGetDatum(xmlelement(xexpr,
-													   op->d.xmlexpr.named_argvalue,
-													   op->d.xmlexpr.named_argnull,
-													   op->d.xmlexpr.argvalue,
-													   op->d.xmlexpr.argnull));
+													   xstate->provenances,
+													   xstate->named_argvalue,
+													   xstate->named_argnull,
+													   xstate->argvalue,
+													   xstate->argnull));
 			*op->resnull = false;
 			break;
 
 		case IS_XMLPARSE:
 			{
-				Datum	   *argvalue = op->d.xmlexpr.argvalue;
-				bool	   *argnull = op->d.xmlexpr.argnull;
+				Datum	   *argvalue = xstate->argvalue;
+				bool	   *argnull = xstate->argnull;
 				text	   *data;
 				bool		preserve_whitespace;
 
@@ -4644,11 +4649,11 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 
 				if (xexpr->args)
 				{
-					isnull = op->d.xmlexpr.argnull[0];
+					isnull = xstate->argnull[0];
 					if (isnull)
 						arg = NULL;
 					else
-						arg = DatumGetTextPP(op->d.xmlexpr.argvalue[0]);
+						arg = DatumGetTextPP(xstate->argvalue[0]);
 				}
 				else
 				{
@@ -4665,8 +4670,8 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 
 		case IS_XMLROOT:
 			{
-				Datum	   *argvalue = op->d.xmlexpr.argvalue;
-				bool	   *argnull = op->d.xmlexpr.argnull;
+				Datum	   *argvalue = xstate->argvalue;
+				bool	   *argnull = xstate->argnull;
 				xmltype    *data;
 				text	   *version;
 				int			standalone;
@@ -4695,8 +4700,8 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 
 		case IS_XMLSERIALIZE:
 			{
-				Datum	   *argvalue = op->d.xmlexpr.argvalue;
-				bool	   *argnull = op->d.xmlexpr.argnull;
+				Datum	   *argvalue = xstate->argvalue;
+				bool	   *argnull = xstate->argnull;
 
 				/* argument type is known to be xml */
 				Assert(list_length(xexpr->args) == 1);
@@ -4715,8 +4720,8 @@ ExecEvalXmlExpr(ExprState *state, ExprEvalStep *op)
 
 		case IS_DOCUMENT:
 			{
-				Datum	   *argvalue = op->d.xmlexpr.argvalue;
-				bool	   *argnull = op->d.xmlexpr.argnull;
+				Datum	   *argvalue = xstate->argvalue;
+				bool	   *argnull = xstate->argnull;
 
 				/* optional argument is known to be xml */
 				Assert(list_length(xexpr->args) == 1);

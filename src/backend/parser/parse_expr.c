@@ -2395,6 +2395,7 @@ transformXmlExpr(ParseState *pstate, XmlExpr *x)
 
 	newx = makeNode(XmlExpr);
 	newx->op = x->op;
+	newx->pidx = pstate->p_pidx;
 	if (x->name)
 		newx->name = map_sql_identifier_to_xml_name(x->name, false, false);
 	else
@@ -2525,6 +2526,7 @@ transformXmlSerialize(ParseState *pstate, XmlSerialize *xs)
 
 	xexpr = makeNode(XmlExpr);
 	xexpr->op = IS_XMLSERIALIZE;
+	xexpr->pidx = pstate->p_pidx;
 	xexpr->args = list_make1(coerce_to_specific_type(pstate,
 													 transformExprRecurse(pstate, xs->expr),
 													 XMLOID,
