@@ -1843,7 +1843,7 @@ func_get_detail(List *funcname,
 			 * No caller executes these: the parser wants only their types,
 			 * and the planner reads them again when it inserts them.
 			 */
-			defaults = castNode(List, stringToNode(str, -2));
+			defaults = castNode(List, stringToNode(str, PI_NEVER_EXECUTED));
 			pfree(str);
 
 			/* Delete any unused defaults from the returned list */

@@ -22815,7 +22815,8 @@ CloneRowTriggersToPartition(Relation parent, Relation partition)
 		if (!isnull)
 		{
 			/* This is only stored in the partition's trigger, not executed. */
-			qual = stringToNode(TextDatumGetCString(value), -2);
+			qual = stringToNode(TextDatumGetCString(value),
+								PI_NEVER_EXECUTED);
 			qual = (Node *) map_partition_varattnos((List *) qual, PRS2_OLD_VARNO,
 													partition, parent);
 			qual = (Node *) map_partition_varattnos((List *) qual, PRS2_NEW_VARNO,

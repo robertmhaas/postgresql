@@ -2845,9 +2845,9 @@ AddRelationNewConstraints(Relation rel,
 				 * expressions, so we do no particular checking.
 				 *
 				 * The expression is only compared and stored here, never
-				 * executed, so its provenance indexes are left as written.
+				 * executed.
 				 */
-				expr = stringToNode(cdef->cooked_expr, -2);
+				expr = stringToNode(cdef->cooked_expr, PI_NEVER_EXECUTED);
 			}
 
 			/*

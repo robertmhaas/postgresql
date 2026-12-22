@@ -2176,7 +2176,7 @@ generateClonedExtStatsStmt(RangeVar *heapRel, Oid heapRelid,
 
 		exprsString = TextDatumGetCString(datum);
 		/* These are only stored in the new statistics object, not executed. */
-		exprs = (List *) stringToNode(exprsString, -2);
+		exprs = (List *) stringToNode(exprsString, PI_NEVER_EXECUTED);
 
 		foreach(lc, exprs)
 		{

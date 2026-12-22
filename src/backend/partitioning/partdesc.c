@@ -196,7 +196,8 @@ retry:
 									&isnull);
 			/* A stored bound holds only Consts: no provenance indexes. */
 			if (!isnull)
-				boundspec = stringToNode(TextDatumGetCString(datum), -2);
+				boundspec = stringToNode(TextDatumGetCString(datum),
+										 PI_NEVER_EXECUTED);
 			ReleaseSysCache(tuple);
 		}
 
@@ -251,7 +252,8 @@ retry:
 									 RelationGetDescr(pg_class), &isnull);
 				/* As above, there are no provenance indexes to set. */
 				if (!isnull)
-					boundspec = stringToNode(TextDatumGetCString(datum), -2);
+					boundspec = stringToNode(TextDatumGetCString(datum),
+											 PI_NEVER_EXECUTED);
 			}
 			systable_endscan(scan);
 			table_close(pg_class, AccessShareLock);
