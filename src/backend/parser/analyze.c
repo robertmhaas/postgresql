@@ -3680,7 +3680,8 @@ transformCallStmt(ParseState *pstate, CallStmt *stmt)
 											true,
 											fexpr->funcresulttype,
 											proctup,
-											pstate->p_provenances);
+											pstate->p_provenances,
+											fexpr->pidx);
 
 	/* Fetch proargmodes; if it's null, there are no output args */
 	proargmodes = SysCacheGetAttr(PROCOID, proctup,

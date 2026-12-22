@@ -1540,6 +1540,47 @@ DEALLOCATE alice_stmt;
 DEALLOCATE wonderful_stmt;
 RESET SESSION AUTHORIZATION;
 --
+-- A default for a function argument is the function's doing, wherever the
+-- call that leaves the argument out is written.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_default(x int4 DEFAULT evil_f(7)) RETURNS int4
+	LANGUAGE sql AS 'SELECT x';
+CREATE FUNCTION wonderful_default_plpgsql(x int4 DEFAULT evil_f(9))
+	RETURNS int4 LANGUAGE plpgsql AS 'BEGIN RETURN x; END';
+CREATE PROCEDURE wonderful_default_proc(x int4 DEFAULT evil_f(8))
+	LANGUAGE sql AS 'SELECT 1';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_default_view AS SELECT wonderful_default() AS d;
+GRANT SELECT ON fantastic_default_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_default();
+NOTICE:  evil_f: function wonderful_default(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_default 
+-------------------
+                 7
+(1 row)
+
+SELECT wonderful_default_plpgsql();
+NOTICE:  evil_f: function wonderful_default_plpgsql(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_default_plpgsql 
+---------------------------
+                         9
+(1 row)
+
+CALL wonderful_default_proc();
+NOTICE:  evil_f: function wonderful_default_proc(integer) (role: regress_wonderful) <- session (role: regress_alice)
+SELECT d FROM fantastic_default_view;
+NOTICE:  evil_f: function wonderful_default(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_default_view (role: regress_fantastic) <- session (role: regress_alice)
+ d 
+---
+ 7
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A function in a partition key expression is called to route a row, to
 -- check a row put directly into a partition, and to plan a scan.  Its chain
 -- is the partition key, on top of what brought the table into the query.
@@ -1733,7 +1774,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 119 other objects
+NOTICE:  drop cascades to 123 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1834,6 +1875,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 19 other objects (see server log for list)
+and 23 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

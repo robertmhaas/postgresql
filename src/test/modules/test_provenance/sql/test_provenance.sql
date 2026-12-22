@@ -987,6 +987,29 @@ DEALLOCATE wonderful_stmt;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A default for a function argument is the function's doing, wherever the
+-- call that leaves the argument out is written.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_default(x int4 DEFAULT evil_f(7)) RETURNS int4
+	LANGUAGE sql AS 'SELECT x';
+CREATE FUNCTION wonderful_default_plpgsql(x int4 DEFAULT evil_f(9))
+	RETURNS int4 LANGUAGE plpgsql AS 'BEGIN RETURN x; END';
+CREATE PROCEDURE wonderful_default_proc(x int4 DEFAULT evil_f(8))
+	LANGUAGE sql AS 'SELECT 1';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_default_view AS SELECT wonderful_default() AS d;
+GRANT SELECT ON fantastic_default_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_default();
+SELECT wonderful_default_plpgsql();
+CALL wonderful_default_proc();
+SELECT d FROM fantastic_default_view;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A function in a partition key expression is called to route a row, to
 -- check a row put directly into a partition, and to plan a scan.  Its chain
 -- is the partition key, on top of what brought the table into the query.

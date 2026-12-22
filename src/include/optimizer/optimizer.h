@@ -167,7 +167,8 @@ extern bool expr_is_nonnullable(PlannerInfo *root, Expr *expr,
 extern List *expand_function_arguments(List *args, bool include_out_arguments,
 									   Oid result_type,
 									   HeapTuple func_tuple,
-									   Provenances *provenances);
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 
 extern ScalarArrayOpExpr *make_SAOP_expr(Oid oper, Node *leftexpr,
 										 Oid coltype, Oid arraycollid,

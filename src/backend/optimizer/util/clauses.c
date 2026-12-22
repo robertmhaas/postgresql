@@ -143,12 +143,15 @@ static Node *simplify_aggref(Aggref *aggref,
 							 eval_const_expressions_context *context);
 static List *reorder_function_arguments(List *args, int pronargs,
 										HeapTuple func_tuple,
-										Provenances *provenances);
+										Provenances *provenances,
+										ProvenanceIndex pidx);
 static List *add_function_defaults(List *args, int pronargs,
 								   HeapTuple func_tuple,
-								   Provenances *provenances);
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 static List *fetch_function_defaults(HeapTuple func_tuple,
-									 Provenances *provenances);
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 static void recheck_cast_function_args(List *args, Oid result_type,
 									   Oid *proargtypes, int pronargs,
 									   HeapTuple func_tuple,
@@ -2831,7 +2834,8 @@ eval_const_expressions_mutator(Node *node,
 				args = expand_function_arguments(expr->args,
 												 false, expr->wintype,
 												 func_tuple,
-												 context->provenances);
+												 context->provenances,
+												 expr->pidx);
 
 				ReleaseSysCache(func_tuple);
 
@@ -4636,7 +4640,7 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 	if (process_args)
 	{
 		args = expand_function_arguments(args, false, result_type, func_tuple,
-										 context->provenances);
+										 context->provenances, pidx);
 		args = (List *) expression_tree_mutator((Node *) args,
 												eval_const_expressions_mutator,
 												context);
@@ -5053,7 +5057,7 @@ expr_is_nonnullable(PlannerInfo *root, Expr *expr, NotNullSource source)
 List *
 expand_function_arguments(List *args, bool include_out_arguments,
 						  Oid result_type, HeapTuple func_tuple,
-						  Provenances *provenances)
+						  Provenances *provenances, ProvenanceIndex pidx)
 {
 	Form_pg_proc funcform = (Form_pg_proc) GETSTRUCT(func_tuple);
 	Oid		   *proargtypes = funcform->proargtypes.values;
@@ -5107,8 +5111,8 @@ expand_function_arguments(List *args, bool include_out_arguments,
 	/* If so, we must apply reorder_function_arguments */
 	if (has_named_args)
 	{
-		args = reorder_function_arguments(args, pronargs,
-										  func_tuple, provenances);
+		args = reorder_function_arguments(args, pronargs, func_tuple,
+										  provenances, pidx);
 		/* Recheck argument types and add casts if needed */
 		recheck_cast_function_args(args, result_type,
 								   proargtypes, pronargs,
@@ -5117,7 +5121,8 @@ expand_function_arguments(List *args, bool include_out_arguments,
 	else if (list_length(args) < pronargs)
 	{
 		/* No named args, but we seem to be short some defaults */
-		args = add_function_defaults(args, pronargs, func_tuple, provenances);
+		args = add_function_defaults(args, pronargs, func_tuple,
+									 provenances, pidx);
 		/* Recheck argument types and add casts if needed */
 		recheck_cast_function_args(args, result_type,
 								   proargtypes, pronargs,
@@ -5135,7 +5140,7 @@ expand_function_arguments(List *args, bool include_out_arguments,
  */
 static List *
 reorder_function_arguments(List *args, int pronargs, HeapTuple func_tuple,
-						   Provenances *provenances)
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	Form_pg_proc funcform = (Form_pg_proc) GETSTRUCT(func_tuple);
 	int			nargsprovided = list_length(args);
@@ -5178,7 +5183,7 @@ reorder_function_arguments(List *args, int pronargs, HeapTuple func_tuple,
 	{
 		List	   *defaults;
 
-		defaults = fetch_function_defaults(func_tuple, provenances);
+		defaults = fetch_function_defaults(func_tuple, provenances, pidx);
 		i = pronargs - funcform->pronargdefaults;
 		foreach(lc, defaults)
 		{
@@ -5207,14 +5212,14 @@ reorder_function_arguments(List *args, int pronargs, HeapTuple func_tuple,
  */
 static List *
 add_function_defaults(List *args, int pronargs, HeapTuple func_tuple,
-					  Provenances *provenances)
+					  Provenances *provenances, ProvenanceIndex pidx)
 {
 	int			nargsprovided = list_length(args);
 	List	   *defaults;
 	int			ndelete;
 
 	/* Get all the default expressions from the pg_proc tuple */
-	defaults = fetch_function_defaults(func_tuple, provenances);
+	defaults = fetch_function_defaults(func_tuple, provenances, pidx);
 
 	/* Delete any unused defaults from the list */
 	ndelete = nargsprovided + list_length(defaults) - pronargs;
@@ -5229,18 +5234,21 @@ add_function_defaults(List *args, int pronargs, HeapTuple func_tuple,
 
 /*
  * fetch_function_defaults: get function's default arguments as expression list
+ *
+ * The defaults are the function's doing, so their provenance is the function,
+ * on top of 'pidx', which is the provenance of the call.
  */
 static List *
-fetch_function_defaults(HeapTuple func_tuple, Provenances *provenances)
+fetch_function_defaults(HeapTuple func_tuple, Provenances *provenances,
+						ProvenanceIndex pidx)
 {
 	List	   *defaults;
 	Datum		proargdefaults;
 	char	   *str;
-	ProvenanceIndex pidx;
 	Form_pg_proc func_form = (Form_pg_proc) GETSTRUCT(func_tuple);
 
 	pidx = ProvenanceForFunction(provenances, func_form->oid,
-								 func_form->proowner, 0);
+								 func_form->proowner, pidx);
 	proargdefaults = SysCacheGetAttrNotNull(PROCOID, func_tuple,
 											Anum_pg_proc_proargdefaults);
 	str = TextDatumGetCString(proargdefaults);
