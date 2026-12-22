@@ -75,8 +75,8 @@ build_replindex_scan_key(ScanKey skey, Relation rel, Relation idxrel,
 		Oid			operator;
 		Oid			optype;
 		Oid			opfamily;
-		RegProcedure regop;
 		int			table_attno = indkey->values[index_attoff];
+		Datum		value;
 		StrategyNumber eq_strategy;
 
 		if (!AttributeNumberIsValid(table_attno))
@@ -103,16 +103,17 @@ build_replindex_scan_key(ScanKey skey, Relation rel, Relation idxrel,
 			elog(ERROR, "missing operator %d(%u,%u) in opfamily %u",
 				 eq_strategy, optype, optype, opfamily);
 
-		regop = get_opcode(operator);
-
 		/* Initialize the scankey. */
-		ScanKeyInit(&skey[skey_attoff],
-					index_attoff + 1,
-					eq_strategy,
-					regop,
-					searchslot->tts_values[table_attno - 1]);
-
-		skey[skey_attoff].sk_collation = idxrel->rd_indcollation[index_attoff];
+		value = searchslot->tts_values[table_attno - 1];
+		ScanKeyEntryInitializeOperator(&skey[skey_attoff],
+									   0,
+									   index_attoff + 1,
+									   eq_strategy,
+									   InvalidOid,
+									   idxrel->rd_indcollation[index_attoff],
+									   operator,
+									   value,
+									   PROVENANCE_SYSTEM_EXECUTOR);
 
 		/* Check for null value. */
 		if (searchslot->tts_isnull[table_attno - 1])

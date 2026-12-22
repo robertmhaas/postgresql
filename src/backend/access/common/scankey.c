@@ -51,8 +51,8 @@ ScanKeyEntryInitialize(ScanKey entry,
 	if (RegProcedureIsValid(procedure))
 	{
 		/*
-		 * PROVENANCE-TODO: Callers that take the procedure from a constraint
-		 * or an operator family don't supply provenances yet.
+		 * PROVENANCE-TODO: check_exclusion_or_unique_constraint doesn't
+		 * supply provenances yet.
 		 */
 		if (provenances == NULL)
 			fmgr_info_no_provenance(procedure, &entry->sk_func);
@@ -64,6 +64,35 @@ ScanKeyEntryInitialize(ScanKey entry,
 		Assert(flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL));
 		MemSet(&entry->sk_func, 0, sizeof(entry->sk_func));
 	}
+}
+
+/*
+ * ScanKeyEntryInitializeOperator
+ *		As ScanKeyEntryInitialize, for an operator that the caller found in
+ *		an operator class or family, when there is no chain to continue.
+ *
+ * The procedure is the operator's function.  Its provenance is the operator,
+ * on top of the system provenance 'kind', which says what part of the system
+ * the caller is.
+ */
+void
+ScanKeyEntryInitializeOperator(ScanKey entry,
+							   int flags,
+							   AttrNumber attributeNumber,
+							   StrategyNumber strategy,
+							   Oid subtype,
+							   Oid collation,
+							   Oid opno,
+							   Datum argument,
+							   ProvenanceKind kind)
+{
+	entry->sk_flags = flags;
+	entry->sk_attno = attributeNumber;
+	entry->sk_strategy = strategy;
+	entry->sk_subtype = subtype;
+	entry->sk_collation = collation;
+	entry->sk_argument = argument;
+	(void) fmgr_info_system_operator(opno, &entry->sk_func, kind, false);
 }
 
 /*

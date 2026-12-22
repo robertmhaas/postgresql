@@ -3061,8 +3061,8 @@ initialize_change_context(ChangeContext *chgcxt,
 			ScanKey		entry;
 			Oid			opfamily,
 						opcintype,
-						opno,
-						opcode;
+						opno;
+			Oid			collation;
 			StrategyNumber eq_strategy;
 
 			entry = &chgcxt->cc_ident_key[i];
@@ -3080,18 +3080,16 @@ initialize_change_context(ChangeContext *chgcxt,
 			if (!OidIsValid(opno))
 				elog(ERROR, "missing operator %d(%u,%u) in opfamily %u",
 					 eq_strategy, opcintype, opcintype, opfamily);
-			opcode = get_opcode(opno);
-			if (!OidIsValid(opcode))
-				elog(ERROR, "missing oprcode for operator %u", opno);
 
 			/* Initialize everything but argument. */
-			ScanKeyEntryInitialize(entry, 0,
-								   i + 1,
-								   eq_strategy, InvalidOid,
-								   chgcxt->cc_ident_index->rd_indcollation[i],
-								   opcode,
-								   (Datum) 0,
-								   NULL, 0);
+			collation = chgcxt->cc_ident_index->rd_indcollation[i];
+			ScanKeyEntryInitializeOperator(entry, 0,
+										   i + 1,
+										   eq_strategy, InvalidOid,
+										   collation,
+										   opno,
+										   (Datum) 0,
+										   PROVENANCE_SYSTEM_EXECUTOR);
 		}
 	}
 

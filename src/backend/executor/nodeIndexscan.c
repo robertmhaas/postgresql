@@ -1349,6 +1349,8 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 				int			flags = SK_ROW_MEMBER;
 				Datum		scanvalue;
 				Oid			inputcollation;
+				Oid			oprowner;
+				ProvenanceIndex pidx;
 
 				leftop = (Expr *) lfirst(largs_cell);
 				rightop = (Expr *) lfirst(rargs_cell);
@@ -1437,6 +1439,17 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 				}
 
 				/*
+				 * We took the support function from the operator family on
+				 * account of this column's operator.
+				 */
+				pidx = rc->pidxarr[n_sub_key];
+				(void) get_opcode_and_owner(opno, &oprowner);
+				pidx = ProvenanceForOperatorFunction(provenances, opno,
+													 oprowner, pidx);
+				pidx = ProvenanceForSystem(provenances,
+										   PROVENANCE_SYSTEM_EXECUTOR, pidx);
+
+				/*
 				 * initialize the subsidiary scan key's fields appropriately
 				 */
 				ScanKeyEntryInitialize(this_sub_key,
@@ -1447,7 +1460,7 @@ ExecIndexBuildScanKeys(PlanState *planstate, Relation index,
 									   inputcollation,	/* collation */
 									   opfuncid,	/* reg proc to use */
 									   scanvalue,	/* constant */
-									   NULL, 0);
+									   provenances, pidx);
 				n_sub_key++;
 			}
 

@@ -1413,6 +1413,7 @@ _bt_first(IndexScanDesc scan, ScanDirection dir)
 		}
 		else
 		{
+			ProvenanceKind kind = PROVENANCE_SYSTEM_INDEX_AM;
 			RegProcedure cmp_proc;
 
 			cmp_proc = get_opfamily_proc(rel->rd_opfamily[i],
@@ -1430,7 +1431,7 @@ _bt_first(IndexScanDesc scan, ScanDirection dir)
 								   bkey->sk_collation,
 								   cmp_proc,
 								   bkey->sk_argument,
-								   NULL, 0);
+								   GetSystemProvenances(kind), 0);
 		}
 	}
 

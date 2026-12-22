@@ -1924,7 +1924,6 @@ _bt_preprocess_array_keys(IndexScanDesc scan, int *new_numberOfKeys)
 			Oid			collation = rel->rd_indcollation[attno_skip - 1];
 			Oid			eq_op = skip_eq_ops[attno_skip - 1];
 			CompactAttribute *attr;
-			RegProcedure cmp_proc;
 
 			if (!OidIsValid(eq_op))
 			{
@@ -1950,19 +1949,15 @@ _bt_preprocess_array_keys(IndexScanDesc scan, int *new_numberOfKeys)
 				break;
 			}
 
-			cmp_proc = get_opcode(eq_op);
-			if (!RegProcedureIsValid(cmp_proc))
-				elog(ERROR, "missing oprcode for skipping equals operator %u", eq_op);
-
-			ScanKeyEntryInitialize(cur,
-								   SK_SEARCHARRAY | SK_BT_SKIP, /* flags */
-								   attno_skip,	/* skipped att number */
-								   BTEqualStrategyNumber,	/* equality strategy */
-								   InvalidOid,	/* opclass input subtype */
-								   collation,	/* index column's collation */
-								   cmp_proc,	/* equality operator's proc */
-								   (Datum) 0,	/* constant */
-								   NULL, 0);
+			ScanKeyEntryInitializeOperator(cur,
+										   SK_SEARCHARRAY | SK_BT_SKIP,
+										   attno_skip,
+										   BTEqualStrategyNumber,
+										   InvalidOid,
+										   collation,
+										   eq_op,
+										   (Datum) 0,
+										   PROVENANCE_SYSTEM_INDEX_AM);
 
 			/* Initialize generic BTArrayKeyInfo fields */
 			so->arrayKeys[numArrayKeys].scan_key = numArrayKeyData;
