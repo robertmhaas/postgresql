@@ -88,6 +88,7 @@
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/partcache.h"
 #include "utils/relmapper.h"
 #include "utils/resowner.h"
 #include "utils/snapmgr.h"
@@ -323,6 +324,10 @@ static OpClassCacheEnt *LookupOpclassInfo(Oid operatorClassOid,
 										  StrategyNumber numSupport);
 static void RelationCacheInitFileRemoveInDir(const char *tblspcpath);
 static void unlink_initfile(const char *initfilename, int elevel);
+static void set_index_load_parent(Relation relation,
+								  Provenances *local_provenances,
+								  Provenances *provenances,
+								  ProvenanceIndex pidx, ProvenanceKind kind);
 
 
 /*
@@ -5161,8 +5166,8 @@ RelationGetIndexExpressions(Relation relation, Provenances *provenances,
 	Assert(!isnull);
 	exprsString = TextDatumGetCString(exprsDatum);
 	local_provenances = InitProvenancesForIndexExpressionCache(relation);
-	local_provenances->parent = provenances;
-	local_provenances->parent_index = pidx;
+	set_index_load_parent(relation, local_provenances, provenances, pidx,
+						  PROVENANCE_INDEX_EXPRESSION);
 	result = (List *) stringToNode(exprsString, 0);
 	pfree(exprsString);
 
@@ -5306,8 +5311,8 @@ RelationGetIndexPredicate(Relation relation, Provenances *provenances,
 	Assert(!isnull);
 	predString = TextDatumGetCString(predDatum);
 	local_provenances = InitProvenancesForIndexPredicateCache(relation);
-	local_provenances->parent = provenances;
-	local_provenances->parent_index = pidx;
+	set_index_load_parent(relation, local_provenances, provenances, pidx,
+						  PROVENANCE_INDEX_PREDICATE);
 	result = (List *) stringToNode(predString, 0);
 	pfree(predString);
 
@@ -5340,6 +5345,28 @@ RelationGetIndexPredicate(Relation relation, Provenances *provenances,
 	MemoryContextSwitchTo(oldcxt);
 
 	return result;
+}
+
+/*
+ * Say on whose account an index's expressions or predicate are simplified
+ * when first loaded: what led to this use of the index and, for a partition's
+ * index, the indexes it is a copy of.  Those go into a copy of the caller's
+ * provenances, whose contents must not depend on whether the relcache entry
+ * had been built already.
+ */
+static void
+set_index_load_parent(Relation relation, Provenances *local_provenances,
+					  Provenances *provenances, ProvenanceIndex pidx,
+					  ProvenanceKind kind)
+{
+	if (provenances != NULL && relation->rd_rel->relispartition)
+	{
+		provenances = InitProvenances(provenances, pidx);
+		pidx = ProvenanceForIndexParents(provenances,
+										 RelationGetRelid(relation), kind, 0);
+	}
+	local_provenances->parent = provenances;
+	local_provenances->parent_index = pidx;
 }
 
 /*

@@ -2592,6 +2592,22 @@ ALTER FUNCTION alice_declares() COST 10;
 SELECT alice_declares();
 RESET SESSION AUTHORIZATION;
 
+--
+-- A constant part of a partition's index expression or predicate is
+-- evaluated when the tree is first loaded, and for the same reasons as the
+-- rest of it is evaluated later.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_part_folded (a int4, b int4) PARTITION BY LIST (b);
+CREATE INDEX fantastic_part_folded_idx
+	ON fantastic_part_folded ((a + evil_immutable(1)))
+	WHERE b > evil_immutable(2);
+CREATE TABLE fantastic_part_folded1 PARTITION OF fantastic_part_folded DEFAULT;
+GRANT ALL ON fantastic_part_folded TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_part_folded VALUES (1, 1);
+RESET SESSION AUTHORIZATION;
 
 --
 -- A support function that replaces a call in FROM with a query of its own

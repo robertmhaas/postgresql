@@ -3746,7 +3746,7 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantasti
 NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_attached_check on table fantastic_attached1 (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_immutable: index predicate of fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_immutable: index predicate of prov.fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
-NOTICE:  evil_immutable: index predicate of prov.fantastic_attached1_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_attached1_a_idx (role: regress_fantastic) <- index predicate of prov.fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_immutable: index predicate of prov.fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
 --
 -- A value stored into a column is coerced to the column's type, which the
@@ -4114,6 +4114,31 @@ QUERY:   DECLARE x evil_modified(3); BEGIN NULL; END
 
 RESET SESSION AUTHORIZATION;
 --
+-- A constant part of a partition's index expression or predicate is
+-- evaluated when the tree is first loaded, and for the same reasons as the
+-- rest of it is evaluated later.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_part_folded (a int4, b int4) PARTITION BY LIST (b);
+CREATE INDEX fantastic_part_folded_idx
+	ON fantastic_part_folded ((a + evil_immutable(1)))
+	WHERE b > evil_immutable(2);
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+CREATE TABLE fantastic_part_folded1 PARTITION OF fantastic_part_folded DEFAULT;
+NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index expressions on prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+GRANT ALL ON fantastic_part_folded TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_part_folded VALUES (1, 1);
+NOTICE:  evil_immutable: index expressions on fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index expressions on fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index predicate of fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4256,7 +4281,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 300 other objects
+NOTICE:  drop cascades to 301 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4357,6 +4382,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 200 other objects (see server log for list)
+and 201 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
