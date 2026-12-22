@@ -1087,6 +1087,7 @@ typedef struct SubPlanState
 	Oid		   *tab_eq_operators;	/* equality operators for table
 									 * datatype(s) */
 	Oid		   *tab_collations; /* collations for hash and comparison */
+	ProvenanceIndex *tab_eq_pidxs;	/* what led to each of those operators */
 	FmgrInfo   *tab_hash_funcs; /* hash functions for table datatype(s) */
 	ExprState  *lhs_hash_expr;	/* hash expr for lefthand datatype(s) */
 	FmgrInfo   *cur_eq_funcs;	/* equality functions for LHS vs. table */

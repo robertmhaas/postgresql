@@ -162,7 +162,8 @@ static xmlDocPtr xml_parse(text *data, XmlOptionType xmloption_arg,
 static text *xml_xmlnodetoxmltype(xmlNodePtr cur, PgXmlErrorContext *xmlerrcxt);
 static int	xml_xpathobjtoxmlarray(xmlXPathObjectPtr xpathobj,
 								   ArrayBuildState *astate,
-								   PgXmlErrorContext *xmlerrcxt);
+								   PgXmlErrorContext *xmlerrcxt,
+								   FunctionCallInfo fcinfo);
 static xmlChar *pg_xmlCharStrndup(const char *str, size_t len);
 #endif							/* USE_LIBXML */
 
@@ -4367,7 +4368,8 @@ xml_xmlnodetoxmltype(xmlNodePtr cur, PgXmlErrorContext *xmlerrcxt)
 static int
 xml_xpathobjtoxmlarray(xmlXPathObjectPtr xpathobj,
 					   ArrayBuildState *astate,
-					   PgXmlErrorContext *xmlerrcxt)
+					   PgXmlErrorContext *xmlerrcxt,
+					   FunctionCallInfo fcinfo)
 {
 	int			result = 0;
 	Datum		datum;
@@ -4423,12 +4425,9 @@ xml_xpathobjtoxmlarray(xmlXPathObjectPtr xpathobj,
 	}
 
 	/* Common code for scalar-value cases */
-
-	/*
-	 * PROVENANCE-TODO: This calls float8out or cstring_out with no
-	 * provenance.
-	 */
-	result_str = map_sql_value_to_xml_value(datum, datumtype, true, NULL, 0);
+	result_str = map_sql_value_to_xml_value(datum, datumtype, true,
+											InitProvenancesForFunctionCall(fcinfo),
+											0);
 	datum = PointerGetDatum(cstring_to_xmltype(result_str));
 	(void) accumArrayResult(astate, datum, false,
 							XMLOID, CurrentMemoryContext);
@@ -4449,7 +4448,8 @@ xml_xpathobjtoxmlarray(xmlXPathObjectPtr xpathobj,
  */
 static void
 xpath_internal(text *xpath_expr_text, xmltype *data, ArrayType *namespaces,
-			   int *res_nitems, ArrayBuildState *astate)
+			   int *res_nitems, ArrayBuildState *astate,
+			   FunctionCallInfo fcinfo)
 {
 	PgXmlErrorContext *xmlerrcxt;
 	volatile xmlParserCtxtPtr ctxt = NULL;
@@ -4604,9 +4604,11 @@ xpath_internal(text *xpath_expr_text, xmltype *data, ArrayType *namespaces,
 		 * Extract the results as requested.
 		 */
 		if (res_nitems != NULL)
-			*res_nitems = xml_xpathobjtoxmlarray(xpathobj, astate, xmlerrcxt);
+			*res_nitems = xml_xpathobjtoxmlarray(xpathobj, astate, xmlerrcxt,
+												 fcinfo);
 		else
-			(void) xml_xpathobjtoxmlarray(xpathobj, astate, xmlerrcxt);
+			(void) xml_xpathobjtoxmlarray(xpathobj, astate, xmlerrcxt,
+										  fcinfo);
 	}
 	PG_CATCH();
 	{
@@ -4655,7 +4657,7 @@ xpath(PG_FUNCTION_ARGS)
 
 	astate = initArrayResult(XMLOID, CurrentMemoryContext, true);
 	xpath_internal(xpath_expr_text, data, namespaces,
-				   NULL, astate);
+				   NULL, astate, fcinfo);
 	PG_RETURN_DATUM(makeArrayResult(astate, CurrentMemoryContext));
 #else
 	NO_XML_SUPPORT();
@@ -4676,7 +4678,7 @@ xmlexists(PG_FUNCTION_ARGS)
 	int			res_nitems;
 
 	xpath_internal(xpath_expr_text, data, NULL,
-				   &res_nitems, NULL);
+				   &res_nitems, NULL, fcinfo);
 
 	PG_RETURN_BOOL(res_nitems > 0);
 #else
@@ -4700,7 +4702,7 @@ xpath_exists(PG_FUNCTION_ARGS)
 	int			res_nitems;
 
 	xpath_internal(xpath_expr_text, data, namespaces,
-				   &res_nitems, NULL);
+				   &res_nitems, NULL, fcinfo);
 
 	PG_RETURN_BOOL(res_nitems > 0);
 #else

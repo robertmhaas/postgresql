@@ -646,6 +646,63 @@ fmgr_info_cxt_type_io(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
 }
 
 /*
+ * Fill a FmgrInfo struct for a function that the function now being called,
+ * as 'fcinfo' describes, names itself and calls.
+ *
+ * The chain is the calling function, on top of whatever led to its own call.
+ * As in fmgr_info_cxt_type_io, that last part is not copied.
+ */
+void
+fmgr_info_cxt_from_call(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
+						FunctionCallInfo fcinfo)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	MemoryContext oldcontext = MemoryContextSwitchTo(mcxt);
+	Provenances *provenances;
+
+	provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+										  flinfo->fn_oid, flinfo->fn_owner);
+	provenances->parent = flinfo->fn_provenances;
+	provenances->parent_index = flinfo->fn_pidx;
+	MemoryContextSwitchTo(oldcontext);
+
+	fmgr_info_cxt(functionId, finfo, mcxt, provenances, 0);
+}
+
+/*
+ * Likewise for the function of operator 'opno', which the calling function
+ * found in an operator class.  'kind' is the system provenance that says
+ * which part of the system did the lookup; it goes between the operator and
+ * the calling function.
+ */
+void
+fmgr_info_cxt_operator_from_call(Oid opno, FmgrInfo *finfo,
+								 MemoryContext mcxt, FunctionCallInfo fcinfo,
+								 ProvenanceKind kind)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	MemoryContext oldcontext;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+	Oid			oprowner;
+	Oid			functionId = get_opcode_and_owner(opno, &oprowner);
+
+	if (!OidIsValid(functionId))
+		elog(ERROR, "missing function for operator %u", opno);
+
+	oldcontext = MemoryContextSwitchTo(mcxt);
+	provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+										  flinfo->fn_oid, flinfo->fn_owner);
+	provenances->parent = flinfo->fn_provenances;
+	provenances->parent_index = flinfo->fn_pidx;
+	pidx = ProvenanceForSystem(provenances, kind, 0);
+	pidx = ProvenanceForOperatorFunction(provenances, opno, oprowner, pidx);
+	MemoryContextSwitchTo(oldcontext);
+
+	fmgr_info_cxt(functionId, finfo, mcxt, provenances, pidx);
+}
+
+/*
  * Fill a FmgrInfo struct for a function that some part of the system calls
  * for purposes of its own, when there is no chain to continue.
  *
@@ -735,24 +792,15 @@ fmgr_info_operator(Oid opno, FmgrInfo *finfo,
 }
 
 /*
- * PROVENANCE-TODO: Fill a FmgrInfo struct without any provenance.
+ * PROVENANCE-TODO: Fill a FmgrInfo struct without any provenance.  This is
+ * for the OidFunctionCall family below, which is told nothing about why it
+ * is called.
  */
-void
+static void
 fmgr_info_no_provenance(Oid functionId, FmgrInfo *finfo)
 {
 	fmgr_info_cxt_security(functionId, finfo, CurrentMemoryContext, NULL, 0,
 						   false);
-}
-
-/*
- * PROVENANCE-TODO: As fmgr_info_no_provenance, but specifying a memory
- * context.
- */
-void
-fmgr_info_cxt_no_provenance(Oid functionId, FmgrInfo *finfo,
-							MemoryContext mcxt)
-{
-	fmgr_info_cxt_security(functionId, finfo, mcxt, NULL, 0, false);
 }
 
 /*

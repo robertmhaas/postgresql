@@ -171,6 +171,7 @@ BuildTupleHashTable(PlanState *parent,
 					int numCols,
 					AttrNumber *keyColIdx,
 					const Oid *eqOperators,
+					const ProvenanceIndex *eqPidxs,
 					FmgrInfo *hashfunctions,
 					Oid *collations,
 					double nelements,
@@ -257,7 +258,7 @@ BuildTupleHashTable(PlanState *parent,
 													&TTSOpsMinimalTuple,
 													numCols,
 													keyColIdx, eqOperators,
-													NULL, collations,
+													eqPidxs, collations,
 													parent);
 
 	/*

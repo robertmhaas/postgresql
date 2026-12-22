@@ -171,6 +171,20 @@ extern void fmgr_info_cxt_type_io(Oid functionId, FmgrInfo *finfo,
 								  FunctionCallInfo fcinfo, Oid typid);
 
 /*
+ * For a function that the function being called names itself and calls: the
+ * chain is the calling function, on top of whatever led to its call.  The
+ * second is for the function of an operator that the calling function found
+ * in an operator class, with 'kind' as for fmgr_info_system_operator.
+ */
+extern void fmgr_info_cxt_from_call(Oid functionId, FmgrInfo *finfo,
+									MemoryContext mcxt,
+									FunctionCallInfo fcinfo);
+extern void fmgr_info_cxt_operator_from_call(Oid opno, FmgrInfo *finfo,
+											 MemoryContext mcxt,
+											 FunctionCallInfo fcinfo,
+											 ProvenanceKind kind);
+
+/*
  * Same again, for a function that some part of the system calls for purposes
  * of its own, where no provenance is at hand: a support function that it
  * found in an operator class or family, say, or a built-in function that it
@@ -195,14 +209,6 @@ extern bool fmgr_info_cxt_system_operator(Oid opno, FmgrInfo *finfo,
 extern void fmgr_info_operator(Oid opno, FmgrInfo *finfo,
 							   Provenances *provenances,
 							   ProvenanceIndex pidx);
-
-/*
- * PROVENANCE-TODO: These are for callers that have not yet been taught to
- * supply a provenance.  They should go away when there are no such callers.
- */
-extern void fmgr_info_no_provenance(Oid functionId, FmgrInfo *finfo);
-extern void fmgr_info_cxt_no_provenance(Oid functionId, FmgrInfo *finfo,
-										MemoryContext mcxt);
 
 /* Convenience macro for setting the fn_expr field */
 #define fmgr_info_set_expr(expr, finfo) \

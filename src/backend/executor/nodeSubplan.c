@@ -517,6 +517,7 @@ buildSubPlanHash(SubPlanState *node, ExprContext *econtext)
 											  ncols,
 											  node->keyColIdx,
 											  node->tab_eq_operators,
+											  node->tab_eq_pidxs,
 											  node->tab_hash_funcs,
 											  node->tab_collations,
 											  nentries,
@@ -546,6 +547,7 @@ buildSubPlanHash(SubPlanState *node, ExprContext *econtext)
 												  ncols,
 												  node->keyColIdx,
 												  node->tab_eq_operators,
+												  node->tab_eq_pidxs,
 												  node->tab_hash_funcs,
 												  node->tab_collations,
 												  nentries,
@@ -885,6 +887,7 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 	sstate->innerecontext = NULL;
 	sstate->keyColIdx = NULL;
 	sstate->tab_eq_operators = NULL;
+	sstate->tab_eq_pidxs = NULL;
 	sstate->tab_hash_funcs = NULL;
 	sstate->tab_collations = NULL;
 	sstate->cur_eq_funcs = NULL;
@@ -977,6 +980,7 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 		sstate->numCols = ncols;
 		sstate->keyColIdx = (AttrNumber *) palloc(ncols * sizeof(AttrNumber));
 		sstate->tab_eq_operators = (Oid *) palloc(ncols * sizeof(Oid));
+		sstate->tab_eq_pidxs = palloc_array(ProvenanceIndex, ncols);
 		sstate->tab_collations = (Oid *) palloc(ncols * sizeof(Oid));
 		sstate->tab_hash_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
 		lhs_hash_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
@@ -1025,23 +1029,29 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 					  estate->es_provenances, pidx);
 			fmgr_info_set_expr((Node *) opexpr, &sstate->cur_eq_funcs[i - 1]);
 
-			/* Look up the equality function for the RHS type */
+			/*
+			 * Look up the equality function for the RHS type.  It and the
+			 * hash functions are found in an operator class because of the
+			 * operator, so their chains continue with it.
+			 */
 			if (!get_compatible_hash_operators(opexpr->opno,
 											   NULL, &rhs_eq_oper))
 				elog(ERROR, "could not find compatible hash operator for operator %u",
 					 opexpr->opno);
 			sstate->tab_eq_operators[i - 1] = rhs_eq_oper;
+			pidx = ProvenanceForSystem(estate->es_provenances,
+									   PROVENANCE_SYSTEM_EXECUTOR, pidx);
+			sstate->tab_eq_pidxs[i - 1] = pidx;
 
 			/* Lookup the associated hash functions */
 			if (!get_op_hash_functions(opexpr->opno,
 									   &left_hashfn, &right_hashfn))
 				elog(ERROR, "could not find hash function for hash operator %u",
 					 opexpr->opno);
-			fmgr_info_system(left_hashfn, &lhs_hash_funcs[i - 1],
-							 PROVENANCE_SYSTEM_EXECUTOR);
-			fmgr_info_system(right_hashfn,
-							 &sstate->tab_hash_funcs[i - 1],
-							 PROVENANCE_SYSTEM_EXECUTOR);
+			fmgr_info(left_hashfn, &lhs_hash_funcs[i - 1],
+					  estate->es_provenances, pidx);
+			fmgr_info(right_hashfn, &sstate->tab_hash_funcs[i - 1],
+					  estate->es_provenances, pidx);
 
 			/* Set collation */
 			sstate->tab_collations[i - 1] = opexpr->inputcollid;

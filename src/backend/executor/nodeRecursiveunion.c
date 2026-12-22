@@ -48,6 +48,7 @@ build_hash_table(RecursiveUnionState *rustate)
 											 node->numCols,
 											 node->dupColIdx,
 											 node->dupOperators,
+											 NULL,
 											 rustate->hashfunctions,
 											 node->dupCollations,
 											 node->numGroups,

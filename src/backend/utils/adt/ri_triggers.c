@@ -262,7 +262,7 @@ typedef struct RI_FastPathEntry
 	 * The rows in batch[] were all buffered by calls to the trigger function
 	 * fn_oid that have the provenance chain fn_provenances and fn_pidx.
 	 * call_provenances and call_pidx are what ri_CastProvenances made of
-	 * that, or NULL if the constraint is known to need no cast function.
+	 * that.
 	 */
 	Oid			fn_oid;
 	Provenances *fn_provenances;
@@ -3152,10 +3152,6 @@ ri_FastPathBatchFlush(RI_FastPathEntry *fpentry, Relation fk_rel,
 	{
 		ExecStoreHeapTuple(fpentry->batch[violation_index], fk_slot, false);
 
-		/*
-		 * PROVENANCE-TODO: The batch has a chain only if a cast was needed;
-		 * see ri_FastPathSaveProvenances().
-		 */
 		ri_ReportViolation(riinfo, pk_rel, fk_rel,
 						   fk_slot, NULL,
 						   RI_PLAN_CHECK_LOOKUPPK, false, false,
@@ -3762,10 +3758,11 @@ ri_FastPathSaveProvenances(RI_FastPathEntry *fpentry,
 	if (fpentry->provenances_cxt != NULL)
 		MemoryContextReset(fpentry->provenances_cxt);
 
-	if (!ri_fastpath_has_cast(riinfo))
-		return;
-
-	/* The batch may be flushed after this trigger call is over. */
+	/*
+	 * The batch may be flushed after this trigger call is over.  A flush
+	 * needs the chain to call a cast function, or to describe a key that
+	 * violates the constraint.
+	 */
 	if (fpentry->provenances_cxt == NULL)
 		fpentry->provenances_cxt =
 			AllocSetContextCreate(TopTransactionContext,

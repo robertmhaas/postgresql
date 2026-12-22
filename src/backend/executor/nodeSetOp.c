@@ -101,6 +101,7 @@ build_hash_table(SetOpState *setopstate)
 												node->numCols,
 												node->cmpColIdx,
 												node->cmpOperators,
+												NULL,
 												setopstate->hashfunctions,
 												node->cmpCollations,
 												node->numGroups,

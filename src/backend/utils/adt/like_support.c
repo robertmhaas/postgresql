@@ -482,8 +482,17 @@ match_pattern_prefix(Node *leftop,
 	 */
 	if (!op_in_opfamily(ltopr, opfamily))
 		return result;
-	fmgr_info_system_operator(ltopr, &ltproc, PROVENANCE_SYSTEM_PLANNER,
-							  false);
+
+	/*
+	 * The operator's function is called here and now, on account of the
+	 * clause; that leaves nothing behind in the plan's provenances.
+	 */
+	if (provenances != NULL)
+		fmgr_info_operator(ltopr, &ltproc,
+						   InitProvenancesNoCopy(provenances, pidx), 0);
+	else
+		fmgr_info_system_operator(ltopr, &ltproc, PROVENANCE_SYSTEM_PLANNER,
+								  false);
 	greaterstr = make_greater_string(prefix, &ltproc, indexcollation);
 	if (greaterstr)
 	{
@@ -1349,8 +1358,7 @@ prefix_selectivity(PlannerInfo *root, VariableStatData *vardata,
 	Selectivity eq_sel;
 
 	/* Estimate the selectivity of "x >= prefix" */
-	fmgr_info_system_operator(geopr, &opproc, PROVENANCE_SYSTEM_PLANNER,
-							  false);
+	fmgr_info_operator(geopr, &opproc, provenances, pidx);
 
 	prefixsel = ineq_histogram_selectivity(root, vardata,
 										   geopr, &opproc, true, true,
@@ -1367,8 +1375,7 @@ prefix_selectivity(PlannerInfo *root, VariableStatData *vardata,
 	/*
 	 * If we can create a string larger than the prefix, say "x < greaterstr".
 	 */
-	fmgr_info_system_operator(ltopr, &opproc, PROVENANCE_SYSTEM_PLANNER,
-							  false);
+	fmgr_info_operator(ltopr, &opproc, provenances, pidx);
 	greaterstrcon = make_greater_string(prefixcon, &opproc, collation);
 	if (greaterstrcon)
 	{

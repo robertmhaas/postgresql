@@ -289,7 +289,10 @@ set_limit(PG_FUNCTION_ARGS)
 
 	getTypeOutputInfo(FLOAT4OID, &func_out_oid, &is_varlena);
 
-	nlimit_str = OidOutputFunctionCall(func_out_oid, Float4GetDatum(nlimit));
+	nlimit_str = OidTypeOutputFunctionCall(func_out_oid, FLOAT4OID,
+										   Float4GetDatum(nlimit),
+										   InitProvenancesForFunctionCall(fcinfo),
+										   0);
 
 	SetConfigOption("pg_trgm.similarity_threshold", nlimit_str,
 					PGC_USERSET, PGC_S_SESSION);

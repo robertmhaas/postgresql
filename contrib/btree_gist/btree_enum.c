@@ -204,6 +204,7 @@ gbt_enum_sortsupport(PG_FUNCTION_ARGS)
 {
 	SortSupport ssup = (SortSupport) PG_GETARG_POINTER(0);
 	FmgrInfo   *flinfo;
+	MemoryContext oldcontext;
 
 	ssup->comparator = gbt_enum_ssup_cmp;
 
@@ -215,8 +216,9 @@ gbt_enum_sortsupport(PG_FUNCTION_ARGS)
 	 * gbt_enum_ssup_cmp() later.
 	 */
 	flinfo = MemoryContextAlloc(ssup->ssup_cxt, sizeof(FmgrInfo));
-	fmgr_info_cxt_system(F_ENUM_CMP, flinfo, ssup->ssup_cxt,
-						 PROVENANCE_SYSTEM_INDEX_AM);
+	oldcontext = MemoryContextSwitchTo(ssup->ssup_cxt);
+	fmgr_info(F_ENUM_CMP, flinfo, InitProvenancesForFunctionCall(fcinfo), 0);
+	MemoryContextSwitchTo(oldcontext);
 	ssup->ssup_extra = flinfo;
 
 	PG_RETURN_VOID();

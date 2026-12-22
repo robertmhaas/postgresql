@@ -1061,9 +1061,10 @@ mode_final(PG_FUNCTION_ARGS)
 	/* Look up the equality function for the datatype, if we didn't already */
 	equalfn = &(osastate->qstate->equalfn);
 	if (!OidIsValid(equalfn->fn_oid))
-		fmgr_info_cxt_system_operator(osastate->qstate->eqOperator, equalfn,
-									  osastate->qstate->qcontext,
-									  PROVENANCE_SYSTEM_EXECUTOR, false);
+		fmgr_info_cxt_operator_from_call(osastate->qstate->eqOperator,
+										 equalfn,
+										 osastate->qstate->qcontext, fcinfo,
+										 PROVENANCE_SYSTEM_EXECUTOR);
 
 	shouldfree = !(osastate->qstate->typByVal);
 

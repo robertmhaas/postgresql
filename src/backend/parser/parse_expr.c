@@ -3319,24 +3319,20 @@ getJsonEncodingConst(JsonFormat *format)
  * Make bytea => text conversion using specified JSON format encoding.
  */
 static Node *
-makeJsonByteaToTextConversion(Node *expr, JsonFormat *format, int location)
+makeJsonByteaToTextConversion(ParseState *pstate, Node *expr,
+							  JsonFormat *format, int location)
 {
 	Const	   *encoding = getJsonEncodingConst(format);
 	FuncExpr   *fexpr;
 
 	/*
-	 * We pass the root provenance index here. That is because:
+	 * We pass the provenance index of whatever is being transformed here,
+	 * with nothing added. That is because there is no catalog lookup that
+	 * influences what function is called; it's always F_CONVERT_FROM.
 	 *
-	 * (1) There is no catalog lookup that influences what function is called;
-	 * it's always F_CONVERT_FROM.
-	 *
-	 * (2) This is only used when transforming a statement, not for example
-	 * when dealing with node trees that may have come from other catalogs.
-	 *
-	 * The provenance doesn't have to be the session, because the statement
-	 * may, for example, occur inside of a function. However, in that case,
-	 * the function should be the root of the caller's provenance chain, and
-	 * so blaming it for the call to F_CONVERT_FROM here feels mostly correct.
+	 * That is usually the root, the statement itself, but it need not be: an
+	 * expression that is transformed on behalf of some object, such as a
+	 * CHECK constraint, has that object's index.
 	 *
 	 * However, it is a surprising outcome in the sense that no call to
 	 * convert_from() appears within the statement text, so possibly we should
@@ -3349,7 +3345,7 @@ makeJsonByteaToTextConversion(Node *expr, JsonFormat *format, int location)
 	fexpr = makeFuncExpr(F_CONVERT_FROM, TEXTOID,
 						 list_make2(expr, encoding),
 						 InvalidOid, InvalidOid,
-						 COERCE_EXPLICIT_CALL, 0);
+						 COERCE_EXPLICIT_CALL, pstate->p_pidx);
 
 	fexpr->location = location;
 
@@ -3463,7 +3459,8 @@ transformJsonValueExpr(ParseState *pstate, const char *constructName,
 		/* Convert encoded JSON text from bytea. */
 		if (format == JS_FORMAT_JSON && exprtype == BYTEAOID)
 		{
-			expr = makeJsonByteaToTextConversion(expr, ve->format, location);
+			expr = makeJsonByteaToTextConversion(pstate, expr, ve->format,
+												 location);
 			exprtype = TEXTOID;
 		}
 
@@ -3707,13 +3704,14 @@ coerceJsonFuncExpr(ParseState *pstate, Node *expr,
 		FuncExpr   *fexpr;
 
 		/*
-		 * We pass the root provenance index here for the same reasons as in
-		 * makeJsonByteaToTextConversion, namely that the choice of function
-		 * is hard-coded, so there's no other catalog object to blame, and
-		 * index 0 should be the provenance of the statement itself.
+		 * We add nothing to the provenance index here for the same reasons as
+		 * in makeJsonByteaToTextConversion, namely that the choice of
+		 * function is hard-coded, so there's no other catalog object to
+		 * blame.
 		 */
 		fexpr = makeFuncExpr(F_CONVERT_TO, BYTEAOID, list_make2(texpr, enc),
-							 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL, 0);
+							 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL,
+							 pstate->p_pidx);
 
 		fexpr->location = location;
 
@@ -4245,7 +4243,8 @@ transformJsonParseArg(ParseState *pstate, Node *jsexpr, JsonFormat *format,
 		JsonValueExpr *jve;
 
 		expr = raw_expr;
-		expr = makeJsonByteaToTextConversion(expr, format, exprLocation(expr));
+		expr = makeJsonByteaToTextConversion(pstate, expr, format,
+											 exprLocation(expr));
 		*exprtype = TEXTOID;
 
 		jve = makeJsonValueExpr((Expr *) raw_expr, (Expr *) expr, format);

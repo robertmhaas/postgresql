@@ -141,6 +141,7 @@ transformWithClause(ParseState *pstate, WithClause *withClause)
 
 		cte->cterecursive = false;
 		cte->cterefcount = 0;
+		cte->pidx = pstate->p_pidx;
 
 		if (!IsA(cte->ctequery, SelectStmt))
 		{

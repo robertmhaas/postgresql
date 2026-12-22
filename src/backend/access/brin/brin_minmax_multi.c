@@ -3005,6 +3005,7 @@ brin_minmax_multi_summary_out(PG_FUNCTION_ARGS)
 	Oid			outfunc;
 	FmgrInfo	fmgrinfo;
 	ArrayBuildState *astate_values = NULL;
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	initStringInfo(&str);
 	appendStringInfoChar(&str, '{');
@@ -3064,7 +3065,8 @@ brin_minmax_multi_summary_out(PG_FUNCTION_ARGS)
 
 		val = makeArrayResult(astate_values, CurrentMemoryContext);
 
-		extval = OidOutputFunctionCall(typoutput, val);
+		extval = OidTypeOutputFunctionCall(typoutput, ANYARRAYOID, val,
+										   provenances, 0);
 
 		appendStringInfo(&str, " ranges: %s", extval);
 	}
@@ -3098,7 +3100,8 @@ brin_minmax_multi_summary_out(PG_FUNCTION_ARGS)
 
 		val = makeArrayResult(astate_values, CurrentMemoryContext);
 
-		extval = OidOutputFunctionCall(typoutput, val);
+		extval = OidTypeOutputFunctionCall(typoutput, ANYARRAYOID, val,
+										   provenances, 0);
 
 		appendStringInfo(&str, " values: %s", extval);
 	}

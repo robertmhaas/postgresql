@@ -905,6 +905,8 @@ SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO wonderful_checked VALUES ('5', 0);
 INSERT INTO fantastic_checked_view VALUES ('5', 0);
 INSERT INTO fantastic_fk VALUES ('7');
+-- and again, now that the constraint is known to need no cast
+INSERT INTO fantastic_fk VALUES ('8');
 INSERT INTO wonderful_pk VALUES ('1', 10);
 RESET SESSION AUTHORIZATION;
 
@@ -2608,6 +2610,27 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_part_folded VALUES (1, 1);
 RESET SESSION AUTHORIZATION;
+
+--
+-- An operator that the executor, or a function, finds in an operator class
+-- on account of something in the query has that in its chain: the equality
+-- operator for an aggregate's DISTINCT, the one array_position() looks up,
+-- and the one mode() uses.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_distinct_aggregate AS
+	SELECT count(DISTINCT v) AS one, count(DISTINCT (v, v)) AS two
+	FROM alice_values;
+GRANT SELECT ON wonderful_distinct_aggregate TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_distinct_aggregate;
+SELECT array_position(array_agg(v), '5') IS NOT NULL AS found
+	FROM alice_values;
+SELECT mode() WITHIN GROUP (ORDER BY v) IS NOT NULL AS found
+	FROM alice_values;
+RESET SESSION AUTHORIZATION;
+
 
 --
 -- A support function that replaces a call in FROM with a query of its own

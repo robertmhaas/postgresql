@@ -1531,6 +1531,7 @@ build_hash_table(AggState *aggstate, int setno, double nbuckets)
 											 perhash->numCols,
 											 perhash->hashGrpColIdxHash,
 											 perhash->aggnode->grpOperators,
+											 NULL,
 											 perhash->hashfunctions,
 											 perhash->aggnode->grpCollations,
 											 nbuckets,
@@ -4364,6 +4365,7 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 	if (aggref->aggdistinct)
 	{
 		Oid		   *ops;
+		ProvenanceIndex *pidxs;
 
 		Assert(numArguments > 0);
 		Assert(list_length(aggref->aggdistinct) == numDistinctCols);
@@ -4374,19 +4376,30 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 		foreach(lc, aggref->aggdistinct)
 			ops[i++] = ((SortGroupClause *) lfirst(lc))->eqop;
 
-		/* lookup / build the necessary comparators */
+		/*
+		 * lookup / build the necessary comparators.  The executor applies
+		 * these operators because the aggregate call says DISTINCT.
+		 */
+		pidxs = palloc(numDistinctCols * sizeof(ProvenanceIndex));
+		for (i = 0; i < numDistinctCols; i++)
+			pidxs[i] = ProvenanceForSystem(estate->es_provenances,
+										   PROVENANCE_SYSTEM_EXECUTOR,
+										   aggref->pidx);
+
 		if (numDistinctCols == 1)
-			fmgr_info_system_operator(ops[0], &pertrans->equalfnOne,
-									  PROVENANCE_SYSTEM_EXECUTOR, false);
+			fmgr_info_operator(ops[0], &pertrans->equalfnOne,
+							   estate->es_provenances, pidxs[0]);
 		else
 			pertrans->equalfnMulti =
-				execTuplesMatchPrepare(pertrans->sortdesc,
+				ExecBuildGroupingEqual(pertrans->sortdesc, pertrans->sortdesc,
+									   NULL, NULL,
 									   numDistinctCols,
 									   pertrans->sortColIdx,
-									   ops,
+									   ops, pidxs,
 									   pertrans->sortCollations,
 									   &aggstate->ss.ps);
 		pfree(ops);
+		pfree(pidxs);
 	}
 
 	pertrans->sortstates = palloc0_array(Tuplesortstate *, numGroupingSets);

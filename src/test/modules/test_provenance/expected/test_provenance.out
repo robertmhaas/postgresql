@@ -1145,9 +1145,9 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT count(*) FROM alice_values
 	WHERE v NOT IN (SELECT v FROM alice_values);
-NOTICE:  evil_int_hash: executor (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
-NOTICE:  evil_int_hash: executor (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
  count 
 -------
@@ -1338,6 +1338,15 @@ NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
 NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk (role: regress_fantastic) <- session (role: regress_alice)
 ERROR:  insert or update on table "fantastic_fk" violates foreign key constraint "fantastic_fk_k_fkey"
 DETAIL:  Key (k)=(7) is not present in table "wonderful_pk".
+-- and again, now that the constraint is known to need no cast
+INSERT INTO fantastic_fk VALUES ('8');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_fk VALUES ('8');
+                                         ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk (role: regress_fantastic) <- session (role: regress_alice)
+ERROR:  insert or update on table "fantastic_fk" violates foreign key constraint "fantastic_fk_k_fkey"
+DETAIL:  Key (k)=(8) is not present in table "wonderful_pk".
 INSERT INTO wonderful_pk VALUES ('1', 10);
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_pk VALUES ('1', 10);
@@ -3000,9 +3009,9 @@ GRANT SELECT ON wonderful_exists_view TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT * FROM wonderful_exists_view;
-NOTICE:  evil_int_hash: executor (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
-NOTICE:  evil_int_hash: executor (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
  e 
 ---
@@ -4139,6 +4148,49 @@ NOTICE:  evil_immutable: index expressions on fantastic_part_folded1_expr_idx (r
 NOTICE:  evil_immutable: index predicate of fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index predicate of fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- An operator that the executor, or a function, finds in an operator class
+-- on account of something in the query has that in its chain: the equality
+-- operator for an aggregate's DISTINCT, the one array_position() looks up,
+-- and the one mode() uses.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_distinct_aggregate AS
+	SELECT count(DISTINCT v) AS one, count(DISTINCT (v, v)) AS two
+	FROM alice_values;
+GRANT SELECT ON wonderful_distinct_aggregate TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_distinct_aggregate;
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser) <- rule _RETURN on view wonderful_distinct_aggregate (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: type cache (bootstrap superuser)
+ one | two 
+-----+-----
+   1 |   1
+(1 row)
+
+SELECT array_position(array_agg(v), '5') IS NOT NULL AS found
+	FROM alice_values;
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: SELECT array_position(array_agg(v), '5') IS NOT NULL AS foun...
+                                            ^
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- type cache (bootstrap superuser) <- function array_position(anycompatiblearray,anycompatible) (bootstrap superuser) <- session (role: regress_alice)
+ found 
+-------
+ t
+(1 row)
+
+SELECT mode() WITHIN GROUP (ORDER BY v) IS NOT NULL AS found
+	FROM alice_values;
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser) <- function mode_final(internal,anyelement) (bootstrap superuser) <- function mode(anyelement) (bootstrap superuser) <- session (role: regress_alice)
+ found 
+-------
+ t
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4282,7 +4334,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 301 other objects
+NOTICE:  drop cascades to 302 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4383,6 +4435,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 201 other objects (see server log for list)
+and 202 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
