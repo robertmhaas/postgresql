@@ -161,6 +161,16 @@ extern void fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo,
 									 MemoryContext mcxt);
 
 /*
+ * For an I/O function of type 'typid' that the function being called looks
+ * up and calls itself, as an array's I/O function does for its element type.
+ * The chain is the type, on top of the calling function, on top of whatever
+ * led to its call.
+ */
+extern void fmgr_info_cxt_type_io(Oid functionId, FmgrInfo *finfo,
+								  MemoryContext mcxt,
+								  FunctionCallInfo fcinfo, Oid typid);
+
+/*
  * Same again, for a function that some part of the system calls for purposes
  * of its own, where no provenance is at hand: a support function that it
  * found in an operator class or family, say, or a built-in function that it

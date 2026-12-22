@@ -760,8 +760,9 @@ array_agg_serialize(PG_FUNCTION_ARGS)
 								   sizeof(SerialIOData));
 			getTypeBinaryOutputInfo(state->element_type, &typsend,
 									&typisvarlena);
-			fmgr_info_cxt_no_provenance(typsend, &iodata->typsend,
-										fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(typsend, &iodata->typsend,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  state->element_type);
 			fcinfo->flinfo->fn_extra = iodata;
 		}
 
@@ -851,8 +852,9 @@ array_agg_deserialize(PG_FUNCTION_ARGS)
 								   sizeof(DeserialIOData));
 			getTypeBinaryInputInfo(element_type, &typreceive,
 								   &iodata->typioparam);
-			fmgr_info_cxt_no_provenance(typreceive, &iodata->typreceive,
-										fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(typreceive, &iodata->typreceive,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  element_type);
 			fcinfo->flinfo->fn_extra = iodata;
 		}
 

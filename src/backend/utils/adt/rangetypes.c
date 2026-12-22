@@ -362,12 +362,9 @@ get_range_io_data(FunctionCallInfo fcinfo, Oid rngtypid, IOFuncSelector func)
 						 errmsg("no binary output function available for type %s",
 								format_type_be(cache->typcache->rngelemtype->type_id))));
 		}
-		if (func == IOFunc_input)
-			fmgr_info_cxt_type_input(typiofunc, &cache->typioproc,
-									 fcinfo->flinfo->fn_mcxt);
-		else
-			fmgr_info_cxt_no_provenance(typiofunc, &cache->typioproc,
-										fcinfo->flinfo->fn_mcxt);
+		fmgr_info_cxt_type_io(typiofunc, &cache->typioproc,
+							  fcinfo->flinfo->fn_mcxt, fcinfo,
+							  cache->typcache->rngelemtype->type_id);
 
 		fcinfo->flinfo->fn_extra = cache;
 	}

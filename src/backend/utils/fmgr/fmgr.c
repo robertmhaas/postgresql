@@ -204,6 +204,41 @@ fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
 }
 
 /*
+ * Fill a FmgrInfo struct for an I/O function of type 'typid' that the
+ * function now being called, as 'fcinfo' describes, looks up in order to
+ * call it: an array's I/O function does this for its element type, for
+ * example.
+ *
+ * The chain is the type, on top of the calling function, on top of whatever
+ * led to the calling function's own call.  That last part is not copied: the
+ * calling function's FmgrInfo borrows its provenances already, and what we
+ * make here is expected to be kept with that FmgrInfo, in 'mcxt'.
+ */
+void
+fmgr_info_cxt_type_io(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
+					  FunctionCallInfo fcinfo, Oid typid)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	MemoryContext oldcontext = MemoryContextSwitchTo(mcxt);
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+	Oid			typowner = BOOTSTRAP_SUPERUSERID;
+
+	/* While bootstrapping, there is no pg_type to look in. */
+	if (!IsBootstrapProcessingMode())
+		typowner = get_typowner(typid);
+
+	provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
+										  flinfo->fn_oid, flinfo->fn_owner);
+	provenances->parent = flinfo->fn_provenances;
+	provenances->parent_index = flinfo->fn_pidx;
+	pidx = ProvenanceForTypeIOFunction(provenances, typid, typowner, 0);
+	MemoryContextSwitchTo(oldcontext);
+
+	fmgr_info_cxt(functionId, finfo, mcxt, provenances, pidx);
+}
+
+/*
  * Fill a FmgrInfo struct for a function that some part of the system calls
  * for purposes of its own, when there is no chain to continue.
  *

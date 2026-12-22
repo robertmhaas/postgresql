@@ -121,11 +121,13 @@ domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt,
 		getTypeInputInfo(baseType,
 						 &my_extra->typiofunc,
 						 &my_extra->typioparam);
-	if (binary)
-		fmgr_info_cxt_no_provenance(my_extra->typiofunc, &my_extra->proc,
-									mcxt);
+
+	/* Only domain_in and domain_recv go on to call it. */
+	if (fcinfo != NULL)
+		fmgr_info_cxt_type_io(my_extra->typiofunc, &my_extra->proc, mcxt,
+							  fcinfo, baseType);
 	else
-		fmgr_info_cxt_type_input(my_extra->typiofunc, &my_extra->proc, mcxt);
+		my_extra->proc.fn_oid = InvalidOid;
 
 	/*
 	 * If we are setting up for domain_in or domain_recv, the constraints are

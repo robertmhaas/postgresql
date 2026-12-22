@@ -965,8 +965,9 @@ hstore_from_record(PG_FUNCTION_ARGS)
 			getTypeOutputInfo(column_type,
 							  &column_info->typiofunc,
 							  &typIsVarlena);
-			fmgr_info_cxt_no_provenance(column_info->typiofunc, &column_info->proc,
-										fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(column_info->typiofunc, &column_info->proc,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  column_type);
 			column_info->column_type = column_type;
 		}
 
@@ -1158,8 +1159,9 @@ hstore_populate_record(PG_FUNCTION_ARGS)
 			getTypeInputInfo(column_type,
 							 &column_info->typiofunc,
 							 &column_info->typioparam);
-			fmgr_info_cxt_type_input(column_info->typiofunc, &column_info->proc,
-									 fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(column_info->typiofunc, &column_info->proc,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  column_type);
 			column_info->column_type = column_type;
 		}
 

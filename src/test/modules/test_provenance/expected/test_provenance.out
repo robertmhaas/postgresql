@@ -567,7 +567,7 @@ NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- session (r
 (1 row)
 
 SELECT '(5)'::alice_composite;
-NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- function domain_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- function domain_in(cstring,oid,integer) (bootstrap superuser) <- type evil_domain (role: regress_evil) <- function record_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
 LINE 1: SELECT '(5)'::alice_composite;
                ^
  alice_composite 
@@ -1005,7 +1005,7 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- sess
 
 SELECT count(*) FROM alice_values
 	WHERE v = ANY ('{1,2,3,4,5,6,7,8,9}');
-NOTICE:  evil_int_in: type input function (bootstrap superuser)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- function array_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
 LINE 2:  WHERE v = ANY ('{1,2,3,4,5,6,7,8,9}');
                         ^
 NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)

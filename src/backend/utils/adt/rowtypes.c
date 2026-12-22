@@ -259,8 +259,9 @@ record_in(PG_FUNCTION_ARGS)
 			getTypeInputInfo(column_type,
 							 &column_info->typiofunc,
 							 &column_info->typioparam);
-			fmgr_info_cxt_type_input(column_info->typiofunc, &column_info->proc,
-									 fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(column_info->typiofunc, &column_info->proc,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  column_type);
 			column_info->column_type = column_type;
 		}
 
@@ -426,8 +427,9 @@ record_out(PG_FUNCTION_ARGS)
 			getTypeOutputInfo(column_type,
 							  &column_info->typiofunc,
 							  &column_info->typisvarlena);
-			fmgr_info_cxt_no_provenance(column_info->typiofunc, &column_info->proc,
-										fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(column_info->typiofunc, &column_info->proc,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  column_type);
 			column_info->column_type = column_type;
 		}
 
@@ -641,8 +643,9 @@ record_recv(PG_FUNCTION_ARGS)
 			getTypeBinaryInputInfo(column_type,
 								   &column_info->typiofunc,
 								   &column_info->typioparam);
-			fmgr_info_cxt_no_provenance(column_info->typiofunc, &column_info->proc,
-										fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(column_info->typiofunc, &column_info->proc,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  column_type);
 			column_info->column_type = column_type;
 		}
 
@@ -788,8 +791,9 @@ record_send(PG_FUNCTION_ARGS)
 			getTypeBinaryOutputInfo(column_type,
 									&column_info->typiofunc,
 									&column_info->typisvarlena);
-			fmgr_info_cxt_no_provenance(column_info->typiofunc, &column_info->proc,
-										fcinfo->flinfo->fn_mcxt);
+			fmgr_info_cxt_type_io(column_info->typiofunc, &column_info->proc,
+								  fcinfo->flinfo->fn_mcxt, fcinfo,
+								  column_type);
 			column_info->column_type = column_type;
 		}
 
