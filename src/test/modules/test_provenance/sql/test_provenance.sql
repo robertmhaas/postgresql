@@ -479,6 +479,15 @@ EXPLAIN (ANALYZE, SERIALIZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
 	SELECT v FROM alice_values;
 RESET SESSION AUTHORIZATION;
 
+-- PL/pgSQL converting a value to text, as RAISE does
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_raise(evil_int) RETURNS void
+	AS $$ BEGIN RAISE NOTICE 'value %', $1; END $$ LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_raise(v) FROM alice_values;
+RESET SESSION AUTHORIZATION;
+
 --
 -- A procedural language converts an argument to text with the type's output
 -- function.  It keeps the function lookup data for longer than one call, so

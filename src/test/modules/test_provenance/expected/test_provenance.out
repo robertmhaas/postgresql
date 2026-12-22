@@ -700,6 +700,21 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regr
 (2 rows)
 
 RESET SESSION AUTHORIZATION;
+-- PL/pgSQL converting a value to text, as RAISE does
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_raise(evil_int) RETURNS void
+	AS $$ BEGIN RAISE NOTICE 'value %', $1; END $$ LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_raise(v) FROM alice_values;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- function wonderful_raise(evil_int) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  value 5
+ wonderful_raise 
+-----------------
+ 
+(1 row)
+
+RESET SESSION AUTHORIZATION;
 --
 -- A procedural language converts an argument to text with the type's output
 -- function.  It keeps the function lookup data for longer than one call, so
@@ -1296,7 +1311,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 98 other objects
+NOTICE:  drop cascades to 99 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1352,6 +1367,7 @@ drop cascades to function evil_int_out(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
 drop cascades to table alice_values
+drop cascades to function wonderful_raise(evil_int)
 drop cascades to function wonderful_plsample(evil_int)
 drop cascades to table fantastic_rls
 drop cascades to view wonderful_rls_view

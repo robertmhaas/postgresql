@@ -8020,10 +8020,18 @@ convert_value_to_string(PLpgSQL_execstate *estate, Datum value, Oid valtype)
 	MemoryContext oldcontext;
 	Oid			typoutput;
 	bool		typIsVarlena;
+	Provenances *provenances = estate->provenances;
+	ProvenanceIndex pidx;
+	FmgrInfo	flinfo;
 
 	oldcontext = MemoryContextSwitchTo(get_eval_mcontext(estate));
 	getTypeOutputInfo(valtype, &typoutput, &typIsVarlena);
-	result = OidOutputFunctionCall(typoutput, value);
+
+	/* The output function is called for the type, by this function call. */
+	pidx = ProvenanceForTypeIOFunction(provenances, valtype,
+									   get_typowner(valtype), 0);
+	fmgr_info(typoutput, &flinfo, provenances, pidx);
+	result = OutputFunctionCall(&flinfo, value);
 	MemoryContextSwitchTo(oldcontext);
 
 	return result;
