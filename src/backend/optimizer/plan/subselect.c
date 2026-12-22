@@ -2113,11 +2113,10 @@ convert_EXISTS_to_ANY(PlannerInfo *root, Query *subselect,
 					return NULL;
 
 				/* Extend the provenance chain with the original operator. */
-				pidx = ProvenanceForCommutedOperator(root->glob->provenances,
-													 expr->opno,
-													 oprowner,
-													 comm_op,
-													 expr->pidx);
+				pidx = ProvenanceForOperator(root->glob->provenances,
+											 expr->opno,
+											 oprowner,
+											 expr->pidx);
 
 				/*
 				 * Mutate the expression in place and verify that it can be

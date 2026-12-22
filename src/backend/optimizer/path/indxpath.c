@@ -3304,11 +3304,10 @@ match_rowcompare_to_indexcol(PlannerInfo *root,
 		expr_op = get_commutator(expr_op, &oprowner);
 		if (expr_op == InvalidOid)
 			return NULL;
-		pidx = ProvenanceForCommutedOperator(root->glob->provenances,
-											 commuted_op,
-											 oprowner,
-											 expr_op,
-											 pidx);
+		pidx = ProvenanceForOperator(root->glob->provenances,
+									 commuted_op,
+									 oprowner,
+									 pidx);
 		var_on_left = false;
 	}
 	else
@@ -3447,12 +3446,10 @@ match_orclause_to_indexcol(PlannerInfo *root,
 			 * clauses, do that now, since this clause is commuted.
 			 */
 			if (commuted_pidx == -1)
-				commuted_pidx =
-					ProvenanceForCommutedOperator(root->glob->provenances,
-												  commuted_op,
-												  oprowner,
-												  opno,
-												  base_pidx);
+				commuted_pidx = ProvenanceForOperator(root->glob->provenances,
+													  commuted_op,
+													  oprowner,
+													  base_pidx);
 
 			indexExpr = rightop;
 			constExpr = leftop;
@@ -3673,12 +3670,10 @@ expand_indexqual_rowcompare(PlannerInfo *root,
 			expr_op = get_commutator(expr_op, &oprowner);
 			if (expr_op == InvalidOid)
 				break;			/* operator is not usable */
-			match_pidx =
-				ProvenanceForCommutedOperator(root->glob->provenances,
-											  commuted_op,
-											  oprowner,
-											  expr_op,
-											  match_pidx);
+			match_pidx = ProvenanceForOperator(root->glob->provenances,
+											   commuted_op,
+											   oprowner,
+											   match_pidx);
 		}
 		if (bms_is_member(index->rel->relid, pull_varnos(root, constop)))
 			break;				/* no good, Var on wrong side */
@@ -4045,12 +4040,10 @@ match_clause_to_ordering_op(IndexOptInfo *index,
 		newclause->oprowner = InvalidOid;
 		newclause->args = list_make2(rightop, leftop);
 		/* extend the provenance chain with the original operator */
-		newclause->pidx =
-			ProvenanceForCommutedOperator(provenances,
-										  ((OpExpr *) clause)->opno,
-										  oprowner,
-										  expr_op,
-										  ((OpExpr *) clause)->pidx);
+		newclause->pidx = ProvenanceForOperator(provenances,
+												((OpExpr *) clause)->opno,
+												oprowner,
+												((OpExpr *) clause)->pidx);
 
 		clause = (Expr *) newclause;
 	}
