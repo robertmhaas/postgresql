@@ -1751,6 +1751,252 @@ SELECT * FROM wonderful_graph_view;
 RESET SESSION AUTHORIZATION;
 
 --
+-- IS DISTINCT FROM and NULLIF in wonderful's views apply the equality
+-- operator of evil's type.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_distinct_view AS
+	SELECT v IS DISTINCT FROM v AS d FROM alice_values LIMIT 1;
+CREATE VIEW wonderful_nullif_view AS
+	SELECT NULLIF(v, v) IS NULL AS n FROM alice_values LIMIT 1;
+GRANT SELECT ON wonderful_distinct_view, wonderful_nullif_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_distinct_view;
+SELECT * FROM wonderful_nullif_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A prefix operator of evil's that returns a set, in wonderful's view.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR ### (rightarg = int4, function = evil_srf);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_setop_view AS SELECT ### a AS s FROM t;
+GRANT SELECT ON wonderful_setop_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_setop_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- JSON_VALUE in wonderful's view, returning evil's type, calls the type's
+-- input function.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_json_view AS
+	SELECT JSON_VALUE(to_jsonb(a::text), '$' RETURNING evil_int) IS NULL AS n
+	FROM t;
+GRANT SELECT ON wonderful_json_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_json_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A row comparison in wonderful's view, answered from an index whose operator
+-- class has evil's comparison function.  The executor takes the function from
+-- the operator family on account of the operator in the view.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_rows (a int4, b int4);
+INSERT INTO wonderful_rows VALUES (1, 2), (7, 8);
+CREATE INDEX wonderful_rows_idx
+	ON wonderful_rows (a prov_cmp_ops, b prov_cmp_ops);
+CREATE VIEW wonderful_rows_view AS
+	SELECT a FROM wonderful_rows WHERE (a, b) < (5, 5);
+GRANT SELECT ON wonderful_rows_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT * FROM wonderful_rows_view;
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+RESET SESSION AUTHORIZATION;
+
+--
+-- UPDATE ... FOR PORTION OF builds a range from the bounds and tests each row
+-- for overlap with it.  The column's type is evil's range type, whose
+-- canonical function is called when the range is built.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_periods (id int4, during evil_range);
+INSERT INTO wonderful_periods VALUES (1, '[1,9)');
+GRANT SELECT, INSERT, UPDATE ON wonderful_periods TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+UPDATE wonderful_periods FOR PORTION OF during FROM 2 TO 4 SET id = 2;
+RESET SESSION AUTHORIZATION;
+
+--
+-- More commands that read a CHECK constraint or an index definition back
+-- from the catalogs, run by the superuser on fantastic's tables: making a
+-- constraint enforced, REINDEX CONCURRENTLY, and LIKE.  Then a constraint
+-- that the planner reads, to see whether it rules the table out, for a query
+-- on wonderful's view.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_checked (a int4,
+	CONSTRAINT fantastic_checked_later CHECK (evil_f(a) > 0) NOT ENFORCED,
+	CONSTRAINT fantastic_checked_folded CHECK (a > evil_immutable(0)));
+INSERT INTO fantastic_checked VALUES (5);
+CREATE INDEX fantastic_checked_idx ON fantastic_checked ((evil_immutable(a)))
+	WHERE evil_immutable(a) > 0;
+GRANT SELECT ON fantastic_checked TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_checked
+	ALTER CONSTRAINT fantastic_checked_later ENFORCED;
+REINDEX INDEX CONCURRENTLY fantastic_checked_idx;
+CREATE TABLE prov_checked_like (LIKE fantastic_checked INCLUDING CONSTRAINTS);
+INSERT INTO prov_checked_like VALUES (6);
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_checked_view AS
+	SELECT a FROM fantastic_checked WHERE a > 3;
+GRANT SELECT ON wonderful_checked_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SET constraint_exclusion = on;
+SELECT * FROM wonderful_checked_view;
+RESET constraint_exclusion;
+RESET SESSION AUTHORIZATION;
+
+--
+-- ALTER DOMAIN ... VALIDATE CONSTRAINT, run by the superuser on fantastic's
+-- domain.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE DOMAIN fantastic_late_domain AS int4;
+CREATE TABLE fantastic_late (a fantastic_late_domain);
+INSERT INTO fantastic_late VALUES (5);
+ALTER DOMAIN fantastic_late_domain
+	ADD CONSTRAINT fantastic_late_check CHECK (evil_f(VALUE) > 0) NOT VALID;
+RESET SESSION AUTHORIZATION;
+ALTER DOMAIN fantastic_late_domain VALIDATE CONSTRAINT fantastic_late_check;
+
+--
+-- MERGE PARTITIONS, run by the superuser on fantastic's table, checks the
+-- rows it moves against a constraint of the table's that mentions tableoid.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_merge (a int4,
+	CHECK (evil_f(a) > 0 AND tableoid IS NOT NULL))
+	PARTITION BY RANGE (a);
+CREATE TABLE fantastic_merge1 PARTITION OF fantastic_merge
+	FOR VALUES FROM (0) TO (10);
+CREATE TABLE fantastic_merge2 PARTITION OF fantastic_merge
+	FOR VALUES FROM (10) TO (20);
+INSERT INTO fantastic_merge VALUES (5);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_merge
+	MERGE PARTITIONS (fantastic_merge1, fantastic_merge2)
+	INTO fantastic_merge12;
+
+--
+-- DETACH PARTITION, run by the superuser on a table of fantastic's that a
+-- foreign key references, looks for rows that would be left without a match.
+-- The key's type is evil's, so the query that looks compares with evil's
+-- operator.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_referenced (v evil_int PRIMARY KEY)
+	PARTITION BY LIST (v);
+CREATE TABLE fantastic_referenced1 PARTITION OF fantastic_referenced
+	FOR VALUES IN ('1');
+CREATE TABLE fantastic_referenced2 PARTITION OF fantastic_referenced
+	FOR VALUES IN ('2');
+CREATE TABLE fantastic_referencing (v evil_int REFERENCES fantastic_referenced);
+INSERT INTO fantastic_referenced VALUES ('1'), ('2');
+INSERT INTO fantastic_referencing VALUES ('1');
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_referenced DETACH PARTITION fantastic_referenced2;
+
+--
+-- CREATE PROPERTY GRAPH shows two expressions for one property when they
+-- differ.  Here they are constants of evil's type.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE PROPERTY GRAPH fantastic_bad_graph
+	VERTEX TABLES (fantastic_vertex
+		LABEL one PROPERTIES ('1'::evil_int AS p)
+		LABEL two PROPERTIES ('2'::evil_int AS p));
+RESET SESSION AUTHORIZATION;
+
+--
+-- The planner applies the operator in wonderful's view to a statistics
+-- object's list of common values, for a plain comparison and for one with an
+-- array.  The estimator for the array form is called for each element.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_mcv (a int4, b int4);
+INSERT INTO fantastic_mcv SELECT g % 3, g % 3 FROM generate_series(1, 30) g;
+CREATE STATISTICS fantastic_mcv_stat (mcv) ON a, b FROM fantastic_mcv;
+ANALYZE fantastic_mcv;
+GRANT SELECT ON fantastic_mcv TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_mcv_view AS
+	SELECT a FROM fantastic_mcv WHERE a =?= 1 AND b =?= 1;
+CREATE VIEW wonderful_mcv_any_view AS
+	SELECT a FROM fantastic_mcv
+	WHERE a =?= ANY (ARRAY[1, 2]) AND b =?= ANY (ARRAY[1, 2]);
+GRANT SELECT ON wonderful_mcv_view, wonderful_mcv_any_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+EXPLAIN (COSTS OFF) SELECT * FROM wonderful_mcv_view;
+EXPLAIN (COSTS OFF) SELECT * FROM wonderful_mcv_any_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- NOT applied to a comparison with an array becomes a comparison using the
+-- operator's negator.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_not_any_view AS
+	SELECT a FROM t WHERE NOT (a =?= ANY (ARRAY[b, b]));
+GRANT SELECT ON wonderful_not_any_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_not_any_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- EXISTS in a select list can be answered from a hash table, and then the
+-- comparison is commuted to put the outer query's value on the left.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_exists_view AS
+	SELECT EXISTS (SELECT 1 FROM alice_values y WHERE y.v = x.v) AS e
+	FROM alice_values x LIMIT 1;
+GRANT SELECT ON wonderful_exists_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_exists_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- To cost a merge join, the planner compares the ends of the two inputs'
+-- histograms, with operators it takes from the operator family on account of
+-- the join's operator.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_merge (v evil_int);
+INSERT INTO wonderful_merge SELECT g::text::evil_int FROM generate_series(1, 30) g;
+ANALYZE wonderful_merge;
+CREATE VIEW wonderful_merge_view AS
+	SELECT x.v FROM wonderful_merge x JOIN wonderful_merge y ON x.v = y.v;
+GRANT SELECT ON wonderful_merge_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SET enable_hashjoin = off;
+SET enable_nestloop = off;
+EXPLAIN (COSTS OFF) SELECT * FROM wonderful_merge_view;
+RESET enable_hashjoin;
+RESET enable_nestloop;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
