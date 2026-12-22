@@ -978,15 +978,15 @@ ExecInitSubPlan(SubPlan *subplan, PlanState *parent)
 
 		lefttlist = righttlist = NIL;
 		sstate->numCols = ncols;
-		sstate->keyColIdx = (AttrNumber *) palloc(ncols * sizeof(AttrNumber));
-		sstate->tab_eq_operators = (Oid *) palloc(ncols * sizeof(Oid));
+		sstate->keyColIdx = palloc_array(AttrNumber, ncols);
+		sstate->tab_eq_operators = palloc_array(Oid, ncols);
 		sstate->tab_eq_pidxs = palloc_array(ProvenanceIndex, ncols);
-		sstate->tab_collations = (Oid *) palloc(ncols * sizeof(Oid));
-		sstate->tab_hash_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
-		lhs_hash_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
-		sstate->cur_eq_funcs = (FmgrInfo *) palloc(ncols * sizeof(FmgrInfo));
+		sstate->tab_collations = palloc_array(Oid, ncols);
+		sstate->tab_hash_funcs = palloc_array(FmgrInfo, ncols);
+		lhs_hash_funcs = palloc_array(FmgrInfo, ncols);
+		sstate->cur_eq_funcs = palloc_array(FmgrInfo, ncols);
 		/* we'll need the cross-type equality ops below, but not in sstate */
-		cross_eq_operators = (Oid *) palloc(ncols * sizeof(Oid));
+		cross_eq_operators = palloc_array(Oid, ncols);
 		cross_eq_pidxs = palloc_array(ProvenanceIndex, ncols);
 
 		i = 1;

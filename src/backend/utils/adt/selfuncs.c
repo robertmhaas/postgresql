@@ -2550,8 +2550,8 @@ eqjoinsel(PG_FUNCTION_ARGS)
 	{
 		provenances = estimator_provenances(fcinfo, &pidx);
 		fmgr_info_operator(operator, &eqproc, provenances, pidx);
-		hasmatch1 = (bool *) palloc0(sslot1.nvalues * sizeof(bool));
-		hasmatch2 = (bool *) palloc0(sslot2.nvalues * sizeof(bool));
+		hasmatch1 = palloc0_array(bool, sslot1.nvalues);
+		hasmatch2 = palloc0_array(bool, sslot2.nvalues);
 
 		/*
 		 * If the MCV lists are long enough to justify hashing, try to look up

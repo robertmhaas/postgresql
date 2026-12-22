@@ -91,7 +91,7 @@ execTuplesHashPrepare(int numCols,
 {
 	int			i;
 
-	*hashFunctions = (FmgrInfo *) palloc(numCols * sizeof(FmgrInfo));
+	*hashFunctions = palloc_array(FmgrInfo, numCols);
 
 	for (i = 0; i < numCols; i++)
 	{
