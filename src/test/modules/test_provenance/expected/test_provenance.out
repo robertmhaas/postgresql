@@ -1384,17 +1384,18 @@ INSERT INTO wonderful_pk VALUES ('4', 4);
 RESET client_min_messages;
 SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_fk_int4 VALUES (1, 1);
-NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- referential integrity check (bootstrap superuser) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_fantastic;
 INSERT INTO fantastic_fk_int4 VALUES (1, 2), (1, 3);
-NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- referential integrity check (bootstrap superuser) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_fantastic)
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_fantastic)
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_fantastic)
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 UPDATE fantastic_fk_int4 SET n = 4 WHERE n = 1;
