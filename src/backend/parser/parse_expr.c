@@ -3039,7 +3039,7 @@ make_row_comparison_op(ParseState *pstate, List *opname,
 
 	/* direct parser input */
 	rcexpr->pidxarr = palloc_array(ProvenanceIndex, nopers);
-	for (int i = 0; i < nopers; i++)
+	for (i = 0; i < nopers; i++)
 		rcexpr->pidxarr[i] = pstate->p_pidx;
 
 	return (Node *) rcexpr;

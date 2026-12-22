@@ -24,8 +24,9 @@
 #include "utils/resowner.h"
 
 
-/* Forward declarations, to avoid including parsenodes.h here */
+/* Forward declarations, to avoid including parsenodes.h or plannodes.h */
 typedef struct Query Query;
+typedef struct PlannedStmt PlannedStmt;
 typedef struct RawStmt RawStmt;
 
 /* possible values for plan_cache_mode */
