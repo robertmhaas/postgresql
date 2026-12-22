@@ -24,6 +24,7 @@
 #include "common/pg_prng.h"
 #include "lib/qunique.h"
 #include "miscadmin.h"
+#include "nodes/execnodes.h"
 #include "storage/lmgr.h"
 #include "storage/predicate.h"
 #include "utils/injection_point.h"
@@ -37,7 +38,8 @@ static BTStack _bt_search_insert(Relation rel, Relation heaprel,
 static TransactionId _bt_check_unique(Relation rel, BTInsertState insertstate,
 									  Relation heapRel,
 									  IndexUniqueCheck checkUnique, bool *is_unique,
-									  uint32 *speculativeToken);
+									  uint32 *speculativeToken,
+									  IndexInfo *indexInfo);
 static OffsetNumber _bt_findinsertloc(Relation rel,
 									  BTInsertState insertstate,
 									  bool checkingunique,
@@ -104,7 +106,7 @@ static inline int _bt_blk_cmp(const void *arg1, const void *arg2);
 bool
 _bt_doinsert(Relation rel, IndexTuple itup,
 			 IndexUniqueCheck checkUnique, bool indexUnchanged,
-			 Relation heapRel)
+			 Relation heapRel, IndexInfo *indexInfo)
 {
 	bool		is_unique = false;
 	BTInsertStateData insertstate;
@@ -211,7 +213,7 @@ search:
 		uint32		speculativeToken;
 
 		xwait = _bt_check_unique(rel, &insertstate, heapRel, checkUnique,
-								 &is_unique, &speculativeToken);
+								 &is_unique, &speculativeToken, indexInfo);
 
 		if (unlikely(TransactionIdIsValid(xwait)))
 		{
@@ -410,7 +412,7 @@ _bt_search_insert(Relation rel, Relation heaprel, BTInsertState insertstate)
 static TransactionId
 _bt_check_unique(Relation rel, BTInsertState insertstate, Relation heapRel,
 				 IndexUniqueCheck checkUnique, bool *is_unique,
-				 uint32 *speculativeToken)
+				 uint32 *speculativeToken, IndexInfo *indexInfo)
 {
 	IndexTuple	itup = insertstate->itup;
 	IndexTuple	curitup = NULL;
@@ -657,6 +659,8 @@ _bt_check_unique(Relation rel, BTInsertState insertstate, Relation heapRel,
 
 					{
 						ProvenanceKind kind = PROVENANCE_SYSTEM_INDEX_AM;
+						Provenances *provenances;
+						ProvenanceIndex pidx = 0;
 						Datum		values[INDEX_MAX_KEYS];
 						bool		isnull[INDEX_MAX_KEYS];
 						char	   *key_desc;
@@ -664,11 +668,22 @@ _bt_check_unique(Relation rel, BTInsertState insertstate, Relation heapRel,
 						index_deform_tuple(itup, RelationGetDescr(rel),
 										   values, isnull);
 
-						/* We aren't told what led to the insertion. */
+						/*
+						 * The key is written out on account of whatever led
+						 * to this use of the index, if our caller said.
+						 */
+						if (indexInfo != NULL &&
+							indexInfo->ii_Provenances != NULL)
+						{
+							provenances = indexInfo->ii_Provenances;
+							pidx = indexInfo->ii_ProvenanceIndex;
+						}
+						else
+							provenances = GetSystemProvenances(kind);
+
 						key_desc =
 							BuildIndexValueDescription(rel, values, isnull,
-													   GetSystemProvenances(kind),
-													   0);
+													   provenances, pidx);
 
 						ereport(ERROR,
 								(errcode(ERRCODE_UNIQUE_VIOLATION),

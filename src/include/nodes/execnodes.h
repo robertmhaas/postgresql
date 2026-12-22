@@ -202,6 +202,10 @@ typedef struct IndexInfo
 	/* exec state for expressions, or NIL if none */
 	ExprState  *ii_PredicateState;
 
+	/* what led to this use of the index, if BuildIndexInfo was told */
+	Provenances *ii_Provenances;
+	ProvenanceIndex ii_ProvenanceIndex;
+
 	/* Per-column exclusion operators, or NULL if none */
 	Oid		   *ii_ExclusionOps;	/* array with one entry per column */
 	/* Underlying function OIDs for ExclusionOps */

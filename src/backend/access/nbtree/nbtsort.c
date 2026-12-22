@@ -440,7 +440,7 @@ _bt_spools_heapscan(Relation heap, Relation index, BTBuildState *buildstate,
 		tuplesort_begin_index_btree(heap, index, buildstate->isunique,
 									buildstate->nulls_not_distinct,
 									maintenance_work_mem, coordinate,
-									TUPLESORT_NONE);
+									TUPLESORT_NONE, provenances);
 
 	/*
 	 * If building a unique index, put dead tuples in a second spool to keep
@@ -479,7 +479,8 @@ _bt_spools_heapscan(Relation heap, Relation index, BTBuildState *buildstate,
 		 */
 		buildstate->spool2->sortstate =
 			tuplesort_begin_index_btree(heap, index, false, false, work_mem,
-										coordinate2, TUPLESORT_NONE);
+										coordinate2, TUPLESORT_NONE,
+										provenances);
 	}
 
 	/* Fill spool using either serial or parallel heap scan */
@@ -1919,7 +1920,8 @@ _bt_parallel_scan_and_sort(BTSpool *btspool, BTSpool *btspool2,
 													 btspool->isunique,
 													 btspool->nulls_not_distinct,
 													 sortmem, coordinate,
-													 TUPLESORT_NONE);
+													 TUPLESORT_NONE,
+													 provenances);
 
 	/*
 	 * Just as with serial case, there may be a second spool.  If so, a
@@ -1942,7 +1944,7 @@ _bt_parallel_scan_and_sort(BTSpool *btspool, BTSpool *btspool2,
 		btspool2->sortstate =
 			tuplesort_begin_index_btree(btspool->heap, btspool->index, false, false,
 										Min(sortmem, work_mem), coordinate2,
-										false);
+										false, provenances);
 	}
 
 	/* Fill in buildstate for _bt_build_callback() */

@@ -512,15 +512,15 @@ check_running_functions(FmgrInfo *flinfo)
  * Describe a provenance chain, from the given index back to the root.
  *
  * The bootstrap superuser's name depends on who ran initdb, so we don't
- * print it.  Nor do we print the OID that is part of the name of a foreign
- * key's trigger, or that stands in for the name of an object that no longer
- * exists.
+ * print it.  Nor do we print the OID that is part of the name of a
+ * constraint's trigger, or that stands in for the name of an object that no
+ * longer exists.
  */
 static char *
 describe_chain(Provenances *provenances, ProvenanceIndex pidx)
 {
 	StringInfoData buf;
-	const char *ri_prefix = "RI_ConstraintTrigger_";
+	const char *trigger_prefix = "_ConstraintTrigger_";
 	const char *oid_prefix = " with OID ";
 
 	initStringInfo(&buf);
@@ -534,7 +534,7 @@ describe_chain(Provenances *provenances, ProvenanceIndex pidx)
 
 		description = DescribeProvenance(pentry->prov_kind,
 										 pentry->prov_object_id);
-		ri_name = strstr(description, ri_prefix);
+		ri_name = strstr(description, trigger_prefix);
 		if (ri_name == NULL)
 			ri_name = strstr(description, oid_prefix);
 		if (ri_name != NULL)

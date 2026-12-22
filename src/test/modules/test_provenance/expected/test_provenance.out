@@ -1343,7 +1343,7 @@ NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_pk VALUES ('1', 10);
                                          ^
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
 ERROR:  duplicate key value violates unique constraint "wonderful_pk_pkey"
 DETAIL:  Key (k)=(1) already exists.
 RESET SESSION AUTHORIZATION;
@@ -3445,13 +3445,13 @@ LINE 1: INSERT INTO wonderful_quoted_late VALUES ('1');
                                                   ^
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- function unique_key_recheck() (bootstrap superuser) <- trigger Unique_ConstraintTrigger_NNN on table fantastic_quoted_late (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_late (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  duplicate key value violates unique constraint "fantastic_quoted_late_v_key"
 DETAIL:  Key (v)=(1) already exists.
 RESET SESSION AUTHORIZATION;
 CREATE UNIQUE INDEX ON fantastic_quoted_twice (v);
 NOTICE:  evil_int_cmp: sort (bootstrap superuser)
-NOTICE:  evil_int_out: type prov.evil_int (role: regress_evil) <- sort (bootstrap superuser)
+NOTICE:  evil_int_out: type prov.evil_int (role: regress_evil) <- session (bootstrap superuser)
 ERROR:  could not create unique index "fantastic_quoted_twice_v_idx"
 DETAIL:  Key (v)=(1) is duplicated.
 --
@@ -3652,7 +3652,7 @@ NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_unique_key VALUES ('1');
                                                  ^
 NOTICE:  evil_int_cmp: index expressions on fantastic_unique_key_idx (role: regress_fantastic) <- rule _RETURN on view wonderful_unique_key (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index expressions on fantastic_unique_key_idx (role: regress_fantastic) <- index access method (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- index expressions on fantastic_unique_key_idx (role: regress_fantastic) <- rule _RETURN on view wonderful_unique_key (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  duplicate key value violates unique constraint "fantastic_unique_key_idx"
 DETAIL:  Key (evil_int_cmp(v, '2'::evil_int))=(-1) already exists.
 RESET SESSION AUTHORIZATION;

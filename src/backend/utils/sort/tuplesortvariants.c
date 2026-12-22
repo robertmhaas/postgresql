@@ -125,6 +125,7 @@ typedef struct
 {
 	Relation	heapRel;		/* table the index is being built on */
 	Relation	indexRel;		/* index being built */
+	Provenances *provenances;	/* what led to the build, if known */
 } TuplesortIndexArg;
 
 /*
@@ -365,7 +366,8 @@ tuplesort_begin_index_btree(Relation heapRel,
 							bool uniqueNullsNotDistinct,
 							int workMem,
 							SortCoordinate coordinate,
-							int sortopt)
+							int sortopt,
+							Provenances *provenances)
 {
 	Tuplesortstate *state = tuplesort_begin_common(workMem, coordinate,
 												   sortopt);
@@ -403,6 +405,7 @@ tuplesort_begin_index_btree(Relation heapRel,
 
 	arg->index.heapRel = heapRel;
 	arg->index.indexRel = indexRel;
+	arg->index.provenances = provenances;
 	arg->enforceUnique = enforceUnique;
 	arg->uniqueNullsNotDistinct = uniqueNullsNotDistinct;
 
@@ -481,6 +484,7 @@ tuplesort_begin_index_hash(Relation heapRel,
 
 	arg->index.heapRel = heapRel;
 	arg->index.indexRel = indexRel;
+	arg->index.provenances = NULL;
 
 	arg->high_mask = high_mask;
 	arg->low_mask = low_mask;
@@ -525,6 +529,7 @@ tuplesort_begin_index_gist(Relation heapRel,
 
 	arg->index.heapRel = heapRel;
 	arg->index.indexRel = indexRel;
+	arg->index.provenances = NULL;
 	arg->enforceUnique = false;
 	arg->uniqueNullsNotDistinct = false;
 
@@ -1684,8 +1689,10 @@ comparetup_index_btree_tiebreak(const SortTuple *a, const SortTuple *b,
 
 		index_deform_tuple(tuple1, tupDes, values, isnull);
 
-		/* We aren't told what led to the sort. */
-		provenances = GetSystemProvenances(PROVENANCE_SYSTEM_SORT);
+		/* The key is written out on account of whatever led to the build. */
+		provenances = arg->index.provenances;
+		if (provenances == NULL)
+			provenances = GetSystemProvenances(PROVENANCE_SYSTEM_SORT);
 		key_desc = BuildIndexValueDescription(arg->index.indexRel, values,
 											  isnull, provenances, 0);
 

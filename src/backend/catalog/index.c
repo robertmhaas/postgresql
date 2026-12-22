@@ -2509,6 +2509,10 @@ BuildIndexInfo(Relation index, Provenances *provenances, ProvenanceIndex pidx)
 					   index->rd_indam->amsummarizing,
 					   indexStruct->indisexclusion && indexStruct->indisunique);
 
+	/* remember what led here, for what is done on account of this use */
+	ii->ii_Provenances = provenances;
+	ii->ii_ProvenanceIndex = pidx;
+
 	/* fill in attribute numbers */
 	for (i = 0; i < numAtts; i++)
 		ii->ii_IndexAttrNumbers[i] = indexStruct->indkey.values[i];

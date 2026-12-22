@@ -398,7 +398,8 @@ extern Tuplesortstate *tuplesort_begin_index_btree(Relation heapRel,
 												   bool enforceUnique,
 												   bool uniqueNullsNotDistinct,
 												   int workMem, SortCoordinate coordinate,
-												   int sortopt);
+												   int sortopt,
+												   Provenances *provenances);
 extern Tuplesortstate *tuplesort_begin_index_hash(Relation heapRel,
 												  Relation indexRel,
 												  uint32 high_mask,
