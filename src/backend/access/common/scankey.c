@@ -16,6 +16,7 @@
 
 #include "access/skey.h"
 #include "catalog/pg_collation.h"
+#include "nodes/provenance.h"
 
 
 /*
@@ -98,7 +99,7 @@ ScanKeyInit(ScanKey entry,
 	entry->sk_subtype = InvalidOid;
 	entry->sk_collation = C_COLLATION_OID;
 	entry->sk_argument = argument;
-	fmgr_info_hard_coded(procedure, &entry->sk_func);
+	fmgr_info_system(procedure, &entry->sk_func, PROVENANCE_SYSTEM_CATALOG);
 }
 
 /*

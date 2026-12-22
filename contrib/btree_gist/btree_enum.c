@@ -215,7 +215,8 @@ gbt_enum_sortsupport(PG_FUNCTION_ARGS)
 	 * gbt_enum_ssup_cmp() later.
 	 */
 	flinfo = MemoryContextAlloc(ssup->ssup_cxt, sizeof(FmgrInfo));
-	fmgr_info_cxt_hard_coded(F_ENUM_CMP, flinfo, ssup->ssup_cxt);
+	fmgr_info_cxt_system(F_ENUM_CMP, flinfo, ssup->ssup_cxt,
+						 PROVENANCE_SYSTEM_INDEX_AM);
 	ssup->ssup_extra = flinfo;
 
 	PG_RETURN_VOID();

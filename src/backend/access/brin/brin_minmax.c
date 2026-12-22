@@ -307,7 +307,8 @@ minmax_get_strategy_procinfo(BrinDesc *bdesc, uint16 attno, Oid subtype,
 		Assert(RegProcedureIsValid(oprid));
 
 		finfo = &opaque->strategy_procinfos[strategynum - 1];
-		fmgr_info_cxt_opclass_member(oprid, finfo, bdesc->bd_context, false);
+		fmgr_info_cxt_system_operator(oprid, finfo, bdesc->bd_context,
+									  PROVENANCE_SYSTEM_INDEX_AM, false);
 	}
 
 	return &opaque->strategy_procinfos[strategynum - 1];

@@ -2184,7 +2184,9 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 					(void) get_opcode_and_owner(opno, &oprowner);
 					pidx = ProvenanceForOperatorFunction(provenances, opno,
 														 oprowner, pidx);
-					pidx = ProvenanceForOpclassFunction(provenances, pidx);
+					pidx = ProvenanceForSystem(provenances,
+											   PROVENANCE_SYSTEM_EXECUTOR,
+											   pidx);
 
 					/* Set up the primary fmgr lookup information */
 					finfo = palloc0_object(FmgrInfo);
@@ -2333,8 +2335,9 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				finfo = palloc0_object(FmgrInfo);
 				fcinfo = palloc0(SizeForFunctionCallInfo(2));
 				fmgr_info(typentry->cmp_proc, finfo, provenances,
-						  ProvenanceForOpclassFunction(provenances,
-													   minmaxexpr->pidx));
+						  ProvenanceForSystem(provenances,
+											  PROVENANCE_SYSTEM_EXECUTOR,
+											  minmaxexpr->pidx));
 				fmgr_info_set_expr((Node *) node, finfo);
 				InitFunctionCallInfoData(*fcinfo, finfo, 2,
 										 minmaxexpr->inputcollid, NULL, NULL);
@@ -4475,7 +4478,7 @@ ExecBuildHash32Expr(TupleDesc desc, const TupleTableSlotOps *ops,
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(1));
 
-		fmgr_info_opclass_lookup(funcid, finfo);
+		fmgr_info_system(funcid, finfo, PROVENANCE_SYSTEM_EXECUTOR);
 
 		/*
 		 * Build the steps to evaluate the hash function's argument, placing
@@ -4582,8 +4585,9 @@ ExecInitEqualityFunc(Oid eqOperator, FmgrInfo *finfo, PlanState *parent,
 	InvokeFunctionExecuteHook(foid);
 
 	if (pidx == NULL)
-		provenances = ProvenancesForOpclassMember(eqOperator, oprowner,
-												  &funcpidx);
+		provenances = ProvenancesForSystemOperator(PROVENANCE_SYSTEM_EXECUTOR,
+												   eqOperator, oprowner,
+												   &funcpidx);
 	else
 	{
 		provenances = parent->state->es_provenances;

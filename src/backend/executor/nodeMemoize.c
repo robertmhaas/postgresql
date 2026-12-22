@@ -1016,7 +1016,8 @@ ExecInitMemoize(Memoize *node, EState *estate, int eflags)
 			elog(ERROR, "could not find hash function for hash operator %u",
 				 hashop);
 
-		fmgr_info_opclass_lookup(left_hashfn, &mstate->hashfunctions[i]);
+		fmgr_info_system(left_hashfn, &mstate->hashfunctions[i],
+						 PROVENANCE_SYSTEM_EXECUTOR);
 
 		mstate->param_exprs[i] = ExecInitExpr(param_expr, (PlanState *) mstate);
 	}

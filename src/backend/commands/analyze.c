@@ -2180,7 +2180,8 @@ compute_distinct_stats(VacAttrStatsP stats,
 	track = (TrackItem *) palloc(track_max * sizeof(TrackItem));
 	track_cnt = 0;
 
-	fmgr_info_opclass_member(mystats->eqopr, &f_cmpeq, false);
+	fmgr_info_system_operator(mystats->eqopr, &f_cmpeq,
+							  PROVENANCE_SYSTEM_ANALYZE, false);
 
 	for (i = 0; i < samplerows; i++)
 	{

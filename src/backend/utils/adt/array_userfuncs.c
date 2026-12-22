@@ -1420,8 +1420,9 @@ array_position_common(FunctionCallInfo fcinfo)
 							format_type_be(element_type))));
 
 		my_extra->element_type = element_type;
-		fmgr_info_cxt_opclass_member(typentry->eq_opr, &my_extra->proc,
-									 fcinfo->flinfo->fn_mcxt, false);
+		fmgr_info_cxt_system_operator(typentry->eq_opr, &my_extra->proc,
+									  fcinfo->flinfo->fn_mcxt,
+									  PROVENANCE_SYSTEM_TYPE_CACHE, false);
 	}
 
 	/* Examine each array element until we find a match. */
@@ -1563,8 +1564,9 @@ array_positions(PG_FUNCTION_ARGS)
 							format_type_be(element_type))));
 
 		my_extra->element_type = element_type;
-		fmgr_info_cxt_opclass_member(typentry->eq_opr, &my_extra->proc,
-									 fcinfo->flinfo->fn_mcxt, false);
+		fmgr_info_cxt_system_operator(typentry->eq_opr, &my_extra->proc,
+									  fcinfo->flinfo->fn_mcxt,
+									  PROVENANCE_SYSTEM_TYPE_CACHE, false);
 	}
 
 	/*

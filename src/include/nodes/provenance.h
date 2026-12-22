@@ -71,10 +71,10 @@
  * PROVENANCE_FILESYSTEM is for queries read from disk.
  *
  * The PROVENANCE_SYSTEM_* kinds are system provenances. They label something
- * that originates from C code and the trusted computing base, according to
- * the type of thing it is. They have no object OID, and their role is always
- * the bootstrap superuser. A system provenance normally descends from some
- * other provenance, but a few are allowed to be the root of a chain; see
+ * that originates from C code and the trusted computing base, and each is
+ * named for the part of the system that is responsible. They have no object
+ * OID, and their role is always the bootstrap superuser. A system provenance
+ * can descend from some other provenance or be the root of a chain; see
  * GetSystemProvenances().
  *
  * These are the built-in kinds.  A loadable module can add system provenances
@@ -107,9 +107,15 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SESSION,			/* direct user input */
 	PROVENANCE_STATISTICS,		/* pg_statistic_ext */
 	PROVENANCE_SUBSCRIPTION,	/* pg_subscription */
-	PROVENANCE_SYSTEM_HARD_CODED,	/* function named in C code */
-	PROVENANCE_SYSTEM_OPCLASS_LOOKUP,	/* found in an operator class */
+	PROVENANCE_SYSTEM_ANALYZE,	/* called to compute statistics */
+	PROVENANCE_SYSTEM_CATALOG,	/* called to look in a system catalog */
+	PROVENANCE_SYSTEM_EXECUTOR, /* chosen by the executor */
+	PROVENANCE_SYSTEM_INDEX_AM, /* chosen by an index access method */
+	PROVENANCE_SYSTEM_PARTITIONING, /* called for a partition key */
 	PROVENANCE_SYSTEM_PLANNER,	/* chosen by the planner */
+	PROVENANCE_SYSTEM_RI,		/* called by a referential integrity check */
+	PROVENANCE_SYSTEM_SORT,		/* called to sort */
+	PROVENANCE_SYSTEM_TYPE_CACHE,	/* found through the type cache */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
 	PROVENANCE_TYPE,			/* pg_type */
@@ -222,8 +228,9 @@ extern Provenances *InitProvenancesForFunctionCall(FunctionCallInfo fcinfo);
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
 extern Provenances *InitProvenancesForSystem(ProvenanceKind kind);
-extern Provenances *ProvenancesForOpclassMember(Oid opno, Oid oprowner,
-												ProvenanceIndex *pidx);
+extern Provenances *ProvenancesForSystemOperator(ProvenanceKind kind,
+												 Oid opno, Oid oprowner,
+												 ProvenanceIndex *pidx);
 extern Provenances *GetSystemProvenances(ProvenanceKind kind);
 extern ProvenanceKind RegisterSystemProvenance(const char *name);
 extern const char *GetRegisteredProvenanceName(ProvenanceKind kind);
@@ -246,8 +253,9 @@ extern ProvenanceIndex ProvenanceForTypeIOFunction(Provenances *provenances,
 												   ProvenanceIndex pidx);
 
 /* Formatting function. */
-extern ProvenanceIndex ProvenanceForOpclassFunction(Provenances *provenances,
-													ProvenanceIndex pidx);
+extern ProvenanceIndex ProvenanceForSystem(Provenances *provenances,
+										   ProvenanceKind kind,
+										   ProvenanceIndex pidx);
 extern bool ProvenanceChainsEqual(Provenances *provenances1,
 								  ProvenanceIndex pidx1,
 								  Provenances *provenances2,

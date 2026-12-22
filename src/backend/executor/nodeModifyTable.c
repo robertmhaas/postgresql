@@ -1484,7 +1484,8 @@ ExecForPortionOfLeftovers(ModifyTableContext *context,
 	 * other types may have more.
 	 */
 
-	fmgr_info_hard_coded(forPortionOf->withoutPortionProc, &flinfo);
+	fmgr_info_system(forPortionOf->withoutPortionProc, &flinfo,
+					 PROVENANCE_SYSTEM_EXECUTOR);
 	rsi.type = T_ReturnSetInfo;
 	rsi.econtext = mtstate->ps.ps_ExprContext;
 	rsi.expectedDesc = NULL;

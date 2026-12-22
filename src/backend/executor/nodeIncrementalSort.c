@@ -185,7 +185,8 @@ preparePresortedCols(IncrementalSortState *node)
 				 plannode->sort.sortOperators[i]);
 
 		/* Lookup the comparison function */
-		fmgr_info_opclass_member(equalityOp, &key->flinfo, false);
+		fmgr_info_system_operator(equalityOp, &key->flinfo,
+								  PROVENANCE_SYSTEM_EXECUTOR, false);
 
 		/* We can initialize the callinfo just once and re-use it */
 		key->fcinfo = palloc0(SizeForFunctionCallInfo(2));

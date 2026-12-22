@@ -19,6 +19,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_tablespace.h"
 #include "miscadmin.h"
+#include "nodes/provenance.h"
 #include "utils/catcache.h"
 #include "utils/fmgroids.h"
 #include "utils/hsearch.h"
@@ -97,9 +98,9 @@ InitializeRelfilenumberMap(void)
 
 	for (i = 0; i < 2; i++)
 	{
-		fmgr_info_cxt_hard_coded(F_OIDEQ,
-								 &relfilenumber_skey[i].sk_func,
-								 CacheMemoryContext);
+		fmgr_info_cxt_system(F_OIDEQ,
+							 &relfilenumber_skey[i].sk_func,
+							 CacheMemoryContext, PROVENANCE_SYSTEM_CATALOG);
 		relfilenumber_skey[i].sk_strategy = BTEqualStrategyNumber;
 		relfilenumber_skey[i].sk_subtype = InvalidOid;
 		relfilenumber_skey[i].sk_collation = InvalidOid;
@@ -110,8 +111,8 @@ InitializeRelfilenumberMap(void)
 
 	/*
 	 * Only create the RelfilenumberMapHash now, so we don't end up partially
-	 * initialized when fmgr_info_cxt_hard_coded() above ERRORs out with an
-	 * out of memory error.
+	 * initialized when fmgr_info_cxt_system() above ERRORs out with an out of
+	 * memory error.
 	 */
 	ctl.keysize = sizeof(RelfilenumberMapKey);
 	ctl.entrysize = sizeof(RelfilenumberMapEntry);

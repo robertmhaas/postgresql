@@ -105,7 +105,8 @@ execTuplesHashPrepare(int numCols,
 				 eq_opr);
 		/* We're not supporting cross-type cases here */
 		Assert(left_hash_function == right_hash_function);
-		fmgr_info_opclass_lookup(right_hash_function, &(*hashFunctions)[i]);
+		fmgr_info_system(right_hash_function, &(*hashFunctions)[i],
+						 PROVENANCE_SYSTEM_EXECUTOR);
 	}
 }
 

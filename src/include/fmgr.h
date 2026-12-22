@@ -25,6 +25,7 @@ typedef struct Aggref Aggref;
 /* Likewise, avoid including provenance.h here */
 typedef struct Provenances Provenances;
 typedef int ProvenanceIndex;
+typedef int ProvenanceKind;
 
 /* Likewise, avoid including execnodes.h here */
 typedef void (*ExprContextCallbackFunction) (Datum arg);
@@ -160,25 +161,22 @@ extern void fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo,
 									 MemoryContext mcxt);
 
 /*
- * Same again, for a built-in function that the calling C code names itself,
- * where no provenance is at hand.
+ * Same again, for a function that some part of the system calls for purposes
+ * of its own, where no provenance is at hand: a support function that it
+ * found in an operator class or family, say, or a built-in function that it
+ * names itself.  'kind' is the system provenance for that part of the system.
+ * The second pair is for the function of an operator found that way.
  */
-extern void fmgr_info_hard_coded(Oid functionId, FmgrInfo *finfo);
-extern void fmgr_info_cxt_hard_coded(Oid functionId, FmgrInfo *finfo,
-									 MemoryContext mcxt);
-
-/*
- * Same again, for a support function that trusted code found in an operator
- * class or family, and for the function of an operator found there, where no
- * provenance is at hand.
- */
-extern void fmgr_info_opclass_lookup(Oid functionId, FmgrInfo *finfo);
-extern void fmgr_info_cxt_opclass_lookup(Oid functionId, FmgrInfo *finfo,
-										 MemoryContext mcxt);
-extern bool fmgr_info_opclass_member(Oid opno, FmgrInfo *finfo,
-									 bool missing_ok);
-extern bool fmgr_info_cxt_opclass_member(Oid opno, FmgrInfo *finfo,
-										 MemoryContext mcxt, bool missing_ok);
+extern void fmgr_info_system(Oid functionId, FmgrInfo *finfo,
+							 ProvenanceKind kind);
+extern void fmgr_info_cxt_system(Oid functionId, FmgrInfo *finfo,
+								 MemoryContext mcxt, ProvenanceKind kind);
+extern bool fmgr_info_system_operator(Oid opno, FmgrInfo *finfo,
+									  ProvenanceKind kind, bool missing_ok);
+extern bool fmgr_info_cxt_system_operator(Oid opno, FmgrInfo *finfo,
+										  MemoryContext mcxt,
+										  ProvenanceKind kind,
+										  bool missing_ok);
 
 /*
  * PROVENANCE-TODO: These are for callers that have not yet been taught to

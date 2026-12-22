@@ -196,58 +196,34 @@ fmgr_info_cxt_type_input(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
 }
 
 /*
- * Fill a FmgrInfo struct for a built-in function that the calling C code
- * names itself.
+ * Fill a FmgrInfo struct for a function that some part of the system calls
+ * for purposes of its own, when there is no chain to continue.
  *
- * This is for places where no provenance is at hand, and nothing that a user
- * wrote has any part in the choice of function.  See GetSystemProvenances().
+ * This is for a support function that trusted code found in an operator class
+ * or family, and for a built-in function that the calling C code names
+ * itself.  'kind' is the system provenance that says which part of the system
+ * is making the call.  See GetSystemProvenances().
  */
 void
-fmgr_info_hard_coded(Oid functionId, FmgrInfo *finfo)
+fmgr_info_system(Oid functionId, FmgrInfo *finfo, ProvenanceKind kind)
 {
-	fmgr_info_cxt_hard_coded(functionId, finfo, CurrentMemoryContext);
+	fmgr_info_cxt_system(functionId, finfo, CurrentMemoryContext, kind);
 }
 
 /*
- * As fmgr_info_hard_coded, but specifying a memory context.
+ * As fmgr_info_system, but specifying a memory context.
  */
 void
-fmgr_info_cxt_hard_coded(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt)
+fmgr_info_cxt_system(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
+					 ProvenanceKind kind)
 {
-	Provenances *provenances;
+	Provenances *provenances = GetSystemProvenances(kind);
 
-	Assert(functionId < FirstNormalObjectId);
-
-	provenances = GetSystemProvenances(PROVENANCE_SYSTEM_HARD_CODED);
 	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, 0, false);
 }
 
 /*
- * Fill a FmgrInfo struct for a support function that trusted code found in an
- * operator class or family, when there is no chain to continue.  See
- * GetSystemProvenances().
- */
-void
-fmgr_info_opclass_lookup(Oid functionId, FmgrInfo *finfo)
-{
-	fmgr_info_cxt_opclass_lookup(functionId, finfo, CurrentMemoryContext);
-}
-
-/*
- * As fmgr_info_opclass_lookup, but specifying a memory context.
- */
-void
-fmgr_info_cxt_opclass_lookup(Oid functionId, FmgrInfo *finfo,
-							 MemoryContext mcxt)
-{
-	Provenances *provenances;
-
-	provenances = GetSystemProvenances(PROVENANCE_SYSTEM_OPCLASS_LOOKUP);
-	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, 0, false);
-}
-
-/*
- * Likewise for the function of an operator that is a member of the operator
+ * Likewise for the function of an operator that is a member of an operator
  * class or family.  Such an operator can belong to anyone, so the chain names
  * it.
  *
@@ -255,18 +231,19 @@ fmgr_info_cxt_opclass_lookup(Oid functionId, FmgrInfo *finfo,
  * missing_ok.
  */
 bool
-fmgr_info_opclass_member(Oid opno, FmgrInfo *finfo, bool missing_ok)
+fmgr_info_system_operator(Oid opno, FmgrInfo *finfo, ProvenanceKind kind,
+						  bool missing_ok)
 {
-	return fmgr_info_cxt_opclass_member(opno, finfo, CurrentMemoryContext,
-										missing_ok);
+	return fmgr_info_cxt_system_operator(opno, finfo, CurrentMemoryContext,
+										 kind, missing_ok);
 }
 
 /*
- * As fmgr_info_opclass_member, but specifying a memory context.
+ * As fmgr_info_system_operator, but specifying a memory context.
  */
 bool
-fmgr_info_cxt_opclass_member(Oid opno, FmgrInfo *finfo, MemoryContext mcxt,
-							 bool missing_ok)
+fmgr_info_cxt_system_operator(Oid opno, FmgrInfo *finfo, MemoryContext mcxt,
+							  ProvenanceKind kind, bool missing_ok)
 {
 	Oid			functionId;
 	Oid			oprowner;
@@ -281,7 +258,7 @@ fmgr_info_cxt_opclass_member(Oid opno, FmgrInfo *finfo, MemoryContext mcxt,
 		return false;
 	}
 
-	provenances = ProvenancesForOpclassMember(opno, oprowner, &pidx);
+	provenances = ProvenancesForSystemOperator(kind, opno, oprowner, &pidx);
 	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, pidx, false);
 
 	return true;

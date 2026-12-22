@@ -3554,8 +3554,10 @@ perform_pruning_base_step(PartitionPruneContext *context,
 								   &context->partsupfunc[keyno],
 								   context->ppccontext);
 				else
-					fmgr_info_cxt_opclass_lookup(cmpfn, &context->stepcmpfuncs[stateidx],
-												 context->ppccontext);
+					fmgr_info_cxt_system(cmpfn,
+										 &context->stepcmpfuncs[stateidx],
+										 context->ppccontext,
+										 PROVENANCE_SYSTEM_PARTITIONING);
 			}
 
 			values[keyno] = datum;

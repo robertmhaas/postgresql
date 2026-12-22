@@ -4376,7 +4376,8 @@ build_pertrans_for_aggref(AggStatePerTrans pertrans,
 
 		/* lookup / build the necessary comparators */
 		if (numDistinctCols == 1)
-			fmgr_info_opclass_member(ops[0], &pertrans->equalfnOne, false);
+			fmgr_info_system_operator(ops[0], &pertrans->equalfnOne,
+									  PROVENANCE_SYSTEM_EXECUTOR, false);
 		else
 			pertrans->equalfnMulti =
 				execTuplesMatchPrepare(pertrans->sortdesc,

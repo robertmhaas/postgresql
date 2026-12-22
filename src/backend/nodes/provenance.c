@@ -52,11 +52,6 @@ static char *DescribeObjectProvenance(ProvenanceKind kind, Oid object_id);
 static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
 
 /*
- * Shared Provenances objects whose root is a system provenance.
- *
- * max_length is zero to mark these as read-only; see ProvenancesAreShared.
- */
-/*
  * A system provenance registered by a loadable module, with the shared
  * Provenances object whose root it is.
  */
@@ -71,57 +66,51 @@ static RegisteredProvenance **registered_provenances = NULL;
 static int	num_registered_provenances = 0;
 static int	max_registered_provenances = 0;
 
-static ProvenanceEntry hard_coded_entry = {
-	.prov_kind = PROVENANCE_SYSTEM_HARD_CODED,
-	.prov_object_id = InvalidOid,
-	.prov_role_id = BOOTSTRAP_SUPERUSERID,
-	.prov_parent_index = 0,
-	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
+/*
+ * Shared Provenances objects whose root is a built-in system provenance,
+ * indexed by kind.
+ *
+ * max_length is zero to mark these as read-only; see ProvenancesAreShared.
+ */
+#define SYSTEM_ENTRY(kind) \
+	[kind] = { \
+		.prov_kind = kind, \
+		.prov_object_id = InvalidOid, \
+		.prov_role_id = BOOTSTRAP_SUPERUSERID, \
+		.prov_parent_index = 0, \
+		.prov_sole_role_id = BOOTSTRAP_SUPERUSERID, \
+	}
+#define SYSTEM_PROVENANCES(kind) \
+	[kind] = { \
+		.type = T_Provenances, \
+		.length = 1, \
+		.max_length = 0, \
+		.entries = &system_entries[kind], \
+	}
+
+static ProvenanceEntry system_entries[PROVENANCE_FIRST_REGISTERED] = {
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_ANALYZE),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_CATALOG),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_EXECUTOR),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_INDEX_AM),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_PARTITIONING),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_PLANNER),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_RI),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_SORT),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_TYPE_CACHE),
+	SYSTEM_ENTRY(PROVENANCE_SYSTEM_TYPE_INPUT),
 };
-static Provenances hard_coded_provenances = {
-	.type = T_Provenances,
-	.length = 1,
-	.max_length = 0,
-	.entries = &hard_coded_entry,
-};
-static ProvenanceEntry opclass_lookup_entry = {
-	.prov_kind = PROVENANCE_SYSTEM_OPCLASS_LOOKUP,
-	.prov_object_id = InvalidOid,
-	.prov_role_id = BOOTSTRAP_SUPERUSERID,
-	.prov_parent_index = 0,
-	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
-};
-static Provenances opclass_lookup_provenances = {
-	.type = T_Provenances,
-	.length = 1,
-	.max_length = 0,
-	.entries = &opclass_lookup_entry,
-};
-static ProvenanceEntry planner_entry = {
-	.prov_kind = PROVENANCE_SYSTEM_PLANNER,
-	.prov_object_id = InvalidOid,
-	.prov_role_id = BOOTSTRAP_SUPERUSERID,
-	.prov_parent_index = 0,
-	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
-};
-static Provenances planner_provenances = {
-	.type = T_Provenances,
-	.length = 1,
-	.max_length = 0,
-	.entries = &planner_entry,
-};
-static ProvenanceEntry type_input_entry = {
-	.prov_kind = PROVENANCE_SYSTEM_TYPE_INPUT,
-	.prov_object_id = InvalidOid,
-	.prov_role_id = BOOTSTRAP_SUPERUSERID,
-	.prov_parent_index = 0,
-	.prov_sole_role_id = BOOTSTRAP_SUPERUSERID,
-};
-static Provenances type_input_provenances = {
-	.type = T_Provenances,
-	.length = 1,
-	.max_length = 0,
-	.entries = &type_input_entry,
+static Provenances system_provenances[PROVENANCE_FIRST_REGISTERED] = {
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_ANALYZE),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_CATALOG),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_EXECUTOR),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_INDEX_AM),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_PARTITIONING),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_PLANNER),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_RI),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_SORT),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_TYPE_CACHE),
+	SYSTEM_PROVENANCES(PROVENANCE_SYSTEM_TYPE_INPUT),
 };
 
 
@@ -420,46 +409,49 @@ InitProvenancesForSystem(ProvenanceKind kind)
 /*
  * Get provenances, and the index within them, for the function of an operator
  * that trusted code found in an operator class or family, when there is no
- * chain to continue.  The chain is the operator, on top of the system
- * provenance.
+ * chain to continue.  The chain is the operator, on top of the built-in
+ * system provenance for the part of the system that is making the call.
  *
  * The object returned lasts as long as the backend, so that function lookup
  * data in a long-lived cache can point to it.
  */
 Provenances *
-ProvenancesForOpclassMember(Oid opno, Oid oprowner, ProvenanceIndex *pidx)
+ProvenancesForSystemOperator(ProvenanceKind kind, Oid opno, Oid oprowner,
+							 ProvenanceIndex *pidx)
 {
-	static Provenances *provenances = NULL;
-	ProvenanceKind kind = PROVENANCE_SYSTEM_OPCLASS_LOOKUP;
+	static Provenances *provenances[PROVENANCE_FIRST_REGISTERED];
 
-	if (provenances == NULL)
-		provenances = InitProvenancesForSystem(kind);
+	Assert(kind >= 0 && kind < PROVENANCE_FIRST_REGISTERED);
 
-	*pidx = ProvenanceForOperator(provenances, opno, oprowner, 0);
+	if (provenances[kind] == NULL)
+		provenances[kind] = InitProvenancesForSystem(kind);
 
-	return provenances;
+	*pidx = ProvenanceForOperator(provenances[kind], opno, oprowner, 0);
+
+	return provenances[kind];
 }
 
 /*
  * Get the shared Provenances object whose root is the given system provenance.
  *
- * Most chains trace back to a session, but in a few cases we knowingly cut
- * the chain short and start it at a system provenance instead. The main one
- * is a function called as a type input function: that happens in so many
- * places that passing down the chain of events that led to each call is not
- * practical. Instead, the function is told only that it is being used as a
- * type input function, and anything it calls in turn gets a chain that traces
- * back to that. (The same function called as an ordinary SQL function gets an
- * ordinary chain.)
+ * Most chains trace back to a session, but where passing down the chain of
+ * events that led to a call is not practical, we start the chain at a system
+ * provenance instead, which names the part of the system that is making the
+ * call. This is only for calls to functions that belong to the trusted
+ * computing base: ones that the calling C code names itself, or finds in an
+ * operator class or family. Where a chain is at hand, it should be used.
  *
- * The planner is the root for a call that it makes for purposes of its own,
- * to a function that it picked from an operator family, when the call is not
- * something that the query asked for.
+ * The main case is a function called as a type input function: that happens
+ * in so many places that the function is told only that it is being used as
+ * a type input function, and anything it calls in turn gets a chain that
+ * traces back to that. (The same function called as an ordinary SQL function
+ * gets an ordinary chain.)
  *
- * A hard-coded call is the root when C code calls a built-in function that it
- * names itself, in a place where nothing that a user wrote has any part in
- * the choice and no chain is at hand, such as the comparison function in a
- * scan key for a system catalog.
+ * The others are for a call that some part of the system makes for purposes
+ * of its own, either because the call is not something that a query asked
+ * for, as when the planner tries to prove that one clause implies another, or
+ * because the function lookup data is kept somewhere that outlives any one
+ * query, such as the type cache or the scan key for a system catalog.
  *
  * Any system provenance that a loadable module has registered can be a root.
  *
@@ -470,19 +462,9 @@ GetSystemProvenances(ProvenanceKind kind)
 {
 	int			n = kind - PROVENANCE_FIRST_REGISTERED;
 
-	switch (kind)
-	{
-		case PROVENANCE_SYSTEM_HARD_CODED:
-			return &hard_coded_provenances;
-		case PROVENANCE_SYSTEM_OPCLASS_LOOKUP:
-			return &opclass_lookup_provenances;
-		case PROVENANCE_SYSTEM_PLANNER:
-			return &planner_provenances;
-		case PROVENANCE_SYSTEM_TYPE_INPUT:
-			return &type_input_provenances;
-		default:
-			break;
-	}
+	if (kind >= 0 && kind < PROVENANCE_FIRST_REGISTERED &&
+		system_provenances[kind].length > 0)
+		return &system_provenances[kind];
 
 	if (n >= 0 && n < num_registered_provenances)
 		return &registered_provenances[n]->provenances;
@@ -590,7 +572,6 @@ GetProvenance(Provenances *provenances, ProvenanceKind kind, Oid object_id,
 	Oid			parent_sole_role_id;
 
 	Assert(kind != PROVENANCE_SESSION);
-	Assert(kind != PROVENANCE_SYSTEM_HARD_CODED);
 	Assert(kind != PROVENANCE_SYSTEM_TYPE_INPUT);
 
 	index = GetProvenanceInternal(provenances, kind, object_id, role_id,
@@ -767,22 +748,24 @@ ProvenanceForOperatorFunction(Provenances *provenances, Oid opno,
 }
 
 /*
- * Get the provenance index for a call to a function that the system found in
- * an operator class or family on account of an expression node.
+ * Get the provenance index for a call to a function that some part of the
+ * system found in an operator class or family on account of an expression
+ * node.
  *
  * 'pidx' says why the node is there, or why its operator is used if the
  * lookup started from one.  The chain is that one extended by the system
- * provenance.
+ * provenance 'kind', which says what part of the system did the lookup.
  */
 ProvenanceIndex
-ProvenanceForOpclassFunction(Provenances *provenances, ProvenanceIndex pidx)
+ProvenanceForSystem(Provenances *provenances, ProvenanceKind kind,
+					ProvenanceIndex pidx)
 {
 	/* PROVENANCE-TODO: as in ProvenanceForOperatorFunction */
 	if (provenances == NULL || pidx < 0 || pidx >= provenances->length)
 		return pidx;
 
-	return GetProvenance(provenances, PROVENANCE_SYSTEM_OPCLASS_LOOKUP,
-						 InvalidOid, BOOTSTRAP_SUPERUSERID, pidx);
+	return GetProvenance(provenances, kind, InvalidOid,
+						 BOOTSTRAP_SUPERUSERID, pidx);
 }
 
 /*
@@ -898,12 +881,24 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 			return pstrdup(_("session"));
 		case PROVENANCE_FILESYSTEM:
 			return pstrdup(_("filesystem"));
-		case PROVENANCE_SYSTEM_HARD_CODED:
-			return pstrdup(_("hard-coded call"));
-		case PROVENANCE_SYSTEM_OPCLASS_LOOKUP:
-			return pstrdup(_("operator class lookup"));
+		case PROVENANCE_SYSTEM_ANALYZE:
+			return pstrdup(_("ANALYZE"));
+		case PROVENANCE_SYSTEM_CATALOG:
+			return pstrdup(_("system catalog access"));
+		case PROVENANCE_SYSTEM_EXECUTOR:
+			return pstrdup(_("executor"));
+		case PROVENANCE_SYSTEM_INDEX_AM:
+			return pstrdup(_("index access method"));
+		case PROVENANCE_SYSTEM_PARTITIONING:
+			return pstrdup(_("partitioning"));
 		case PROVENANCE_SYSTEM_PLANNER:
 			return pstrdup(_("planner"));
+		case PROVENANCE_SYSTEM_RI:
+			return pstrdup(_("referential integrity check"));
+		case PROVENANCE_SYSTEM_SORT:
+			return pstrdup(_("sort"));
+		case PROVENANCE_SYSTEM_TYPE_CACHE:
+			return pstrdup(_("type cache"));
 		case PROVENANCE_SYSTEM_TYPE_INPUT:
 			return pstrdup(_("type input function"));
 

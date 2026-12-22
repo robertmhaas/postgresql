@@ -224,7 +224,8 @@ RelationBuildPartitionKey(Relation relation)
 							procnum,
 							format_type_be(opclassform->opcintype))));
 
-		fmgr_info_cxt_opclass_lookup(funcid, &key->partsupfunc[i], partkeycxt);
+		fmgr_info_cxt_system(funcid, &key->partsupfunc[i], partkeycxt,
+							 PROVENANCE_SYSTEM_PARTITIONING);
 
 		/* Collation */
 		key->partcollation[i] = collation->values[i];

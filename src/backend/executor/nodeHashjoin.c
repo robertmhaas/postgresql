@@ -1014,8 +1014,9 @@ ExecInitHashJoin(HashJoin *node, EState *estate, int eflags)
 		{
 			hashstate->skew_hashfunction = palloc0_object(FmgrInfo);
 			hashstate->skew_collation = linitial_oid(node->hashcollations);
-			fmgr_info_opclass_lookup(outer_hashfuncid[0],
-									 hashstate->skew_hashfunction);
+			fmgr_info_system(outer_hashfuncid[0],
+							 hashstate->skew_hashfunction,
+							 PROVENANCE_SYSTEM_EXECUTOR);
 		}
 
 		/* no need to keep these */

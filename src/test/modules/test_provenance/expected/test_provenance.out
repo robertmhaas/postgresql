@@ -698,14 +698,14 @@ CREATE OPERATOR CLASS prov_cmp_ops FOR TYPE int4 USING btree AS
 	FUNCTION 1 evil_cmp(int4, int4);
 SET SESSION AUTHORIZATION regress_alice;
 SELECT ARRAY[v] = ARRAY[v] FROM alice_values;
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- type cache (bootstrap superuser)
  ?column? 
 ----------
  t
 (1 row)
 
 SELECT hash_array(ARRAY[v]) FROM alice_values;
-NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_hash: type cache (bootstrap superuser)
  hash_array 
 ------------
          36
@@ -716,8 +716,8 @@ NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO alice_values VALUES ('5', '7');
                                          ^
 SELECT count(*) FROM (SELECT v FROM alice_values GROUP BY v) s;
-NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
  count 
 -------
      1
@@ -726,9 +726,9 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- oper
 CREATE TABLE alice_sorted (a int4);
 INSERT INTO alice_sorted VALUES (2), (1);
 CREATE INDEX alice_sorted_a ON alice_sorted (a prov_cmp_ops);
-NOTICE:  evil_cmp: operator class lookup (bootstrap superuser)
+NOTICE:  evil_cmp: sort (bootstrap superuser)
 INSERT INTO alice_sorted VALUES (3);
-NOTICE:  evil_cmp: operator class lookup (bootstrap superuser)
+NOTICE:  evil_cmp: index access method (bootstrap superuser)
 RESET SESSION AUTHORIZATION;
 --
 -- Where alice's query does name the operator, a function found in an
@@ -742,9 +742,9 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT count(*) FROM alice_values
 	WHERE v NOT IN (SELECT v FROM alice_values);
-NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator class lookup (bootstrap superuser)
-NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
+NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
  count 
 -------
@@ -756,7 +756,7 @@ SELECT count(*) FROM alice_values
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 2:  WHERE v = ANY ('{1,2,3,4,5,6,7,8,9}');
                         ^
-NOTICE:  evil_int_hash: operator class lookup (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
  count 
 -------
@@ -800,7 +800,7 @@ CREATE OPERATOR CLASS evil_int_btree_ops DEFAULT FOR TYPE evil_int
 	FUNCTION 1 evil_int_cmp(evil_int, evil_int);
 SET SESSION AUTHORIZATION regress_alice;
 SELECT GREATEST(v, v) IS NOT NULL FROM alice_values;
-NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: executor (bootstrap superuser) <- session (role: regress_alice)
  ?column? 
 ----------
  t
@@ -808,8 +808,8 @@ NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- session (r
 (2 rows)
 
 SELECT ROW(v, v) < ROW(v, v) FROM alice_values;
-NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- operator <(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
-NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- operator <(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: executor (bootstrap superuser) <- operator <(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: executor (bootstrap superuser) <- operator <(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
  ?column? 
 ----------
  f
@@ -817,7 +817,7 @@ NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser) <- operator <
 (2 rows)
 
 SELECT v IS NOT NULL FROM alice_values ORDER BY v;
-NOTICE:  evil_int_cmp: operator class lookup (bootstrap superuser)
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
  ?column? 
 ----------
  t

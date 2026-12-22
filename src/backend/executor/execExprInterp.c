@@ -4321,8 +4321,9 @@ ExecEvalHashedScalarArrayOp(ExprState *state, ExprEvalStep *op, ExprContext *eco
 		 * the operator, whose function has a chain that names it.
 		 */
 		eq_finfo = op->d.hashedscalararrayop.finfo;
-		hash_pidx = ProvenanceForOpclassFunction(eq_finfo->fn_provenances,
-												 eq_finfo->fn_pidx);
+		hash_pidx = ProvenanceForSystem(eq_finfo->fn_provenances,
+										PROVENANCE_SYSTEM_EXECUTOR,
+										eq_finfo->fn_pidx);
 		fmgr_info(saop->hashfuncid, &elements_tab->hash_finfo,
 				  eq_finfo->fn_provenances, hash_pidx);
 		fmgr_info_set_expr((Node *) saop, &elements_tab->hash_finfo);

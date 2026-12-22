@@ -1186,7 +1186,7 @@ _bt_saoparray_shrink(IndexScanDesc scan, ScanKey arraysk, ScanKey skey,
 
 		/* We have all we need to determine redundancy/contradictoriness */
 		orderprocp = &crosstypeproc;
-		fmgr_info_opclass_lookup(cmp_proc, orderprocp);
+		fmgr_info_system(cmp_proc, orderprocp, PROVENANCE_SYSTEM_INDEX_AM);
 	}
 
 	matchelem = _bt_binsrch_array_skey(orderprocp, false,
@@ -1452,7 +1452,8 @@ _bt_skiparray_strat_decrement(IndexScanDesc scan, ScanKey arraysk,
 	leop = get_opfamily_member(opfamily, opcintype, opcintype, lookupstrat);
 	if (!OidIsValid(leop))
 		return;
-	if (fmgr_info_opclass_member(leop, &high_compare->sk_func, true))
+	if (fmgr_info_system_operator(leop, &high_compare->sk_func,
+								  PROVENANCE_SYSTEM_INDEX_AM, true))
 	{
 		/* Transform < high_compare key into <= key */
 		high_compare->sk_argument = new_sk_argument;
@@ -1507,7 +1508,8 @@ _bt_skiparray_strat_increment(IndexScanDesc scan, ScanKey arraysk,
 	geop = get_opfamily_member(opfamily, opcintype, opcintype, lookupstrat);
 	if (!OidIsValid(geop))
 		return;
-	if (fmgr_info_opclass_member(geop, &low_compare->sk_func, true))
+	if (fmgr_info_system_operator(geop, &low_compare->sk_func,
+								  PROVENANCE_SYSTEM_INDEX_AM, true))
 	{
 		/* Transform > low_compare key into >= key */
 		low_compare->sk_argument = new_sk_argument;
@@ -2599,7 +2601,8 @@ _bt_find_extreme_element(IndexScanDesc scan, ScanKey skey, Oid elemtype,
 		elog(ERROR, "missing operator %d(%u,%u) in opfamily %u",
 			 strat, elemtype, elemtype,
 			 rel->rd_opfamily[skey->sk_attno - 1]);
-	fmgr_info_opclass_member(cmp_op, &flinfo, false);
+	fmgr_info_system_operator(cmp_op, &flinfo,
+							  PROVENANCE_SYSTEM_INDEX_AM, false);
 
 	Assert(nelems > 0);
 	result = elems[0];
@@ -2683,7 +2686,8 @@ _bt_setup_array_cmp(IndexScanDesc scan, ScanKey skey, Oid elemtype,
 			 RelationGetRelationName(rel));
 
 	/* Set cross-type ORDER proc for caller */
-	fmgr_info_cxt_opclass_lookup(cmp_proc, orderproc, so->arrayContext);
+	fmgr_info_cxt_system(cmp_proc, orderproc, so->arrayContext,
+						 PROVENANCE_SYSTEM_INDEX_AM);
 
 	/* Done if caller doesn't actually have an array they'll need to sort */
 	if (!sortprocp)
@@ -2705,7 +2709,8 @@ _bt_setup_array_cmp(IndexScanDesc scan, ScanKey skey, Oid elemtype,
 			 skey->sk_attno, RelationGetRelationName(rel));
 
 	/* Set same-type ORDER proc for caller */
-	fmgr_info_cxt_opclass_lookup(cmp_proc, *sortprocp, so->arrayContext);
+	fmgr_info_cxt_system(cmp_proc, *sortprocp, so->arrayContext,
+						 PROVENANCE_SYSTEM_INDEX_AM);
 }
 
 /*
@@ -2797,7 +2802,8 @@ _bt_merge_arrays(IndexScanDesc scan, ScanKey skey, FmgrInfo *sortproc,
 
 		/* We have all we need to determine redundancy/contradictoriness */
 		mergeproc = &crosstypeproc;
-		fmgr_info_cxt_opclass_lookup(cmp_proc, mergeproc, so->arrayContext);
+		fmgr_info_cxt_system(cmp_proc, mergeproc, so->arrayContext,
+							 PROVENANCE_SYSTEM_INDEX_AM);
 	}
 
 	cxt.sortproc = mergeproc;
