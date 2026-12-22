@@ -262,6 +262,7 @@ static void pgoutput_column_list_init(PGOutputData *data,
 									  RelationSyncEntry *entry);
 static void pgoutput_provenances_init(PGOutputData *data,
 									  List *publications,
+									  Relation relation,
 									  RelationSyncEntry *entry);
 
 /*
@@ -1203,21 +1204,26 @@ check_and_init_gencol(PGOutputData *data, List *publications,
  * Work out why this relation's rows are sent.
  *
  * They are sent because a publication that the session asked for publishes
- * the relation.  If several do, the first is as good a reason as any.
+ * the relation.  If several do, the first is as good a reason as any.  The
+ * types of the values sent are the relation's doing.
  */
 static void
 pgoutput_provenances_init(PGOutputData *data, List *publications,
-						  RelationSyncEntry *entry)
+						  Relation relation, RelationSyncEntry *entry)
 {
 	Publication *pub = linitial(publications);
+	ProvenanceIndex pidx;
 	MemoryContext oldctx;
 
 	pgoutput_ensure_entry_cxt(data, entry);
 
 	oldctx = MemoryContextSwitchTo(entry->entry_cxt);
 	entry->provenances = InitProvenancesForSession();
-	entry->pidx = ProvenanceForPublication(entry->provenances,
-										   pub->oid, pub->owner, 0);
+	pidx = ProvenanceForPublication(entry->provenances,
+									pub->oid, pub->owner, 0);
+	entry->pidx = ProvenanceForColumn(entry->provenances,
+									  RelationGetRelid(relation),
+									  relation->rd_rel->relowner, pidx);
 	MemoryContextSwitchTo(oldctx);
 }
 
@@ -2467,7 +2473,8 @@ get_rel_sync_entry(PGOutputData *data, Relation relation)
 			pgoutput_column_list_init(data, rel_publications, entry);
 
 			/* Work out why the rows are sent */
-			pgoutput_provenances_init(data, rel_publications, entry);
+			pgoutput_provenances_init(data, rel_publications, relation,
+									  entry);
 		}
 
 		list_free(pubids);

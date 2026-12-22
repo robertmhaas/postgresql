@@ -3039,7 +3039,7 @@ deparseVar(Var *node, deparse_expr_cxt *context)
 }
 
 /*
- * Get the provenance index of a foreign table in the relation being scanned.
+ * Get the provenance index for a foreign table in the relation being scanned.
  *
  * A constant is converted to text because the remote query for that relation
  * needs it.
@@ -3054,7 +3054,7 @@ deparse_scanrel_pidx(deparse_expr_cxt *context)
 		RangeTblEntry *rte = planner_rt_fetch(rti, context->root);
 
 		if (rte->rtekind == RTE_RELATION)
-			return rte->pidx;
+			return foreign_table_pidx(context->root->glob->provenances, rte);
 	}
 
 	elog(ERROR, "no foreign table found in the relation being deparsed");

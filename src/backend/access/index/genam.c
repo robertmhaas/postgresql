@@ -174,8 +174,9 @@ IndexScanEnd(IndexScanDesc scan)
  * ExecBuildSlotPartitionKeyDescription() in execMain.c needs a similar
  * change.
  *
- * 'provenances' and 'pidx' say what led to the values being described, for
- * the output functions we call.
+ * 'provenances' and 'pidx' say what led to the values being described.  The
+ * output functions we call get that chain, extended by the table for the
+ * value of a column and by the index for the value of an expression.
  */
 char *
 BuildIndexValueDescription(Relation indexRelation,
@@ -191,6 +192,9 @@ BuildIndexValueDescription(Relation indexRelation,
 	Oid			indrelid;
 	AclResult	aclresult;
 	Provenances *key_provenances = NULL;
+	Provenances *deparse_provenances = NULL;
+	ProvenanceIndex column_pidx = 0;
+	ProvenanceIndex expression_pidx = 0;
 
 	indnkeyatts = IndexRelationGetNumberOfKeyAttributes(indexRelation);
 
@@ -241,24 +245,28 @@ BuildIndexValueDescription(Relation indexRelation,
 	}
 
 	/*
-	 * A constant in a key expression is there because of the index, so that
-	 * goes on top of what led to the values.  The caller's provenances may be
-	 * shared, so add to a copy.
+	 * A key expression, and any constant in it, is there because of the
+	 * index, and a key column's type because of the table, whose owner is the
+	 * index's.  Those go on top of what led to the values.  The caller's
+	 * provenances may be shared, so add to a copy.
 	 */
 	if (provenances != NULL)
 	{
-		ProvenanceIndex key_pidx;
+		Oid			relowner = indexRelation->rd_rel->relowner;
 
 		key_provenances = InitProvenances(provenances, pidx);
-		key_pidx = ProvenanceForIndexExpression(key_provenances,
-												indexRelation, 0);
-		key_provenances = InitProvenances(key_provenances, key_pidx);
+		column_pidx = ProvenanceForColumn(key_provenances, indrelid,
+										  relowner, 0);
+		expression_pidx = ProvenanceForIndexExpression(key_provenances,
+													   indexRelation, 0);
+		deparse_provenances = InitProvenances(key_provenances,
+											  expression_pidx);
 	}
 
 	initStringInfo(&buf);
 	appendStringInfo(&buf, "(%s)=(",
 					 pg_get_indexdef_columns(indexrelid, true,
-											 key_provenances));
+											 deparse_provenances));
 
 	for (i = 0; i < indnkeyatts; i++)
 	{
@@ -270,6 +278,7 @@ BuildIndexValueDescription(Relation indexRelation,
 		{
 			Oid			foutoid;
 			bool		typisvarlena;
+			ProvenanceIndex key_pidx;
 
 			/*
 			 * The provided data is not necessarily of the type stored in the
@@ -283,9 +292,14 @@ BuildIndexValueDescription(Relation indexRelation,
 			 */
 			getTypeOutputInfo(indexRelation->rd_opcintype[i],
 							  &foutoid, &typisvarlena);
+			if (idxrec->indkey.values[i] != 0)
+				key_pidx = column_pidx;
+			else
+				key_pidx = expression_pidx;
 			val = OidTypeOutputFunctionCall(foutoid,
 											indexRelation->rd_opcintype[i],
-											values[i], provenances, pidx);
+											values[i], key_provenances,
+											key_pidx);
 		}
 
 		if (i > 0)

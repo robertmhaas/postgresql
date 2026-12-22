@@ -1807,7 +1807,7 @@ postgresBeginForeignScan(ForeignScanState *node, int eflags)
 		prepare_query_params((PlanState *) node,
 							 fsplan->fdw_exprs,
 							 numParams,
-							 rte->pidx,
+							 foreign_table_pidx(estate->es_provenances, rte),
 							 &fsstate->param_flinfo,
 							 &fsstate->param_exprs,
 							 &fsstate->param_values);
@@ -2971,7 +2971,8 @@ postgresBeginDirectModify(ForeignScanState *node, int eflags)
 		prepare_query_params((PlanState *) node,
 							 fsplan->fdw_exprs,
 							 numParams,
-							 exec_rt_fetch(rtindex, estate)->pidx,
+							 foreign_table_pidx(estate->es_provenances,
+												exec_rt_fetch(rtindex, estate)),
 							 &dmstate->param_flinfo,
 							 &dmstate->param_exprs,
 							 &dmstate->param_values);
@@ -4205,9 +4206,11 @@ create_foreign_modify(EState *estate,
 	/*
 	 * Output functions are called to send the remote server what this
 	 * relation's rows are to become, so their provenance chains continue with
-	 * the relation's.
+	 * the relation and whatever brought it into the query.
 	 */
 	relpidx = ExecGetResultRelProvenance(resultRelInfo, estate);
+	relpidx = ProvenanceForForeignTable(provenances, RelationGetRelid(rel),
+										rel->rd_rel->relowner, relpidx);
 
 	/* Begin constructing PgFdwModifyState. */
 	fmstate = palloc0_object(PgFdwModifyState);
@@ -5038,9 +5041,21 @@ apply_returning_filter(PgFdwDirectModifyState *dmstate,
 }
 
 /*
+ * Get the provenance index for what is sent to the remote server on account
+ * of a foreign table: the table, on top of whatever brought it into the
+ * query.
+ */
+ProvenanceIndex
+foreign_table_pidx(Provenances *provenances, RangeTblEntry *rte)
+{
+	return ProvenanceForForeignTable(provenances, rte->relid,
+									 get_rel_owner(rte->relid), rte->pidx);
+}
+
+/*
  * Prepare for processing of parameters used in remote query.
  *
- * 'relpidx' is the provenance index of the foreign relation being scanned
+ * 'relpidx' is the provenance index for the foreign relation being scanned
  * or modified.
  */
 static void

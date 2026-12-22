@@ -364,6 +364,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 #define ProvenanceForForeignServer(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_FOREIGN_SERVER, \
 				  (oid), (owner), (pidx))
+#define ProvenanceForForeignTable(provenances, oid, owner, pidx) \
+	GetProvenance((provenances), PROVENANCE_FOREIGN_TABLE, \
+				  (oid), (owner), (pidx))
 #define ProvenanceForFunction(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_FUNCTION, \
 				  (oid), (owner), (pidx))

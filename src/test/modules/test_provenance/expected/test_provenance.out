@@ -1320,14 +1320,14 @@ INSERT INTO wonderful_checked VALUES ('5', 0);
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_checked VALUES ('5', 0);
                                               ^
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of wonderful_checked (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  new row for relation "wonderful_checked" violates check constraint "wonderful_checked_n_check"
 DETAIL:  Failing row contains (5, 0).
 INSERT INTO fantastic_checked_view VALUES ('5', 0);
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO fantastic_checked_view VALUES ('5', 0);
                                                    ^
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view fantastic_checked_view (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of wonderful_checked (role: regress_wonderful) <- rule _RETURN on view fantastic_checked_view (role: regress_fantastic) <- session (role: regress_alice)
 ERROR:  new row for relation "wonderful_checked" violates check constraint "wonderful_checked_n_check"
 DETAIL:  Failing row contains (5, 0).
 INSERT INTO fantastic_fk VALUES ('7');
@@ -1343,7 +1343,7 @@ NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_pk VALUES ('1', 10);
                                          ^
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of wonderful_pk (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  duplicate key value violates unique constraint "wonderful_pk_pkey"
 DETAIL:  Key (k)=(1) already exists.
 RESET SESSION AUTHORIZATION;
@@ -2481,8 +2481,8 @@ LINE 1: INSERT INTO wonderful_keyed_view VALUES ('1');
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_keyed_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_keyed_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_keyed (role: regress_fantastic) <- rule _RETURN on view wonderful_keyed_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_keyed (role: regress_fantastic) <- rule _RETURN on view wonderful_keyed_view (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  conflicting key value violates exclusion constraint "fantastic_keyed_k_excl"
 DETAIL:  Key (k)=(1) conflicts with existing key (k)=(1).
 RESET SESSION AUTHORIZATION;
@@ -3406,7 +3406,7 @@ INSERT INTO wonderful_quoted VALUES ('5', NULL);
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_quoted VALUES ('5', NULL);
                                              ^
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_quoted (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  null value in column "n" of relation "fantastic_quoted" violates not-null constraint
 DETAIL:  Failing row contains (5, null).
 INSERT INTO wonderful_quoted_parted VALUES ('5', 2);
@@ -3422,14 +3422,14 @@ NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_quoted_part VALUES ('5', 2);
                                                   ^
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_quoted_parted (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_quoted_part (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_part (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  new row for relation "fantastic_quoted_part" violates partition constraint
 DETAIL:  Failing row contains (5, 2).
 INSERT INTO wonderful_quoted_option VALUES ('5', 0);
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO wonderful_quoted_option VALUES ('5', 0);
                                                     ^
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_quoted_option (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_quoted (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_option (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  new row violates check option for view "wonderful_quoted_option"
 DETAIL:  Failing row contains (5, 0).
 DELETE FROM wonderful_quoted_pk;
@@ -3445,13 +3445,13 @@ LINE 1: INSERT INTO wonderful_quoted_late VALUES ('1');
                                                   ^
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- function unique_key_recheck() (bootstrap superuser) <- trigger Unique_ConstraintTrigger_NNN on table fantastic_quoted_late (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_late (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_quoted_late (role: regress_fantastic) <- function unique_key_recheck() (bootstrap superuser) <- trigger Unique_ConstraintTrigger_NNN on table fantastic_quoted_late (role: regress_fantastic) <- rule _RETURN on view wonderful_quoted_late (role: regress_wonderful) <- session (role: regress_alice)
 ERROR:  duplicate key value violates unique constraint "fantastic_quoted_late_v_key"
 DETAIL:  Key (v)=(1) already exists.
 RESET SESSION AUTHORIZATION;
 CREATE UNIQUE INDEX ON fantastic_quoted_twice (v);
 NOTICE:  evil_int_cmp: sort (bootstrap superuser)
-NOTICE:  evil_int_out: type prov.evil_int (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_out: type prov.evil_int (role: regress_evil) <- column property of prov.fantastic_quoted_twice (role: regress_fantastic) <- session (bootstrap superuser)
 ERROR:  could not create unique index "fantastic_quoted_twice_v_idx"
 DETAIL:  Key (v)=(1) is duplicated.
 --

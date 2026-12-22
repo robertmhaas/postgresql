@@ -2463,6 +2463,7 @@ ExecBuildSlotValueDescription(Oid reloid,
 {
 	Provenances *provenances = estate->es_provenances;
 	ProvenanceIndex pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
+	ProvenanceIndex column_pidx = -1;
 	StringInfoData buf;
 	StringInfoData collist;
 	bool		write_comma = false;
@@ -2550,11 +2551,17 @@ ExecBuildSlotValueDescription(Oid reloid,
 				Oid			foutoid;
 				bool		typisvarlena;
 
+				/* The column's type is the relation's doing. */
+				if (column_pidx < 0)
+					column_pidx = ProvenanceForColumn(provenances, reloid,
+													  get_rel_owner(reloid),
+													  pidx);
+
 				getTypeOutputInfo(att->atttypid,
 								  &foutoid, &typisvarlena);
 				val = OidTypeOutputFunctionCall(foutoid, att->atttypid,
 												slot->tts_values[i],
-												provenances, pidx);
+												provenances, column_pidx);
 			}
 
 			if (write_comma)
