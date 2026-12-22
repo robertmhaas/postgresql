@@ -2440,11 +2440,10 @@ ProjectionInfo
 ProjectionPath
 PromptInterruptContext
 ProtocolVersion
-Provenance
 ProvenanceEntry
 ProvenanceIndex
-ProvenanceOwner
 ProvenanceKind
+ProvenanceOwner
 Provenances
 ProvenancesCaller
 PrsStorage

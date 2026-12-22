@@ -937,8 +937,8 @@ source_column_pidx(ParseState *pstate, Node *node, ProvenanceIndex pidx)
 	rtable = pstate->p_rtable;
 
 	/*
-	 * Look through a subquery or join that passes a column along as it is.
-	 * A caller with only a dummy parse state has no range table.
+	 * Look through a subquery or join that passes a column along as it is. A
+	 * caller with only a dummy parse state has no range table.
 	 */
 	for (;;)
 	{
