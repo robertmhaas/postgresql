@@ -2119,7 +2119,8 @@ RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
 	 * the default partition and there's no other partition, because the
 	 * partition constraint is the empty string in that case.)
 	 */
-	constraintDef = pg_get_partconstrdef_string(RelationGetRelid(pk_rel), "pk");
+	constraintDef = pg_get_partconstrdef_string(RelationGetRelid(pk_rel), "pk",
+												provenances);
 	if (constraintDef && constraintDef[0] != '\0')
 		appendStringInfo(&querybuf, ") WHERE %s AND (",
 						 constraintDef);

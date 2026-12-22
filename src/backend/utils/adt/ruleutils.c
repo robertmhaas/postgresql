@@ -2570,7 +2570,8 @@ pg_get_partition_constraintdef(PG_FUNCTION_ARGS)
  * the given alias.  No pretty-printing.
  */
 char *
-pg_get_partconstrdef_string(Oid partitionId, char *aliasname)
+pg_get_partconstrdef_string(Oid partitionId, char *aliasname,
+							Provenances *provenances)
 {
 	Expr	   *constr_expr;
 	List	   *context;
@@ -2579,7 +2580,7 @@ pg_get_partconstrdef_string(Oid partitionId, char *aliasname)
 	context = deparse_context_for(aliasname, partitionId);
 
 	return deparse_expression((Node *) constr_expr, context, true, false,
-							  NULL);
+							  provenances);
 }
 
 /*

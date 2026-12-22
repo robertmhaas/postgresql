@@ -89,7 +89,7 @@ static void insert_property_records(Oid graphid, Oid ellabeloid, Oid pgerelid,
 									const PropGraphProperties *properties,
 									Provenances *provenances);
 static void insert_property_record(Oid graphid, Oid ellabeloid, Oid pgerelid, const char *propname, const Expr *expr);
-static void check_element_properties(Oid peoid);
+static void check_element_properties(Oid peoid, Provenances *provenances);
 static void check_element_label_properties(Oid ellabeloid);
 static void check_all_labels_properties(Oid pgrelid);
 static Oid	get_vertex_oid(ParseState *pstate, Oid pgrelid, const char *alias, int location);
@@ -316,7 +316,7 @@ CreatePropGraph(ParseState *pstate, const CreatePropGraphStmt *stmt)
 	CommandCounterIncrement();
 
 	foreach_oid(peoid, element_oids)
-		check_element_properties(peoid);
+		check_element_properties(peoid, pstate->p_provenances);
 	check_all_labels_properties(pgaddress.objectId);
 
 	return pgaddress;
@@ -1060,7 +1060,7 @@ insert_property_record(Oid graphid, Oid ellabeloid, Oid pgerelid, const char *pr
  * GRAPH checks all elements it has created.
  */
 static void
-check_element_properties(Oid peoid)
+check_element_properties(Oid peoid, Provenances *provenances)
 {
 	Relation	rel1;
 	ScanKeyData key1[1];
@@ -1115,9 +1115,9 @@ check_element_properties(Oid peoid)
 					Node	   *na,
 							   *nb;
 
-					/* PROVENANCE-TODO: What should we be passing here? */
-					na = stringToNode(propexpr, -2);
-					nb = stringToNode(lfirst(lc2), -2);
+					/* These are only compared, and shown if they differ. */
+					na = stringToNode(propexpr, PI_NEVER_EXECUTED);
+					nb = stringToNode(lfirst(lc2), PI_NEVER_EXECUTED);
 
 					found = true;
 
@@ -1136,9 +1136,9 @@ check_element_properties(Oid peoid)
 						dpcontext = deparse_context_for(get_rel_name(elform->pgerelid), elform->pgerelid);
 
 						dpa = deparse_expression(na, dpcontext, false, false,
-												 NULL);
+												 provenances);
 						dpb = deparse_expression(nb, dpcontext, false, false,
-												 NULL);
+												 provenances);
 
 						/*
 						 * show in sorted order to keep output independent of
@@ -1369,7 +1369,7 @@ AlterPropGraph(ParseState *pstate, const AlterPropGraphStmt *stmt)
 									  pstate->p_provenances);
 
 		CommandCounterIncrement();
-		check_element_properties(peoid);
+		check_element_properties(peoid, pstate->p_provenances);
 		check_all_labels_properties(pgrelid);
 	}
 
@@ -1439,7 +1439,7 @@ AlterPropGraph(ParseState *pstate, const AlterPropGraphStmt *stmt)
 									  pstate->p_provenances);
 
 		CommandCounterIncrement();
-		check_element_properties(peoid);
+		check_element_properties(peoid, pstate->p_provenances);
 		check_all_labels_properties(pgrelid);
 	}
 
@@ -1501,7 +1501,7 @@ AlterPropGraph(ParseState *pstate, const AlterPropGraphStmt *stmt)
 								lp->properties, pstate->p_provenances);
 
 		CommandCounterIncrement();
-		check_element_properties(peoid);
+		check_element_properties(peoid, pstate->p_provenances);
 		check_element_label_properties(ellabeloid);
 	}
 
@@ -1592,7 +1592,7 @@ AlterPropGraph(ParseState *pstate, const AlterPropGraphStmt *stmt)
 								pstate->p_provenances);
 
 		CommandCounterIncrement();
-		check_element_properties(peoid);
+		check_element_properties(peoid, pstate->p_provenances);
 		check_element_label_properties(ellabeloid);
 	}
 
