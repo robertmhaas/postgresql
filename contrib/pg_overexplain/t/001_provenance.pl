@@ -104,7 +104,8 @@ Provenance 0: session (role: p_superuser)
 Provenance 1: default value for column a of table t_coldefault (role: p_superuser)
 EOP
 
-# Domain default — provenance for the pg_type entry.
+# Domain default — provenance for the pg_type entry, which is used on
+# account of the table's column.
 run_psql('p_superuser', <<EOM);
 CREATE DOMAIN d_int AS int DEFAULT 99;
 CREATE TABLE t_typedefault (a d_int, b text);
@@ -113,7 +114,8 @@ check_explain('domain default', 'p_superuser', <<EOQ, <<EOP);
 EXPLAIN (PROVENANCE, COSTS OFF) INSERT INTO t_typedefault (b) VALUES ('x')
 EOQ
 Provenance 0: session (role: p_superuser)
-Provenance 1: type d_int (role: p_superuser)
+Provenance 1: column property of t_typedefault (role: p_superuser)
+Provenance 2: type d_int (role: p_superuser)
 EOP
 
 # Identity column — provenance attributed to the table.

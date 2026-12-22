@@ -134,6 +134,55 @@ coerce_to_target_type(ParseState *pstate, Node *expr, Oid exprtype,
 	return result;
 }
 
+/*
+ * coerce_to_column_type()
+ *		Convert a value to the type of the column it is being stored in.
+ *
+ * This is coerce_to_target_type for an implicit coercion with no location,
+ * except that whatever the coercion calls is there on account of 'rel',
+ * whose owner chose the column's type.  So the provenance of any node we make
+ * begins with the relation, on top of pstate->p_pidx, which says what
+ * brought the relation into the query.  'rel' is NULL if the target is not a
+ * column, as when PL/pgSQL assigns to a variable.
+ */
+Node *
+coerce_to_column_type(ParseState *pstate, Relation rel, Node *expr,
+					  Oid exprtype, Oid targettype, int32 targettypmod,
+					  CoercionContext ccontext)
+{
+	Provenances *provenances = pstate->p_provenances;
+	ProvenanceIndex saved_pidx = pstate->p_pidx;
+	int			saved_length = provenances->length;
+	Node	   *result;
+
+	if (rel != NULL)
+		pstate->p_pidx = ProvenanceForColumn(provenances,
+											 RelationGetRelid(rel),
+											 rel->rd_rel->relowner,
+											 saved_pidx);
+
+	result = coerce_to_target_type(pstate, expr, exprtype,
+								   targettype, targettypmod, ccontext,
+								   COERCE_IMPLICIT_CAST, -1);
+
+	/*
+	 * The relation's entry had to be there before we could know whether the
+	 * coercion would make a node that refers to it.  Usually it makes none,
+	 * because the value is a literal or needs no conversion.  Then take the
+	 * entry out again, if it is new and nothing was added after it.
+	 */
+	if (pstate->p_pidx == saved_length &&
+		provenances->length == saved_length + 1 &&
+		(result == NULL || result == expr || IsA(result, Const) ||
+		 (IsA(result, RelabelType) &&
+		  ((RelabelType *) result)->arg == (Expr *) expr)))
+		RemoveLastProvenance(provenances, pstate->p_pidx);
+
+	pstate->p_pidx = saved_pidx;
+
+	return result;
+}
+
 
 /*
  * coerce_type()

@@ -283,6 +283,8 @@ extern ProvenanceIndex GetProvenance(Provenances *provenances,
 									 ProvenanceKind kind, Oid object_id,
 									 Oid role_id,
 									 ProvenanceIndex parent_index);
+extern void RemoveLastProvenance(Provenances *provenances,
+								 ProvenanceIndex index);
 extern ProvenanceIndex AppendProvenances(Provenances *provenances,
 										 Provenances *new_provenances,
 										 ProvenanceIndex parent_index);

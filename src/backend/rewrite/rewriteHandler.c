@@ -1319,7 +1319,6 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	int32		atttypmod = att_tup->atttypmod;
 	Node	   *expr = NULL;
 	Oid			exprtype;
-	Oid			relowner = rel->rd_rel->relowner;
 	ParseState *pstate;
 
 	Assert(provenances != NULL);
@@ -1358,8 +1357,8 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	 * not for generated columns.
 	 */
 	if (expr == NULL && !att_tup->attgenerated)
-		expr = get_typdefault(atttype, RelationGetRelid(rel), relowner,
-							  provenances, pidx);
+		expr = get_typdefault(atttype, RelationGetRelid(rel),
+							  rel->rd_rel->relowner, provenances, pidx);
 
 	if (expr == NULL)
 		return NULL;			/* No default anywhere */
@@ -1379,19 +1378,11 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	 */
 	pstate = make_parsestate(NULL);
 	pstate->p_provenances = provenances;
-	if (exprtype != atttype || atttypmod >= 0)
-		pstate->p_pidx = ProvenanceForColumn(provenances,
-											 RelationGetRelid(rel), relowner,
-											 pidx);
-	else
-		pstate->p_pidx = pidx;
+	pstate->p_pidx = pidx;
 
-	expr = coerce_to_target_type(pstate,
-								 expr, exprtype,
+	expr = coerce_to_column_type(pstate, rel, expr, exprtype,
 								 atttype, atttypmod,
-								 COERCION_ASSIGNMENT,
-								 COERCE_IMPLICIT_CAST,
-								 -1);
+								 COERCION_ASSIGNMENT);
 	if (expr == NULL)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),

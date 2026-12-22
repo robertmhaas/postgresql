@@ -37,6 +37,10 @@ extern bool IsBinaryCoercibleWithCast(Oid srctype, Oid targettype,
 extern bool IsPreferredType(TYPCATEGORY category, Oid type);
 extern TYPCATEGORY TypeCategory(Oid type);
 
+extern Node *coerce_to_column_type(ParseState *pstate, Relation rel,
+								   Node *expr, Oid exprtype,
+								   Oid targettype, int32 targettypmod,
+								   CoercionContext ccontext);
 extern Node *coerce_to_target_type(ParseState *pstate,
 								   Node *expr, Oid exprtype,
 								   Oid targettype, int32 targettypmod,

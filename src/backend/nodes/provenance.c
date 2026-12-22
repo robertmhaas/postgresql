@@ -723,6 +723,21 @@ GetProvenance(Provenances *provenances, ProvenanceKind kind, Oid object_id,
 }
 
 /*
+ * Remove the entry at the given index, which must be the last one.
+ *
+ * This is for a caller that had to add an entry before it could know whether
+ * anything would refer to it, and has found that nothing does.
+ */
+void
+RemoveLastProvenance(Provenances *provenances, ProvenanceIndex index)
+{
+	Assert(!ProvenancesAreShared(provenances));
+	Assert(index > 0 && index == provenances->length - 1);
+
+	provenances->length--;
+}
+
+/*
  * Internal workhorse for GetProvenance.
  *
  * This function handles deduplication and the initialization of a new entry,

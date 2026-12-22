@@ -45,10 +45,6 @@ static Node *transformAssignmentSubscripts(ParseState *pstate,
 										   CoercionContext ccontext,
 										   int location);
 static ProvenanceIndex target_column_pidx(ParseState *pstate);
-static Node *coerce_to_target_column(ParseState *pstate, Node *expr,
-									 Oid exprtype, Oid targettype,
-									 int32 targettypmod,
-									 CoercionContext ccontext);
 static List *ExpandColumnRefStar(ParseState *pstate, ColumnRef *cref,
 								 bool make_target_entry);
 static List *ExpandAllTables(ParseState *pstate, int location);
@@ -588,9 +584,9 @@ transformAssignedExpr(ParseState *pstate,
 		Node	   *orig_expr = (Node *) expr;
 
 		expr = (Expr *)
-			coerce_to_target_column(pstate, orig_expr, type_id,
-									attrtype, attrtypmod,
-									COERCION_ASSIGNMENT);
+			coerce_to_column_type(pstate, rd, orig_expr, type_id,
+								  attrtype, attrtypmod,
+								  COERCION_ASSIGNMENT);
 		if (expr == NULL)
 			ereport(ERROR,
 					(errcode(ERRCODE_DATATYPE_MISMATCH),
@@ -881,8 +877,9 @@ transformAssignmentIndirection(ParseState *pstate,
 
 	/* base case: just coerce RHS to match target type ID */
 
-	result = coerce_to_target_column(pstate, rhs, exprType(rhs),
-									 targetTypeId, targetTypMod, ccontext);
+	result = coerce_to_column_type(pstate, pstate->p_target_relation,
+								   rhs, exprType(rhs),
+								   targetTypeId, targetTypMod, ccontext);
 	if (result == NULL)
 	{
 		if (targetIsSubscripting)
@@ -999,9 +996,10 @@ transformAssignmentSubscripts(ParseState *pstate,
 	{
 		Oid			resulttype = exprType(result);
 
-		result = coerce_to_target_column(pstate, result, resulttype,
-										 targetTypeId, targetTypMod,
-										 ccontext);
+		result = coerce_to_column_type(pstate, pstate->p_target_relation,
+									   result, resulttype,
+									   targetTypeId, targetTypMod,
+									   ccontext);
 		/* can fail if we had int2vector/oidvector, but not for true domains */
 		if (result == NULL)
 			ereport(ERROR,
@@ -1032,29 +1030,6 @@ target_column_pidx(ParseState *pstate)
 
 	return ProvenanceForColumn(pstate->p_provenances, RelationGetRelid(rd),
 							   rd->rd_rel->relowner, pstate->p_pidx);
-}
-
-/*
- * Coerce a value to the type of the target column it is assigned to, or of
- * a field or element of that column.
- */
-static Node *
-coerce_to_target_column(ParseState *pstate, Node *expr, Oid exprtype,
-						Oid targettype, int32 targettypmod,
-						CoercionContext ccontext)
-{
-	ProvenanceIndex saved_pidx = pstate->p_pidx;
-	Node	   *result;
-
-	/* Don't make an entry that nothing would use. */
-	if (exprtype != targettype || targettypmod >= 0)
-		pstate->p_pidx = target_column_pidx(pstate);
-	result = coerce_to_target_type(pstate, expr, exprtype,
-								   targettype, targettypmod, ccontext,
-								   COERCE_IMPLICIT_CAST, -1);
-	pstate->p_pidx = saved_pidx;
-
-	return result;
 }
 
 
