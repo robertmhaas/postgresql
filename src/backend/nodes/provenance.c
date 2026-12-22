@@ -850,6 +850,33 @@ ProvenanceChainNext(Provenances **provenances, ProvenanceIndex *pidx)
 }
 
 /*
+ * Does the provenance chain that begins at 'pidx' pass through 'member'?
+ *
+ * Both are indexes into 'provenances', whose parent is not consulted.
+ */
+bool
+ProvenanceChainContains(Provenances *provenances, ProvenanceIndex pidx,
+						ProvenanceIndex member)
+{
+	Assert(IsA(provenances, Provenances));
+	Assert(member >= 0 && member < provenances->length);
+
+	for (;;)
+	{
+		ProvenanceIndex parent_index;
+
+		Assert(pidx >= 0 && pidx < provenances->length);
+
+		if (pidx == member)
+			return true;
+		parent_index = provenances->entries[pidx].prov_parent_index;
+		if (parent_index == pidx)
+			return false;
+		pidx = parent_index;
+	}
+}
+
+/*
  * Get the entry at which a provenance chain ends.
  */
 ProvenanceEntry *

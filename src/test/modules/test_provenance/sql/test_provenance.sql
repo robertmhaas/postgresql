@@ -1543,10 +1543,15 @@ RESET SESSION AUTHORIZATION;
 --
 -- In the second query alice equates one of the view's columns with a column
 -- of her own.  Now the planner knows three things to be equal, from clauses
--- with two different origins, and a clause it builds from that cannot name
--- both.  PROVENANCE-TODO: it is given the root, so that wonderful's view is
--- missing from some of these chains.
+-- with two different origins, and her clause is still hers when the planner
+-- turns it around.  In the third she compares the column with a constant,
+-- and the planner compares the view's other column with it too: her query
+-- led to the view, so that clause is given the view's chain, which names
+-- both.
 --
+-- The planner only reasons this way about a mergejoinable operator.
+--
+ALTER OPERATOR = (evil_int, evil_int) SET (MERGES);
 SET SESSION AUTHORIZATION regress_alice;
 GRANT SELECT ON alice_values TO regress_wonderful;
 RESET SESSION AUTHORIZATION;
@@ -1559,6 +1564,7 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT count(*) FROM wonderful_join_view;
 SELECT count(*) FROM wonderful_join_view j, alice_values z WHERE j.xv = z.v;
+SELECT count(*) FROM wonderful_join_view WHERE xv = '5';
 RESET SESSION AUTHORIZATION;
 
 --
