@@ -55,6 +55,9 @@ static ProvenanceIndex GetProvenanceInternal(Provenances *provenances,
 											 ProvenanceIndex parent_index);
 static Oid	CombineSoleRoles(Oid sole_role_id1, Oid sole_role_id2);
 static void UpdateSoleRoles(Provenances *provenances);
+static ProvenanceIndex FindAppendedProvenances(Provenances *provenances,
+											   Provenances *new_provenances,
+											   ProvenanceIndex parent_index);
 static char *DescribeRelationProvenance(ProvenanceKind kind, Oid object_id);
 static char *DescribeObjectProvenance(ProvenanceKind kind, Oid object_id);
 static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
@@ -1128,17 +1131,29 @@ ProvenanceForTypeIOFunction(Provenances *provenances, Oid typid,
  * context, but when used in a certain context, the provenance chain is
  * the sequence of entries that led to its use plus the sequence of entries
  * from the cache's own provenance.
+ *
+ * As GetProvenance does for a single entry, this deduplicates: if the same
+ * entries have already been grafted at the same place, as when one policy's
+ * quals are used twice in a query, the offset of the existing copy is
+ * returned and nothing is added.
  */
 ProvenanceIndex
 AppendProvenances(Provenances *provenances, Provenances *new_provenances,
 				  ProvenanceIndex parent_index)
 {
 	int			total_length = provenances->length + new_provenances->length;
-	ProvenanceIndex offset = provenances->length;
+	ProvenanceIndex offset;
 	Oid			parent_sole_role_id;
 
 	Assert(!ProvenancesAreShared(provenances));
 	Assert(new_provenances->parent == NULL);
+	Assert(parent_index >= 0 && parent_index < provenances->length);
+
+	offset = FindAppendedProvenances(provenances, new_provenances,
+									 parent_index);
+	if (offset >= 0)
+		return offset;
+	offset = provenances->length;
 
 	if (total_length > provenances->max_length)
 	{
@@ -1178,6 +1193,51 @@ AppendProvenances(Provenances *provenances, Provenances *new_provenances,
 
 	provenances->length += new_provenances->length;
 	return offset;
+}
+
+/*
+ * Find where AppendProvenances has already grafted 'new_provenances' onto the
+ * chain at 'parent_index', or return -1 if it has not.
+ *
+ * The search starts after the root, since an entry grafted at the root is a
+ * child of it and never the root itself.
+ */
+static ProvenanceIndex
+FindAppendedProvenances(Provenances *provenances,
+						Provenances *new_provenances,
+						ProvenanceIndex parent_index)
+{
+	int			new_length = new_provenances->length;
+
+	for (ProvenanceIndex offset = 1;
+		 offset + new_length <= provenances->length;
+		 offset++)
+	{
+		int			i;
+
+		for (i = 0; i < new_length; i++)
+		{
+			ProvenanceEntry *new_pentry = &new_provenances->entries[i];
+			ProvenanceEntry *pentry = &provenances->entries[offset + i];
+			ProvenanceIndex expected_parent;
+
+			if (i == 0)
+				expected_parent = parent_index;
+			else
+				expected_parent = new_pentry->prov_parent_index + offset;
+
+			if (pentry->prov_kind != new_pentry->prov_kind ||
+				pentry->prov_object_id != new_pentry->prov_object_id ||
+				pentry->prov_role_id != new_pentry->prov_role_id ||
+				pentry->prov_parent_index != expected_parent)
+				break;
+		}
+
+		if (i == new_length)
+			return offset;
+	}
+
+	return -1;
 }
 
 /*

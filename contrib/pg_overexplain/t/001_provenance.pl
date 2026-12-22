@@ -145,6 +145,15 @@ Provenance 0: session (role: p_normaluser)
 Provenance 1: policy p_rls on table t_rls (role: p_normaluser)
 EOP
 
+# The same policy used for both the rows an UPDATE reads and the rows it
+# writes — its entry is added once.
+check_explain('rls policy used twice', 'p_normaluser', <<EOQ, <<EOP);
+EXPLAIN (PROVENANCE, COSTS OFF) UPDATE t_rls SET a = a + 1
+EOQ
+Provenance 0: session (role: p_normaluser)
+Provenance 1: policy p_rls on table t_rls (role: p_normaluser)
+EOP
+
 # RLS policy with no USING clause — nothing of it is added to a SELECT.
 run_psql('p_normaluser', <<EOM);
 CREATE TABLE t_rls_check (a int);
