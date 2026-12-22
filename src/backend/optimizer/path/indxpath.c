@@ -3551,8 +3551,8 @@ match_orclause_to_indexcol(PlannerInfo *root,
 	 * pretty complicated.
 	 */
 	saopexpr = make_SAOP_expr(matchOpno, indexExpr, consttype, inputcollid,
-							  inputcollid, consts, haveNonConst);
-	saopexpr->pidx = commuted_pidx == -1 ? base_pidx : commuted_pidx;
+							  inputcollid, consts, haveNonConst,
+							  commuted_pidx == -1 ? base_pidx : commuted_pidx);
 	Assert(saopexpr != NULL);
 
 	/*

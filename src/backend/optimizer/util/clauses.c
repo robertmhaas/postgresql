@@ -6493,10 +6493,14 @@ pull_paramids_walker(Node *node, Bitmapset **context)
  * the array constant is built directly; otherwise, we have to build a child
  * ArrayExpr. The 'exprs' list gets freed if not directly used in the output
  * expression tree.
+ *
+ * 'pidx' is the provenance index of the operator clause, or one of the
+ * operator clauses, that the result stands in for.
  */
 ScalarArrayOpExpr *
 make_SAOP_expr(Oid oper, Node *leftexpr, Oid coltype, Oid arraycollid,
-			   Oid inputcollid, List *exprs, bool haveNonConst)
+			   Oid inputcollid, List *exprs, bool haveNonConst,
+			   ProvenanceIndex pidx)
 {
 	Node	   *arrayNode = NULL;
 	ScalarArrayOpExpr *saopexpr = NULL;
@@ -6565,6 +6569,7 @@ make_SAOP_expr(Oid oper, Node *leftexpr, Oid coltype, Oid arraycollid,
 	saopexpr->useOr = true;
 	saopexpr->inputcollid = inputcollid;
 	saopexpr->args = list_make2(leftexpr, arrayNode);
+	saopexpr->pidx = pidx;
 	saopexpr->location = -1;
 
 	return saopexpr;

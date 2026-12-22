@@ -1298,7 +1298,7 @@ convert_VALUES_to_ANY(PlannerInfo *root, Node *testexpr, Query *values)
 	/* Finally, build ScalarArrayOpExpr at the top of the 'exprs' list. */
 	return make_SAOP_expr(opno, leftop, exprType(rightop),
 						  linitial_oid(rte->colcollations), inputcollid,
-						  exprs, false);
+						  exprs, false, ((OpExpr *) testexpr)->pidx);
 }
 
 /*

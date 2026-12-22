@@ -175,7 +175,8 @@ extern List *expand_function_arguments(List *args, bool include_out_arguments,
 extern ScalarArrayOpExpr *make_SAOP_expr(Oid oper, Node *leftexpr,
 										 Oid coltype, Oid arraycollid,
 										 Oid inputcollid, List *exprs,
-										 bool haveNonConst);
+										 bool haveNonConst,
+										 ProvenanceIndex pidx);
 
 /* in util/predtest.c: */
 

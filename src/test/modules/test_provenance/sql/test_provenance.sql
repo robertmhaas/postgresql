@@ -134,6 +134,21 @@ SELECT a === b FROM t;
 RESET SESSION AUTHORIZATION;
 
 --
+-- wonderful's view compares with a list of VALUES using evil's operator.  The
+-- planner turns the list into an array, and the comparison still came from
+-- the view.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_values_view AS
+	SELECT a FROM t WHERE a === ANY (VALUES (1), (2));
+GRANT SELECT ON wonderful_values_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_values_view;
+RESET SESSION AUTHORIZATION;
+
+--
 -- wonderful's operator, whose negator is evil's
 --
 SET SESSION AUTHORIZATION regress_evil;
