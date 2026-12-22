@@ -1,0 +1,435 @@
+src/backend/nodes/README.provenance
+
+Provenance
+==========
+
+This file says what a provenance chain contains and why.  The data
+structures are described in src/include/nodes/provenance.h.
+
+
+Purpose
+-------
+
+PostgreSQL runs a great deal of code that the user who typed a statement
+never named: triggers, views, policies, column defaults, index expressions,
+operators, casts, type input and output functions.  Much of it can be
+supplied by some other role.  Provenance records, for every function the
+server calls, the causal links that led to the call and the role that was in
+control of each link.
+
+The long-term goal is to stop one role from abusing another role's privileges
+or session through code the victim did not knowingly run.  If the superuser
+fires a trigger owned by some other role and the trigger wants to call
+int4pl, the superuser is probably fine with that; if it wants to run ALTER
+ROLE alice SUPERUSER, the superuser would prefer that it be blocked.  We can
+only make that distinction if we know the code came from the trigger's owner
+and not from the superuser.  Nothing in this patch enforces anything; it
+records what enforcement will need.
+
+The test for whether something belongs in a chain is: who can influence what
+we actually run?  Every party that contributed to the decision must be named.
+If a query refers to a view owned by Alice, which contains an operator owned
+by Bob, which the planner commutes to an operator owned by Charlie, all three
+are in the chain of the function finally called.  An entry that is left out
+is the worst failure this code can have, because the chain then looks
+complete and blames the wrong party.
+
+
+Chains
+------
+
+A chain is a sequence of entries.  Each entry names an object, by kind and
+OID, and the role in control of it.  The role is never the current user:
+that would say whose privileges are in use, where provenance says who was in
+control of the decision to run something.
+
+Every example in this file is written the way the tests print a chain.  In
+all of them alice is the session user, bob owns the tables and views, and
+carol owns the types, operators and functions.  Suppose alice runs SELECT *
+FROM v, where v is bob's view and its query calls carol's function f:
+
+    f: rule _RETURN on view v (role: bob) <- session (role: alice)
+
+Before the colon is the function that was called.  After it is that
+function's chain, most recent cause first, each entry followed by "<-" and
+the thing that led to it.  So this reads: f was called because of the view's
+rule, which was used because of alice's session.  In the text, "X on top of
+Y" means X <- Y.  Roles are left out of the examples below where they are
+not the point.
+
+1.  A chain says why a thing is there and does not include the thing itself.
+    A cast is not in its own chain; it is added to the chain of whatever is
+    derived from it.  So an operator's function gets the operator, on top of
+    the chain of the node that holds the operator.
+
+2.  A complete chain, reaching back to the session, is the default.
+    Anything shorter needs an argument that it is both safe to do otherwise
+    and difficult to achieve a full chain.  Truncating a chain is never a
+    feature.
+
+3.  An entry can be needed for dispelling confusion even where it adds
+    nothing to security.  A chain that goes from whatever brought a table
+    into a statement straight to something that follows from the table never
+    mentions the table, and the user may need that to find the problem.  So
+    "the owner of the code is already named" is not a reason to leave an
+    object out.
+
+4.  Extending a chain starts with the old endpoint.  When a new thing is
+    derived from an old one, the new chain first adds the old thing itself,
+    then anything else that took part.  If the planner starts from an
+    operator = in the query and picks < from the same operator family, the
+    chain for < is "planner", on top of operator =, on top of the old node's
+    chain.  A step through a commutator or negator link is the same rule with
+    nothing extra, and an operator that is its own commutator still names
+    itself.  Suppose carol's type complex has an = operator implemented by
+    complex_eq, and the planner commutes a clause of alice's query that uses
+    it:
+
+        complex_eq: operator =(complex,complex)
+                    <- operator =(complex,complex) <- session
+
+5.  Any catalog lookup that influences which function is called, or with
+    what arguments, adds to the chain.  A choice that is hard-coded in C does
+    not.  The call to satisfies_hash_partition in a partition constraint is
+    on top of the partition key and nothing else, because the choice of hash
+    partitioning is the whole story.  Likewise nothing comes between a
+    catalog entry and a hard-coded step that follows from it: a foreign key
+    query's operator is on top of the constraint, a trigger function on top
+    of the trigger, a domain check on top of the domain constraint.
+
+6.  A function that looks up and calls another function passes its own chain
+    on.  The function called gets whatever named it, on top of the calling
+    function, on top of the calling function's own chain.  In SELECT
+    s::int4[] FROM t, with s a text column, array_in is called to do the
+    conversion and calls int4in for each element; the element type is what
+    named int4in:
+
+        array_in: type int4[] <- column property of t <- session
+        int4in:   type int4 <- function array_in <- type int4[]
+                  <- column property of t <- session
+
+    The same holds for a range type's canonical and subtype difference
+    functions, which are called on behalf of the function that needs them.
+    Suppose carol's range type timerange has the canonical function
+    timerange_canonical.  In SELECT timerange(a, b) + timerange(b, c), the +
+    operator's function is range_union, which builds a new timerange and so
+    calls the type's canonical function:
+
+        range_union:         operator + <- session
+        timerange_canonical: type timerange <- function range_union
+                             <- operator + <- session
+
+    It holds too when the function calls a built-in function that it names
+    itself, as hash_array calls hash_record.  By rule 5 nothing is added for
+    the choice, so hash_record gets function hash_array, on top of
+    hash_array's own chain.  A system provenance as the root is for code
+    that has no chain to pass on.
+
+7.  A chain goes with the use and not with the function.  A type input
+    function called as an ordinary SQL function gets an ordinary chain.
+
+8.  No catalog lookup is made at call time to build a chain.  Extra lookups
+    are bad, and a lookup made later than the decision can see a different
+    answer.  Owners are recorded where the lookup that made the decision
+    already happens.  This is why OpExpr and ScalarArrayOpExpr carry the
+    operator's owner; it is reset when a stored tree is read back, since the
+    owner may have changed.
+
+
+Whose role an entry carries
+---------------------------
+
+  * A catalog object: its owner.
+  * A trigger, policy or rule has no owner of its own and is credited to its
+    table's owner.  The principle generalizes to other subordinate objects
+    that have no owner but have a clear parent that does.
+  * A cast has no owner, and control is shared between the owners of the
+    source and target types.  No role is recorded, and both type owners
+    count when the sole role of a chain is worked out.
+  * A transform has no owner and carries the owner of its type.  Usage on
+    the language is a weak privilege, not equivalent to ownership.
+  * The session: the session user.  A background worker with no session has
+    a root of its own, such as its subscription.
+  * A system provenance: the bootstrap superuser.
+
+An entry carries the owner the object has now, not the role that wrote the
+expression in it.
+
+
+What comes from the catalogs
+----------------------------
+
+  * The provenance of anything read back from the catalog is the catalog
+    object from which it was read.  When a query is first analyzed, a cast in
+    it answers the question "why did we decide to call this cast function?".
+    When the analyzed tree is read back from a view, the answer is no longer
+    "because there was a cast in the original query" but "because we recorded
+    a FuncExpr pointing to that function in the catalog column".  So the
+    function is on top of the view's rule, and what parse analysis added when
+    the tree was first written is gone.
+
+  * A range table entry records what brought it into the query.  The rules,
+    policies, triggers, constraints, defaults and generated columns of the
+    relation hang from that.
+
+  * A child table or partition reached through its parent names the parent,
+    each level naming the one above it.
+
+  * A partition's copy of its parent's constraint, trigger or index names the
+    parent's object as well as its own: the copy is durable but not
+    independent, since it derives from the parent object.  A copy made by
+    CREATE TABLE ... LIKE names only itself: it is a durable, independent
+    copy, so it loses the history of where it came from.
+
+  * The owner credited for an expression is the owner of the object from
+    which the expression came.  For an inherited index, that is the owner of
+    the table from which it was inherited.  For a partition constraint, it is
+    all the contributing ancestors, each part credited to its own ancestor.
+
+  * A partition's bound comes between the parent's partition key and
+    whatever led to the partition.  Suppose bob's table measurement is
+    partitioned by an expression that calls f, and alice inserts into its
+    partition measurement_2026 by name:
+
+        f: partition key of measurement
+           <- partition bound of measurement_2026 <- session
+
+  * Code that runs because a value is coerced to a column's type names the
+    relation.  The entry says that a property of one of the relation's
+    columns is responsible, and not which column; see "Constraints on the
+    mechanism".  A table's owner decides whose code runs for a column by
+    choosing its type, as much as by writing a default or a constraint.
+    Suppose carol's domain posint has a CHECK constraint that calls
+    is_positive, bob's table t has a column of type posint, and alice
+    inserts into t:
+
+        is_positive: constraint posint_check (role: carol)
+                     <- column property of t (role: bob)
+                     <- session (role: alice)
+
+  * A conversion through I/O functions is blamed on the declared type of the
+    column the value came from, not on the string type.  It applies when the
+    value comes straight from a relation's column, including through
+    subqueries and joins that pass it along unchanged.
+
+  * When a virtual generated column is expanded inside another expression,
+    its entry is on top of whatever referred to the column: for a CHECK
+    constraint on the column, the constraint.  We do not forget which
+    constraint which thing came from.
+
+  * The queries that REFRESH MATERIALIZED VIEW CONCURRENTLY writes for itself
+    are under an entry for the materialized view, because the view's owner
+    picks their operators by way of its unique indexes.
+
+  * A function named by a catalog object and called by a command is on top
+    of that object, on top of the statement: a language's validator and
+    inline handler, a type modifier input function, a foreign-data wrapper's
+    validator.  The commands that IMPORT FOREIGN SCHEMA gets from a wrapper
+    are on top of the wrapper, on top of the server, on top of the session.
+
+
+System provenances
+------------------
+
+A system provenance labels something that originates from C and the trusted
+computing base.  It is named for the part of the system that acts (planner,
+executor, index access method, sort, type cache, parse analysis and so on),
+not for the decision process.  It has no object, and its role is the
+bootstrap superuser.  It descends from some other provenance as normal.
+
+In the middle of a chain, a system provenance stands for a choice C code made
+from the catalogs.  Operators that C code chooses get one.  If the query has
+an int4 = and the planner picks < from the same operator family:
+
+    int4lt: operator < <- planner <- operator = <- session
+
+It stands in place of the operator class and operator family lookups.  That
+blurs the distinction between the two for simplicity, not because losing
+information is a design goal.  Things derived from operator classes and
+families are safe by necessity, since only a superuser can create an operator
+class or add to a family.  A support function's chain is therefore the system
+provenance alone.  A member operator can belong to anyone, so its function's
+chain is the operator on top of the system provenance.
+
+As the root of a chain, a system provenance is a shortened chain and needs
+the argument of rule 2.  These are the cases:
+
+  * Function lookup data held in a shared cache and reused by every query,
+    such as the operator class support functions kept in the relcache and
+    typcache.  They cannot carry a session's chain.
+  * A scan key for a system catalog lookup: "system catalog access".  There
+    are too many of them, and not enough value in doing better.  A scan key
+    for anything else gets a real chain.
+  * A built-in function that C code names itself, far from any query.  This
+    is not for C code inside a function that was called with a chain; see
+    rule 6.
+  * Text search and encoding conversion functions.
+  * Type input functions, where no chain is at hand.  Where one is, an input
+    function gets the whole chain: passing a minimal context is only so that
+    we don't have to thread provenance into places that otherwise would not
+    need it.  Output, send and receive functions never get this treatment.
+  * The test that operator_predicate_proof runs.  It is only called on
+    functions that are part of the trusted computing base, and the calls are
+    not really attributable to the current query.
+  * Handler functions: table and index access method, foreign-data wrapper,
+    tablesample method, subscripting.  Accepted for now.
+  * A type modifier output function, with the type on top.  It is called to
+    print a type's name with its modifier, which is done in about fifty
+    places, most of them building an error message or deparsing, and none
+    of them has been given a chain to pass.  Only a superuser can create a
+    base type, so the function is one a superuser installed.
+  * An extension's script.  It is fine to end the chain at the file system.
+  * A procedural language's root for the output and transform functions it
+    keeps in a cache of its own, which outlive any one call.  A loadable
+    module registers such a system provenance by name.
+
+Two limitations are accepted:
+
+  * A chain below a type input root does not name who caused the conversion.
+    If a view casts to a domain through the input path, the domain's CHECK
+    function has a chain that names the domain's owner and not the view's.
+    The planner root for operator_predicate_proof hides the query in the same
+    way.
+  * A system provenance covers the choice, not the body.  A function owned
+    by a non-superuser can be a member of an operator class, and its owner
+    can replace the body.
+
+
+What parse analysis and the planner make up
+-------------------------------------------
+
+  * A node created during parse analysis has the provenance of what is being
+    analyzed.  Any later transformation gives a different one.  If the user
+    wrote 5 < a and we turn that into a > 5, the call to the function behind
+    > does not have the query's own provenance, because the user never said
+    anything about the > operator.
+
+  * When parse analysis chooses a function that nobody wrote, the system
+    provenance is "parse analysis".  The raw parser should never be deciding
+    anything from the catalogs.
+
+  * A clause the planner builds in place of one in the query names what it
+    replaced: "planner", on top of the function or operator that was
+    replaced, on top of that one's own chain.  The planner support function
+    that did the rewriting is not named; it is in the trusted computing base
+    and "planner" stands for it.
+
+  * A clause the planner builds from an equivalence class is the planner's.
+    A reproduction is not an original, and saying the planner created the
+    clause is not wrong.  The only thing it can choose is an equality member
+    of an operator family, which we perforce trust.  So the chain is the
+    operator, "planner", then the root of the statement being planned,
+    whatever view or policy the original clauses came from.
+
+  * Selectivity estimators are a normal case.  The estimator gets the
+    operator that names it, on top of the clause's chain.  It adds a link for
+    itself, because it is not included in its own chain, then a link for any
+    operator whose commutator or negator it consults, and then calls the
+    function.  Planner support functions are treated the same way.
+
+  * The entries that the planner's own lookups add stay out of the plan.
+
+
+Things that are kept and reused
+-------------------------------
+
+A SQL function's body, a PL/pgSQL statement, a prepared statement, a cached
+expression and a relcache or typcache entry are each built once and used by
+many callers.  What must be true of them:
+
+  * The initial chain must reach the session.  After planning or compilation
+    the part that is reusable is saved, and the other part is swapped out
+    for each use.  The provenance indexes in the saved thing refer only to
+    the saved portion; the rest matters only because it can be reached
+    through links.
+
+  * A kept plan can be rebuilt on a later caller's time, so whatever may
+    plan needs the current caller's chain.  A constant folded at plan time
+    carries the first caller's verdict to all who reuse the plan, which is
+    acceptable because no code runs on the later callers' time.
+
+  * A function evaluated while a cache entry is built gets the full chain of
+    whoever caused the build.  The resulting tree is then stored as a cache
+    entry, tracing back to the catalog source of the expression and quietly
+    ignoring how the load may have mutated it.  This covers index expressions
+    and predicates, extended statistics expressions and domain constraints.
+    For now.
+
+  * Whether a saved plan keeps the chain that led to planning depends on
+    whether the saving is something the user did.
+
+    If the preparing is implicit and invisible to the user, and the
+    execution happens from wherever, the current chain is substituted for
+    the one that led to planning.  It is the same answer we would get if we
+    replanned every time.  A PL/pgSQL statement and a SQL function's body
+    are like this.
+
+    If the PREPARE and the EXECUTE are explicit, the PREPARE chain is where
+    the decisions were made and the EXECUTE chain does not replace it.
+    Whether to allow the EXECUTE is a question for the EXECUTE statement's
+    own chain.  A prepared statement is like this.  So is a plan that a
+    function prepares and executes in separate steps (plpy.prepare, or
+    spi_prepare in PL/Perl and PL/Tcl), but that is not built: such a plan
+    gets the chain of the function that executes it.
+
+  * A deferred trigger fires with the chain it would have had if fired at
+    once.  Declaring a constraint deferrable must not change the verdict.
+    The chain is saved when the event is queued, once per distinct chain.
+
+  * An FmgrInfo holds a pointer to the provenances and an index, and does not
+    copy.  Whoever fills it in must keep them alive as long as the FmgrInfo.
+    This runs for everybody all the time and must be very cheap.
+
+How this is done is not settled, and this section should say once it is.
+Partition key expressions are the open case.
+
+
+Output functions
+----------------
+
+Type output functions are not in the trusted computing base, so the type and
+its owner are in the chain, on top of the chain that led to the value being
+written out.
+
+  * Sending a result to the client: the type, on top of the statement.  It
+    is not important or even desirable to do better, except that when the
+    result column is a relation's column, the entry for the relation's
+    column comes between them.
+  * A conversion to text in a query: the source type, on top of the node's
+    chain, subject to the rule for columns above.
+  * Error messages, deparsing, EXPLAIN, and what postgres_fdw and pgoutput
+    write: on top of whatever brought the relation or value in.
+
+
+Constraints on the mechanism
+----------------------------
+
+  * No ambient or implicit state.  The Provenances object is passed
+    explicitly down the call stack, to avoid incorrectly relying on ambient
+    authority.
+  * Provenances is a container, a node somewhat like List, for provenances
+    that share a common ancestry.  It is passed down the call stack and
+    copied when we enter a new processing stage.
+  * No memory leaks: an object that is needed for a bounded amount of time
+    must not be kept forever.  An object that lasts as long as the backend
+    is fine where what points to it lasts that long, as function lookup
+    data in the type cache does.
+  * Provenances must not leak into contexts to which they don't pertain.
+    That is why they are copied between stages of the query pipeline, so
+    that plan-time provenances don't flow back into what parse analysis
+    constructed.
+  * Economize on tree walks and mutations.
+  * An entry stays small: a kind, one OID and a role.  It has no sub-object
+    number, so an entry for something about a column names the relation.
+  * No extra catalog lookups.
+
+
+Not covered
+-----------
+
+  * Enforcement.  One note for it: CREATE EXTENSION is a possible
+    enforcement point (don't agree to run a script if the session user does
+    not trust whoever ran the command).
+  * to_json, to_jsonb and the SQL/JSON constructors, which wait on the
+    json/jsonb cleanup patches.
+  * The debugging output paths (debugtup, print.c, bootstrap mode).
