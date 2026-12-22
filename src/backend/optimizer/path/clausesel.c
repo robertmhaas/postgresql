@@ -880,7 +880,8 @@ clause_selectivity_ext(PlannerInfo *root,
 													   varRelid, sjinfo),
 								  varRelid,
 								  jointype,
-								  sjinfo);
+								  sjinfo,
+								  funcclause->pidx);
 
 		/* If no support, fall back on boolvarsel */
 		if (s1 < 0)

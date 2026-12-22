@@ -6201,9 +6201,11 @@ optimize_window_clauses(PlannerInfo *root, WindowFuncLists *wflists)
 			req.frameOptions = wc->frameOptions;
 
 			/* call the support function */
-			res = (SupportRequestOptimizeWindowClause *)
-				DatumGetPointer(OidFunctionCall1(prosupport,
-												 PointerGetDatum(&req)));
+			res = call_support_function(prosupport, wfunc->winfnoid,
+										get_func_owner(wfunc->winfnoid),
+										&req,
+										planner_lookup_provenances(root),
+										wfunc->pidx);
 
 			/*
 			 * Skip to next WindowClause if the support function does not

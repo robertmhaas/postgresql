@@ -31,6 +31,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/supportnodes.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/plancat.h"
 #include "parser/parse_coerce.h"
 #include "parser/parse_type.h"
 #include "plpgsql.h"
@@ -8631,6 +8632,8 @@ static void
 exec_check_rw_parameter(PLpgSQL_expr *expr, int paramid)
 {
 	Expr	   *sexpr = expr->expr_simple_expr;
+	Provenances *provenances = expr->expr_simple_state_provenances;
+	ProvenanceIndex pidx;
 	Oid			funcid;
 	List	   *fargs;
 	Oid			prosupport;
@@ -8690,6 +8693,7 @@ exec_check_rw_parameter(PLpgSQL_expr *expr, int paramid)
 
 		funcid = fexpr->funcid;
 		fargs = fexpr->args;
+		pidx = fexpr->pidx;
 	}
 	else if (IsA(sexpr, OpExpr))
 	{
@@ -8697,6 +8701,8 @@ exec_check_rw_parameter(PLpgSQL_expr *expr, int paramid)
 
 		funcid = opexpr->opfuncid;
 		fargs = opexpr->args;
+		pidx = ProvenanceForOperatorFunction(provenances, opexpr->opno,
+											 opexpr->oprowner, opexpr->pidx);
 	}
 	else if (IsA(sexpr, SubscriptingRef))
 	{
@@ -8711,6 +8717,9 @@ exec_check_rw_parameter(PLpgSQL_expr *expr, int paramid)
 		 * the fargs list somehow.
 		 */
 		fargs = list_make2(sbsref->refexpr, sbsref->refassgnexpr);
+
+		/* PROVENANCE-TODO: a SubscriptingRef has no index of its own */
+		pidx = 0;
 	}
 	else
 		return;
@@ -8731,9 +8740,9 @@ exec_check_rw_parameter(PLpgSQL_expr *expr, int paramid)
 		req.args = fargs;
 		req.paramid = paramid;
 
-		param = (Param *)
-			DatumGetPointer(OidFunctionCall1(prosupport,
-											 PointerGetDatum(&req)));
+		param = call_support_function(prosupport, funcid,
+									  get_func_owner(funcid), &req,
+									  provenances, pidx);
 
 		if (param == NULL)
 			return;				/* support function fails */

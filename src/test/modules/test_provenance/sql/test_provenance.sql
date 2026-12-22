@@ -839,6 +839,25 @@ DROP TABLE alice_stats;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A planner support function is called because the function names it.
+--
+CREATE FUNCTION evil_support(internal) RETURNS internal
+	AS 'test_provenance', 'prov_support' LANGUAGE C STRICT;
+CREATE FUNCTION evil_supported(int4, int4) RETURNS bool
+	AS 'test_provenance', 'prov_int4_eq' LANGUAGE C STRICT
+	SUPPORT evil_support;
+ALTER FUNCTION evil_supported(int4, int4) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR =!= (leftarg = int4, rightarg = int4,
+	function = evil_supported);
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+EXPLAIN (COSTS OFF) SELECT evil_supported(a, b) FROM t;
+EXPLAIN (COSTS OFF) SELECT a =!= b FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

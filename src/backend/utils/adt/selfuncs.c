@@ -1633,7 +1633,7 @@ boolvarsel(PlannerInfo *root, Node *arg, int varRelid)
 	if (HeapTupleIsValid(vardata.statsTuple))
 	{
 		ProvenanceKind kind = PROVENANCE_SYSTEM_PLANNER;
-		Provenances *provenances = root->glob->provenances;
+		Provenances *provenances = planner_lookup_provenances(root);
 		ProvenanceIndex pidx;
 
 		/*
@@ -1963,7 +1963,7 @@ scalararraysel(PlannerInfo *root,
 	bool		useOr = clause->useOr;
 	bool		isEquality = false;
 	bool		isInequality = false;
-	Provenances *provenances = root->glob->provenances;
+	Provenances *provenances = planner_lookup_provenances(root);
 	ProvenanceIndex pidx;
 	Node	   *leftop;
 	Node	   *rightop;
@@ -3424,7 +3424,7 @@ mergejoinscansel(PlannerInfo *root, Node *clause,
 				rightmin,
 				rightmax;
 	double		selec;
-	Provenances *provenances = root->glob->provenances;
+	Provenances *provenances = planner_lookup_provenances(root);
 	ProvenanceIndex pidx;
 
 	/* Set default results if we can't figure anything out. */

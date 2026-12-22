@@ -70,7 +70,8 @@ typedef enum
 	Pattern_Prefix_None, Pattern_Prefix_Partial, Pattern_Prefix_Exact,
 } Pattern_Prefix_Status;
 
-static Node *like_regex_support(Node *rawreq, Pattern_Type ptype);
+static Node *like_regex_support(FunctionCallInfo fcinfo, Node *rawreq,
+								Pattern_Type ptype);
 static List *match_pattern_prefix(Node *leftop,
 								  Node *rightop,
 								  Pattern_Type ptype,
@@ -121,7 +122,8 @@ textlike_support(PG_FUNCTION_ARGS)
 {
 	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
 
-	PG_RETURN_POINTER(like_regex_support(rawreq, Pattern_Type_Like));
+	PG_RETURN_POINTER(like_regex_support(fcinfo, rawreq,
+										 Pattern_Type_Like));
 }
 
 Datum
@@ -129,7 +131,8 @@ texticlike_support(PG_FUNCTION_ARGS)
 {
 	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
 
-	PG_RETURN_POINTER(like_regex_support(rawreq, Pattern_Type_Like_IC));
+	PG_RETURN_POINTER(like_regex_support(fcinfo, rawreq,
+										 Pattern_Type_Like_IC));
 }
 
 Datum
@@ -137,7 +140,8 @@ textregexeq_support(PG_FUNCTION_ARGS)
 {
 	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
 
-	PG_RETURN_POINTER(like_regex_support(rawreq, Pattern_Type_Regex));
+	PG_RETURN_POINTER(like_regex_support(fcinfo, rawreq,
+										 Pattern_Type_Regex));
 }
 
 Datum
@@ -145,7 +149,8 @@ texticregexeq_support(PG_FUNCTION_ARGS)
 {
 	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
 
-	PG_RETURN_POINTER(like_regex_support(rawreq, Pattern_Type_Regex_IC));
+	PG_RETURN_POINTER(like_regex_support(fcinfo, rawreq,
+										 Pattern_Type_Regex_IC));
 }
 
 Datum
@@ -153,15 +158,15 @@ text_starts_with_support(PG_FUNCTION_ARGS)
 {
 	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
 
-	PG_RETURN_POINTER(like_regex_support(rawreq, Pattern_Type_Prefix));
+	PG_RETURN_POINTER(like_regex_support(fcinfo, rawreq,
+										 Pattern_Type_Prefix));
 }
 
 /* Common code for the above */
 static Node *
-like_regex_support(Node *rawreq, Pattern_Type ptype)
+like_regex_support(FunctionCallInfo fcinfo, Node *rawreq, Pattern_Type ptype)
 {
 	Node	   *ret = NULL;
-	ProvenanceKind kind = PROVENANCE_SYSTEM_PLANNER;
 	Provenances *provenances;
 	ProvenanceIndex pidx;
 
@@ -184,14 +189,8 @@ like_regex_support(Node *rawreq, Pattern_Type ptype)
 		}
 		else
 		{
-			/*
-			 * Share code with operator restriction selectivity functions.
-			 *
-			 * PROVENANCE-TODO: A support function is not told what led to the
-			 * request, so this says only that the planner asked.
-			 */
-			provenances = req->root->glob->provenances;
-			pidx = ProvenanceForSystem(provenances, kind, 0);
+			/* Share code with operator restriction selectivity functions */
+			provenances = estimator_provenances(fcinfo, &pidx);
 			s1 = patternsel_common(req->root,
 								   InvalidOid,
 								   req->funcid,

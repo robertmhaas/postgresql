@@ -32,6 +32,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/placeholder.h"
+#include "optimizer/plancat.h"
 #include "optimizer/prep.h"
 #include "optimizer/restrictinfo.h"
 #include "utils/lsyscache.h"
@@ -3119,6 +3120,8 @@ get_index_clause_from_support(PlannerInfo *root,
 	Oid			prosupport = get_func_support(funcid);
 	SupportRequestIndexCondition req;
 	List	   *sresult;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	if (!OidIsValid(prosupport))
 		return NULL;
@@ -3135,9 +3138,11 @@ get_index_clause_from_support(PlannerInfo *root,
 
 	req.lossy = true;			/* default assumption */
 
-	sresult = (List *)
-		DatumGetPointer(OidFunctionCall1(prosupport,
-										 PointerGetDatum(&req)));
+	provenances = planner_lookup_provenances(root);
+	pidx = function_node_pidx(provenances, (Node *) rinfo->clause);
+	sresult = call_support_function(prosupport, funcid,
+									get_func_owner(funcid), &req,
+									provenances, pidx);
 
 	if (sresult != NIL)
 	{

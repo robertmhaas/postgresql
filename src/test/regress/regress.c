@@ -48,6 +48,7 @@
 #include "utils/geo_decls.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/selfuncs.h"
 #include "utils/typcache.h"
 
 /* define our text domain for translations */
@@ -761,24 +762,24 @@ test_support_func(PG_FUNCTION_ARGS)
 		 */
 		SupportRequestSelectivity *req = (SupportRequestSelectivity *) rawreq;
 		Selectivity s1;
+		ProvenanceIndex pidx;
 
-		/*
-		 * PROVENANCE-TODO: A support function is not told what led to the
-		 * request, so this says the statement itself did.
-		 */
+		/* The estimator is called because we chose the operator. */
+		(void) estimator_provenances(fcinfo, &pidx);
+
 		if (req->is_join)
 			s1 = join_selectivity(req->root, Int4EqualOperator,
 								  req->args,
 								  req->inputcollid,
 								  req->jointype,
 								  req->sjinfo,
-								  BOOTSTRAP_SUPERUSERID, 0);
+								  BOOTSTRAP_SUPERUSERID, pidx);
 		else
 			s1 = restriction_selectivity(req->root, Int4EqualOperator,
 										 req->args,
 										 req->inputcollid,
 										 req->varRelid,
-										 BOOTSTRAP_SUPERUSERID, 0);
+										 BOOTSTRAP_SUPERUSERID, pidx);
 
 		req->selectivity = s1;
 		ret = (Node *) req;

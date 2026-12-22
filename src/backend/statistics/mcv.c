@@ -20,6 +20,7 @@
 #include "fmgr.h"
 #include "funcapi.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/plancat.h"
 #include "statistics/extended_stats_internal.h"
 #include "statistics/statistics.h"
 #include "utils/array.h"
@@ -1600,7 +1601,7 @@ mcv_get_match_bitmap(PlannerInfo *root, List *clauses,
 					 Bitmapset *keys, List *exprs,
 					 MCVList *mcvlist, bool is_or)
 {
-	Provenances *provenances = root->glob->provenances;
+	Provenances *provenances = planner_lookup_provenances(root);
 	ProvenanceIndex pidx;
 	ListCell   *l;
 	bool	   *matches;

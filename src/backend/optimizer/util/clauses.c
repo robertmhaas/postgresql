@@ -4556,6 +4556,25 @@ simplify_boolean_equality(Oid opno, List *args, Provenances *provenances)
 }
 
 /*
+ * support_function_provenances
+ *		Get the provenances to use for calling a planner support function.
+ *
+ * If the tree being simplified goes with the planner's own provenances, we
+ * can keep the support function out of them.  See
+ * planner_lookup_provenances().
+ */
+static Provenances *
+support_function_provenances(eval_const_expressions_context *context)
+{
+	PlannerInfo *root = context->root;
+
+	if (root != NULL && context->provenances == root->glob->provenances)
+		return planner_lookup_provenances(root);
+
+	return context->provenances;
+}
+
+/*
  * Subroutine for eval_const_expressions: try to simplify a function call
  * (which might originally have been an operator; we don't care, except
  * that an operator belongs in the provenance chain of its function)
@@ -4642,6 +4661,15 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 		 */
 		SupportRequestSimplify req;
 		FuncExpr	fexpr;
+		Provenances *provenances = support_function_provenances(context);
+		ProvenanceIndex support_pidx = pidx;
+
+		/* If we got here by way of an operator, that's part of the chain. */
+		if (opexpr != NULL)
+			support_pidx =
+				ProvenanceForOperatorFunction(provenances,
+											  opexpr->opno, opexpr->oprowner,
+											  pidx);
 
 		fexpr.xpr.type = T_FuncExpr;
 		fexpr.funcid = funcid;
@@ -4659,9 +4687,9 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 		req.root = context->root;
 		req.fcall = &fexpr;
 
-		newexpr = (Expr *)
-			DatumGetPointer(OidFunctionCall1(func_form->prosupport,
-											 PointerGetDatum(&req)));
+		newexpr = call_support_function(func_form->prosupport, funcid,
+										func_form->proowner, &req,
+										provenances, support_pidx);
 
 		/* catch a possible API misunderstanding */
 		Assert(newexpr != (Expr *) &fexpr);
@@ -4705,8 +4733,11 @@ simplify_aggref(Aggref *aggref, eval_const_expressions_context *context)
 		req.root = context->root;
 		req.aggref = aggref;
 
-		newnode = (Node *) DatumGetPointer(OidFunctionCall1(prosupport,
-															PointerGetDatum(&req)));
+		newnode = call_support_function(prosupport, aggref->aggfnoid,
+										get_func_owner(aggref->aggfnoid),
+										&req,
+										support_function_provenances(context),
+										aggref->pidx);
 
 		/*
 		 * We expect the support function to return either a new Node or NULL
@@ -6051,9 +6082,10 @@ inline_function_in_from(PlannerInfo *root, RangeTblEntry *rte)
 		req.rtfunc = rtfunc;
 		req.proc = func_tuple;
 
-		querytree = (Query *)
-			DatumGetPointer(OidFunctionCall1(funcform->prosupport,
-											 PointerGetDatum(&req)));
+		querytree = call_support_function(funcform->prosupport, func_oid,
+										  funcform->proowner, &req,
+										  planner_lookup_provenances(root),
+										  fexpr->pidx);
 	}
 
 	/*

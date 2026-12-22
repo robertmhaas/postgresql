@@ -27,6 +27,7 @@
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
 #include "nodes/provenance.h"
+#include "nodes/supportnodes.h"
 #include "utils/builtins.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
@@ -45,6 +46,7 @@ PG_FUNCTION_INFO_V1(prov_int4_in);
 PG_FUNCTION_INFO_V1(prov_int4_out);
 PG_FUNCTION_INFO_V1(prov_int4_pl);
 PG_FUNCTION_INFO_V1(prov_int4_srf);
+PG_FUNCTION_INFO_V1(prov_support);
 PG_FUNCTION_INFO_V1(prov_event_trigger);
 PG_FUNCTION_INFO_V1(prov_trigger);
 PG_FUNCTION_INFO_V1(prov_registered_round_trip);
@@ -156,6 +158,21 @@ prov_int4_srf(PG_FUNCTION_ARGS)
 	tuplestore_putvalues(rsinfo->setResult, rsinfo->setDesc, &value, &isnull);
 
 	return (Datum) 0;
+}
+
+/*
+ * A planner support function that declines every request.  It reports only
+ * the request to simplify, which the planner makes once for each call.
+ */
+Datum
+prov_support(PG_FUNCTION_ARGS)
+{
+	Node	   *rawreq = (Node *) PG_GETARG_POINTER(0);
+
+	if (IsA(rawreq, SupportRequestSimplify))
+		report_provenance(fcinfo);
+
+	PG_RETURN_POINTER(NULL);
 }
 
 /*

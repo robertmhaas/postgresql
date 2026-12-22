@@ -2414,7 +2414,8 @@ set_dummy_rel_pathlist(RelOptInfo *rel)
  * return false.
  */
 static bool
-find_window_run_conditions(Query *subquery, AttrNumber attno,
+find_window_run_conditions(PlannerInfo *root,
+						   Query *subquery, AttrNumber attno,
 						   WindowFunc *wfunc, OpExpr *opexpr, bool wfunc_left,
 						   bool *keep_original, Bitmapset **run_cond_attrs)
 {
@@ -2469,9 +2470,10 @@ find_window_run_conditions(Query *subquery, AttrNumber attno,
 	req.window_clause = wclause;
 
 	/* call the support function */
-	res = (SupportRequestWFuncMonotonic *)
-		DatumGetPointer(OidFunctionCall1(prosupport,
-										 PointerGetDatum(&req)));
+	res = call_support_function(prosupport, wfunc->winfnoid,
+								get_func_owner(wfunc->winfnoid), &req,
+								planner_lookup_provenances(root),
+								wfunc->pidx);
 
 	/*
 	 * Nothing to do if the function is neither monotonically increasing nor
@@ -2604,7 +2606,7 @@ find_window_run_conditions(Query *subquery, AttrNumber attno,
  * will use the runCondition to stop returning tuples.
  */
 static bool
-check_and_push_window_quals(Query *subquery, Node *clause,
+check_and_push_window_quals(PlannerInfo *root, Query *subquery, Node *clause,
 							Bitmapset **run_cond_attrs)
 {
 	OpExpr	   *opexpr = (OpExpr *) clause;
@@ -2644,8 +2646,9 @@ check_and_push_window_quals(Query *subquery, Node *clause,
 		TargetEntry *tle = list_nth(subquery->targetList, var1->varattno - 1);
 		WindowFunc *wfunc = (WindowFunc *) tle->expr;
 
-		if (find_window_run_conditions(subquery, tle->resno, wfunc, opexpr,
-									   true, &keep_original, run_cond_attrs))
+		if (find_window_run_conditions(root, subquery, tle->resno, wfunc,
+									   opexpr, true, &keep_original,
+									   run_cond_attrs))
 			return keep_original;
 	}
 
@@ -2656,8 +2659,9 @@ check_and_push_window_quals(Query *subquery, Node *clause,
 		TargetEntry *tle = list_nth(subquery->targetList, var2->varattno - 1);
 		WindowFunc *wfunc = (WindowFunc *) tle->expr;
 
-		if (find_window_run_conditions(subquery, tle->resno, wfunc, opexpr,
-									   false, &keep_original, run_cond_attrs))
+		if (find_window_run_conditions(root, subquery, tle->resno, wfunc,
+									   opexpr, false, &keep_original,
+									   run_cond_attrs))
 			return keep_original;
 	}
 
@@ -2780,7 +2784,7 @@ set_subquery_pathlist(PlannerInfo *root, RelOptInfo *rel,
 					 * runCondition.
 					 */
 					if (!subquery->hasWindowFuncs ||
-						check_and_push_window_quals(subquery, clause,
+						check_and_push_window_quals(root, subquery, clause,
 													&run_cond_attrs))
 					{
 						/*
