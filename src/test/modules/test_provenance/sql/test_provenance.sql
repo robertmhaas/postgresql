@@ -1374,6 +1374,105 @@ SELECT pg_restore_extended_stats(
 	'n_distinct', '[{"attributes" : [1, -1], "ndistinct" : 2}]'::pg_ndistinct);
 
 --
+-- More of fantastic's triggers, fired by alice: one fired once per
+-- statement, one that is given transition tables, one that fires only when
+-- a certain column is updated, and one that stands in for an INSERT into
+-- fantastic's view.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_statement (a int4, b int4);
+CREATE TRIGGER fantastic_statement AFTER INSERT ON fantastic_statement
+	FOR EACH STATEMENT EXECUTE FUNCTION evil_trigger();
+CREATE TRIGGER fantastic_transition AFTER UPDATE ON fantastic_statement
+	REFERENCING OLD TABLE AS o NEW TABLE AS n
+	FOR EACH STATEMENT EXECUTE FUNCTION evil_trigger();
+CREATE TRIGGER fantastic_update_of BEFORE UPDATE OF b ON fantastic_statement
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+CREATE VIEW fantastic_instead_view AS SELECT a, b FROM fantastic_statement;
+CREATE TRIGGER fantastic_instead INSTEAD OF INSERT ON fantastic_instead_view
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+GRANT ALL ON fantastic_statement, fantastic_instead_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_statement VALUES (1, 1);
+UPDATE fantastic_statement SET a = 2;
+UPDATE fantastic_statement SET b = 2;
+INSERT INTO fantastic_instead_view VALUES (3, 3);
+RESET SESSION AUTHORIZATION;
+
+--
+-- fantastic's view casts to evil's domain.  alice reads the view with
+-- commands other than a plain SELECT.
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_ctas AS SELECT d FROM fantastic_coerce_view LIMIT 1;
+SELECT d INTO alice_into FROM fantastic_coerce_view LIMIT 1;
+CREATE MATERIALIZED VIEW alice_matview AS
+	SELECT d FROM fantastic_coerce_view LIMIT 1;
+REFRESH MATERIALIZED VIEW alice_matview;
+COPY (SELECT d FROM fantastic_coerce_view LIMIT 1) TO STDOUT;
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
+	SELECT d FROM fantastic_coerce_view LIMIT 1;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A cast of an array to an array of evil's domain checks each element.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_array_view AS
+	SELECT ARRAY[a]::evil_domain[] AS d FROM t LIMIT 1;
+GRANT SELECT ON fantastic_array_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT d FROM fantastic_array_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A child table inherits fantastic's CHECK constraint and column default.
+-- alice inserts into the child, and updates it through the parent.
+-- Then the child is given to wonderful, and alice updates it through the
+-- parent again: the chain names the child's owner, and does not say that
+-- fantastic's table is what led there.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_parent (a int4 CHECK (evil_f(a) > 0),
+	b int4 DEFAULT evil_f(13));
+CREATE TABLE fantastic_child () INHERITS (fantastic_parent);
+GRANT ALL ON fantastic_parent, fantastic_child TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_child (a) VALUES (1);
+UPDATE fantastic_parent SET a = 2;
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_child OWNER TO regress_wonderful;
+SET SESSION AUTHORIZATION regress_alice;
+UPDATE fantastic_parent SET a = 3;
+RESET SESSION AUTHORIZATION;
+
+--
+-- COPY FROM fills in fantastic's column default, and filters rows with a
+-- WHERE clause that alice wrote.
+--
+SET SESSION AUTHORIZATION regress_alice;
+COPY fantastic_default (a) FROM STDIN WHERE evil_f(a) > 0;
+21
+\.
+RESET SESSION AUTHORIZATION;
+
+--
+-- The superuser adds columns to fantastic's table, which already has a
+-- row: one of a domain type that has a default, and one of a domain type
+-- whose constraint has to be checked against the column's own default.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_added (a int4);
+INSERT INTO fantastic_added VALUES (1);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_added ADD COLUMN d evil_default_domain;
+ALTER TABLE fantastic_added ADD COLUMN e evil_domain DEFAULT 5;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

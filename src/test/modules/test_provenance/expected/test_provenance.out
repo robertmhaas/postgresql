@@ -2124,6 +2124,128 @@ NOTICE:  evil_immutable: statistics object fantastic_folded_stat (role: regress_
 (1 row)
 
 --
+-- More of fantastic's triggers, fired by alice: one fired once per
+-- statement, one that is given transition tables, one that fires only when
+-- a certain column is updated, and one that stands in for an INSERT into
+-- fantastic's view.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_statement (a int4, b int4);
+CREATE TRIGGER fantastic_statement AFTER INSERT ON fantastic_statement
+	FOR EACH STATEMENT EXECUTE FUNCTION evil_trigger();
+CREATE TRIGGER fantastic_transition AFTER UPDATE ON fantastic_statement
+	REFERENCING OLD TABLE AS o NEW TABLE AS n
+	FOR EACH STATEMENT EXECUTE FUNCTION evil_trigger();
+CREATE TRIGGER fantastic_update_of BEFORE UPDATE OF b ON fantastic_statement
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+CREATE VIEW fantastic_instead_view AS SELECT a, b FROM fantastic_statement;
+CREATE TRIGGER fantastic_instead INSTEAD OF INSERT ON fantastic_instead_view
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
+GRANT ALL ON fantastic_statement, fantastic_instead_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_statement VALUES (1, 1);
+NOTICE:  evil_trigger: trigger fantastic_statement on table fantastic_statement (role: regress_fantastic) <- session (role: regress_alice)
+UPDATE fantastic_statement SET a = 2;
+NOTICE:  evil_trigger: trigger fantastic_transition on table fantastic_statement (role: regress_fantastic) <- session (role: regress_alice)
+UPDATE fantastic_statement SET b = 2;
+NOTICE:  evil_trigger: trigger fantastic_update_of on table fantastic_statement (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_trigger: trigger fantastic_transition on table fantastic_statement (role: regress_fantastic) <- session (role: regress_alice)
+INSERT INTO fantastic_instead_view VALUES (3, 3);
+NOTICE:  evil_trigger: trigger fantastic_instead on view fantastic_instead_view (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- fantastic's view casts to evil's domain.  alice reads the view with
+-- commands other than a plain SELECT.
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_ctas AS SELECT d FROM fantastic_coerce_view LIMIT 1;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view fantastic_coerce_view (role: regress_fantastic) <- session (role: regress_alice)
+SELECT d INTO alice_into FROM fantastic_coerce_view LIMIT 1;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view fantastic_coerce_view (role: regress_fantastic) <- session (role: regress_alice)
+CREATE MATERIALIZED VIEW alice_matview AS
+	SELECT d FROM fantastic_coerce_view LIMIT 1;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view prov.fantastic_coerce_view (role: regress_fantastic) <- rule _RETURN on materialized view prov.alice_matview (role: regress_alice) <- session (role: regress_alice)
+REFRESH MATERIALIZED VIEW alice_matview;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view prov.fantastic_coerce_view (role: regress_fantastic) <- rule _RETURN on materialized view prov.alice_matview (role: regress_alice) <- session (role: regress_alice)
+COPY (SELECT d FROM fantastic_coerce_view LIMIT 1) TO STDOUT;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view fantastic_coerce_view (role: regress_fantastic) <- session (role: regress_alice)
+1
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
+	SELECT d FROM fantastic_coerce_view LIMIT 1;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view fantastic_coerce_view (role: regress_fantastic) <- session (role: regress_alice)
+                   QUERY PLAN                   
+------------------------------------------------
+ Limit (actual rows=1.00 loops=1)
+   ->  Seq Scan on t (actual rows=1.00 loops=1)
+(2 rows)
+
+RESET SESSION AUTHORIZATION;
+--
+-- A cast of an array to an array of evil's domain checks each element.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_array_view AS
+	SELECT ARRAY[a]::evil_domain[] AS d FROM t LIMIT 1;
+GRANT SELECT ON fantastic_array_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT d FROM fantastic_array_view;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view fantastic_array_view (role: regress_fantastic) <- session (role: regress_alice)
+  d  
+-----
+ {1}
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
+-- A child table inherits fantastic's CHECK constraint and column default.
+-- alice inserts into the child, and updates it through the parent.
+-- Then the child is given to wonderful, and alice updates it through the
+-- parent again: the chain names the child's owner, and does not say that
+-- fantastic's table is what led there.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_parent (a int4 CHECK (evil_f(a) > 0),
+	b int4 DEFAULT evil_f(13));
+CREATE TABLE fantastic_child () INHERITS (fantastic_parent);
+GRANT ALL ON fantastic_parent, fantastic_child TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_child (a) VALUES (1);
+NOTICE:  evil_f: default value for column b of table fantastic_child (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_fantastic) <- session (role: regress_alice)
+UPDATE fantastic_parent SET a = 2;
+NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_child OWNER TO regress_wonderful;
+SET SESSION AUTHORIZATION regress_alice;
+UPDATE fantastic_parent SET a = 3;
+NOTICE:  evil_f: constraint fantastic_parent_a_check on table fantastic_child (role: regress_wonderful) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- COPY FROM fills in fantastic's column default, and filters rows with a
+-- WHERE clause that alice wrote.
+--
+SET SESSION AUTHORIZATION regress_alice;
+COPY fantastic_default (a) FROM STDIN WHERE evil_f(a) > 0;
+NOTICE:  evil_f: default value for column b of table fantastic_default (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- The superuser adds columns to fantastic's table, which already has a
+-- row: one of a domain type that has a default, and one of a domain type
+-- whose constraint has to be checked against the column's own default.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_added (a int4);
+INSERT INTO fantastic_added VALUES (1);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_added ADD COLUMN d evil_default_domain;
+NOTICE:  evil_f: type evil_default_domain (role: regress_evil) <- session (bootstrap superuser)
+ALTER TABLE fantastic_added ADD COLUMN e evil_domain DEFAULT 5;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- default value for column e of table fantastic_added (role: regress_fantastic) <- session (bootstrap superuser)
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -2144,7 +2266,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 144 other objects
+NOTICE:  drop cascades to 153 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2245,6 +2367,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 44 other objects (see server log for list)
+and 53 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
