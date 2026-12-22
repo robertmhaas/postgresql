@@ -443,8 +443,6 @@ RESET SESSION AUTHORIZATION;
 -- fantastic's tables, with a column default, a CHECK constraint and an
 -- expression index
 --
--- PROVENANCE-TODO: the index expression is missing from its chain.
---
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_default (a int4, b int4 DEFAULT evil_f(7));
 CREATE TABLE fantastic_check (a int4 CHECK (evil_f(a) > 0));
@@ -552,6 +550,8 @@ DROP EVENT TRIGGER regress_prov_start, regress_prov_rewrite, regress_prov_drop;
 -- as alice's query runs.  wonderful's PL/pgSQL function returns a domain over
 -- a composite type, and is called by alice and then through fantastic's
 -- view.  JSON_VALUE checks the constraint because of the RETURNING clause.
+-- A cast to the domain in fantastic's view checks the constraint on account
+-- of the view.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE DOMAIN evil_domain AS int4 CHECK (evil_f(VALUE) > 0);
@@ -601,7 +601,8 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE VIEW fantastic_domain_view AS
 	SELECT wonderful_plpgsql_domain(a) FROM t;
-GRANT SELECT ON fantastic_domain_view TO regress_alice;
+CREATE VIEW fantastic_coerce_view AS SELECT a::evil_domain AS d FROM t;
+GRANT SELECT ON fantastic_domain_view, fantastic_coerce_view TO regress_alice;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT wonderful_plpgsql_domain(5);
@@ -616,6 +617,13 @@ NOTICE:  evil_f: constraint evil_composite_domain_check (role: regress_evil) <- 
  wonderful_plpgsql_domain 
 --------------------------
  (1)
+(1 row)
+
+SELECT * FROM fantastic_coerce_view;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view fantastic_coerce_view (role: regress_fantastic) <- session (role: regress_alice)
+ d 
+---
+ 1
 (1 row)
 
 RESET SESSION AUTHORIZATION;
@@ -1646,6 +1654,44 @@ LINE 1: INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- partitioning (bootstrap superuser) <- partition key of fantastic_listed_evil_int (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- Maintenance commands evaluate an index's expressions.  Here the superuser
+-- runs them on fantastic's table, and the chain is the index's expressions,
+-- on top of the command.
+--
+REINDEX TABLE fantastic_index;
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+SET enable_indexscan = off;
+CLUSTER fantastic_index USING fantastic_index_evil_immutable_idx;
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+RESET enable_indexscan;
+VACUUM FULL fantastic_index;
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+ANALYZE fantastic_index;
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+CREATE INDEX CONCURRENTLY fantastic_index_concurrently
+	ON fantastic_index (evil_immutable(a + 1));
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_concurrently (role: regress_fantastic) <- session (bootstrap superuser)
+--
+-- An exclusion constraint looks for conflicting rows with an operator from
+-- the index's operator class, on the executor's own account.
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_excluded (v evil_int, EXCLUDE USING btree (v WITH =));
+INSERT INTO alice_excluded VALUES ('1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO alice_excluded VALUES ('1');
+                                           ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
+INSERT INTO alice_excluded VALUES ('2');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO alice_excluded VALUES ('2');
+                                           ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser)
+RESET SESSION AUTHORIZATION;
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -1666,7 +1712,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 117 other objects
+NOTICE:  drop cascades to 119 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1718,6 +1764,7 @@ drop cascades to type alice_plain
 drop cascades to type evil_composite_domain
 drop cascades to function wonderful_plpgsql_domain(integer)
 drop cascades to view fantastic_domain_view
+drop cascades to view fantastic_coerce_view
 drop cascades to function evil_int_out(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
@@ -1766,7 +1813,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-drop cascades to operator =!=(integer,integer)
-and 17 other objects (see server log for list)
+and 19 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

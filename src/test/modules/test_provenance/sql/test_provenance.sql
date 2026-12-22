@@ -312,8 +312,6 @@ RESET SESSION AUTHORIZATION;
 -- fantastic's tables, with a column default, a CHECK constraint and an
 -- expression index
 --
--- PROVENANCE-TODO: the index expression is missing from its chain.
---
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_default (a int4, b int4 DEFAULT evil_f(7));
 CREATE TABLE fantastic_check (a int4 CHECK (evil_f(a) > 0));
@@ -412,6 +410,8 @@ DROP EVENT TRIGGER regress_prov_start, regress_prov_rewrite, regress_prov_drop;
 -- as alice's query runs.  wonderful's PL/pgSQL function returns a domain over
 -- a composite type, and is called by alice and then through fantastic's
 -- view.  JSON_VALUE checks the constraint because of the RETURNING clause.
+-- A cast to the domain in fantastic's view checks the constraint on account
+-- of the view.
 --
 SET SESSION AUTHORIZATION regress_evil;
 CREATE DOMAIN evil_domain AS int4 CHECK (evil_f(VALUE) > 0);
@@ -437,12 +437,14 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE VIEW fantastic_domain_view AS
 	SELECT wonderful_plpgsql_domain(a) FROM t;
-GRANT SELECT ON fantastic_domain_view TO regress_alice;
+CREATE VIEW fantastic_coerce_view AS SELECT a::evil_domain AS d FROM t;
+GRANT SELECT ON fantastic_domain_view, fantastic_coerce_view TO regress_alice;
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 SELECT wonderful_plpgsql_domain(5);
 SELECT * FROM fantastic_domain_view;
+SELECT * FROM fantastic_coerce_view;
 RESET SESSION AUTHORIZATION;
 
 --
@@ -1057,6 +1059,30 @@ INSERT INTO fantastic_parted_evil_int VALUES ('1');
 INSERT INTO fantastic_evil_int1 VALUES ('2');
 INSERT INTO fantastic_listed_evil_int VALUES ('1');
 INSERT INTO fantastic_listed_evil_int1 VALUES ('2');
+RESET SESSION AUTHORIZATION;
+
+--
+-- Maintenance commands evaluate an index's expressions.  Here the superuser
+-- runs them on fantastic's table, and the chain is the index's expressions,
+-- on top of the command.
+--
+REINDEX TABLE fantastic_index;
+SET enable_indexscan = off;
+CLUSTER fantastic_index USING fantastic_index_evil_immutable_idx;
+RESET enable_indexscan;
+VACUUM FULL fantastic_index;
+ANALYZE fantastic_index;
+CREATE INDEX CONCURRENTLY fantastic_index_concurrently
+	ON fantastic_index (evil_immutable(a + 1));
+
+--
+-- An exclusion constraint looks for conflicting rows with an operator from
+-- the index's operator class, on the executor's own account.
+--
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_excluded (v evil_int, EXCLUDE USING btree (v WITH =));
+INSERT INTO alice_excluded VALUES ('1');
+INSERT INTO alice_excluded VALUES ('2');
 RESET SESSION AUTHORIZATION;
 
 --
