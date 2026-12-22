@@ -41,9 +41,15 @@
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
+static bool domain_check_constraint(DomainConstraintState *con,
+									ExprContext *econtext, bool per_check,
+									Provenances *provenances,
+									ProvenanceIndex pidx);
 static bool domain_check_internal(Datum value, bool isnull, Oid domainType,
 								  void **extra, MemoryContext mcxt,
-								  Node *escontext);
+								  Node *escontext,
+								  Provenances *provenances,
+								  ProvenanceIndex pidx);
 
 /*
  * structure to cache state across multiple calls
@@ -74,17 +80,17 @@ typedef struct DomainIOData
  * the old struct for the duration of the query.
  *
  * fcinfo is the call to domain_in or domain_recv that we are setting up
- * for, or NULL if there isn't one.
+ * for, or NULL if there isn't one.  In that case provenances and pidx say
+ * what led to the check that we are setting up for, if our caller was told.
  */
 static DomainIOData *
 domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt,
-				   FunctionCallInfo fcinfo)
+				   FunctionCallInfo fcinfo,
+				   Provenances *provenances, ProvenanceIndex pidx)
 {
 	DomainIOData *my_extra;
 	TypeCacheEntry *typentry;
 	Oid			baseType;
-	Provenances *provenances = NULL;
-	ProvenanceIndex pidx = 0;
 
 	my_extra = (DomainIOData *) MemoryContextAlloc(mcxt, sizeof(DomainIOData));
 
@@ -122,12 +128,13 @@ domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt,
 		fmgr_info_cxt_type_input(my_extra->typiofunc, &my_extra->proc, mcxt);
 
 	/*
-	 * The constraints are checked because our caller was called, so their
-	 * provenance chains continue through that function to whatever led to the
-	 * call.
+	 * If we are setting up for domain_in or domain_recv, the constraints are
+	 * checked because that function was called, so their provenance chains
+	 * continue through it to whatever led to the call.  That stays the same
+	 * for as long as this state does, since both belong to the FmgrInfo.
 	 *
-	 * PROVENANCE-TODO: We have nothing to go on when there is no such call,
-	 * or when whoever made it did not say why.
+	 * Otherwise, what we were given serves to set up, and
+	 * domain_check_input() is told again at each check.
 	 */
 	if (fcinfo != NULL && fcinfo->flinfo->fn_provenances != NULL)
 	{
@@ -163,13 +170,32 @@ domain_state_setup(Oid domainType, bool binary, MemoryContext mcxt,
  * If escontext points to an ErrorSaveContext, any failures are reported
  * there, otherwise they are ereport'ed.  Note that we do not attempt to do
  * soft reporting of errors raised during execution of CHECK constraints.
+ *
+ * provenances and pidx say what led to this check.  They are NULL and 0 if
+ * that is the same for every check made with my_extra, or isn't known.
+ * Otherwise my_extra may outlive the chain it was set up with and be used on
+ * behalf of something else, so we make each constraint's provenance chain
+ * continue with the one we are given for the duration of the check.  That
+ * leaves pointers to our caller's provenances behind if we exit by an error,
+ * but the next check replaces them before anything can look.
  */
 static void
 domain_check_input(Datum value, bool isnull, DomainIOData *my_extra,
-				   Node *escontext)
+				   Node *escontext,
+				   Provenances *provenances, ProvenanceIndex pidx)
 {
 	ExprContext *econtext = my_extra->econtext;
+	DomainConstraintRef *ref = &my_extra->constraint_ref;
+	bool		per_check;
 	ListCell   *l;
+
+	/* Constraints set up with no chain have provenances that aren't ours. */
+	per_check = (provenances != NULL && ref->provenances != NULL);
+	if (per_check)
+	{
+		ref->provenances = provenances;
+		ref->pidx = pidx;
+	}
 
 	/* Make sure we have up-to-date constraints */
 	UpdateDomainConstraintRef(&my_extra->constraint_ref);
@@ -219,7 +245,8 @@ domain_check_input(Datum value, bool isnull, DomainIOData *my_extra,
 												   my_extra->constraint_ref.tcache->typlen);
 					econtext->domainValue_isNull = isnull;
 
-					if (!ExecCheck(con->check_exprstate, econtext))
+					if (!domain_check_constraint(con, econtext, per_check,
+												 provenances, pidx))
 					{
 						errsave(escontext,
 								(errcode(ERRCODE_CHECK_VIOLATION),
@@ -249,6 +276,39 @@ fail:
 		ReScanExprContext(econtext);
 }
 
+
+/*
+ * domain_check_constraint - evaluate one CHECK constraint
+ *
+ * If per_check, the constraint's provenance chain continues with the one
+ * given while we evaluate it.  What was there before is put back afterward,
+ * in case we are being called recursively.
+ */
+static bool
+domain_check_constraint(DomainConstraintState *con, ExprContext *econtext,
+						bool per_check,
+						Provenances *provenances, ProvenanceIndex pidx)
+{
+	Provenances *check_provenances = con->check_provenances;
+	Provenances *save_parent;
+	ProvenanceIndex save_parent_index;
+	bool		result;
+
+	if (!per_check || check_provenances == NULL)
+		return ExecCheck(con->check_exprstate, econtext);
+
+	save_parent = check_provenances->parent;
+	save_parent_index = check_provenances->parent_index;
+	check_provenances->parent = provenances;
+	check_provenances->parent_index = pidx;
+
+	result = ExecCheck(con->check_exprstate, econtext);
+
+	check_provenances->parent = save_parent;
+	check_provenances->parent_index = save_parent_index;
+
+	return result;
+}
 
 /*
  * domain_in		- input routine for any domain type.
@@ -284,7 +344,8 @@ domain_in(PG_FUNCTION_ARGS)
 	if (my_extra == NULL || my_extra->domain_type != domainType)
 	{
 		my_extra = domain_state_setup(domainType, false,
-									  fcinfo->flinfo->fn_mcxt, fcinfo);
+									  fcinfo->flinfo->fn_mcxt, fcinfo,
+									  NULL, 0);
 		fcinfo->flinfo->fn_extra = my_extra;
 	}
 
@@ -302,7 +363,8 @@ domain_in(PG_FUNCTION_ARGS)
 	/*
 	 * Do the necessary checks to ensure it's a valid domain value.
 	 */
-	domain_check_input(value, (string == NULL), my_extra, escontext);
+	domain_check_input(value, (string == NULL), my_extra, escontext,
+					   NULL, 0);
 
 	if (string == NULL)
 		PG_RETURN_NULL();
@@ -343,7 +405,8 @@ domain_recv(PG_FUNCTION_ARGS)
 	if (my_extra == NULL || my_extra->domain_type != domainType)
 	{
 		my_extra = domain_state_setup(domainType, true,
-									  fcinfo->flinfo->fn_mcxt, fcinfo);
+									  fcinfo->flinfo->fn_mcxt, fcinfo,
+									  NULL, 0);
 		fcinfo->flinfo->fn_extra = my_extra;
 	}
 
@@ -358,7 +421,7 @@ domain_recv(PG_FUNCTION_ARGS)
 	/*
 	 * Do the necessary checks to ensure it's a valid domain value.
 	 */
-	domain_check_input(value, (buf == NULL), my_extra, NULL);
+	domain_check_input(value, (buf == NULL), my_extra, NULL, NULL, 0);
 
 	if (buf == NULL)
 		PG_RETURN_NULL();
@@ -371,23 +434,29 @@ domain_recv(PG_FUNCTION_ARGS)
  * domain.  extra and mcxt can be passed if they are available from,
  * say, a FmgrInfo structure, or they can be NULL, in which case the
  * setup is repeated for each call.
+ *
+ * provenances and pidx say what led to this check, which need not be the
+ * same thing each time even if extra is.  They need only last for the
+ * duration of the call.
  */
 void
 domain_check(Datum value, bool isnull, Oid domainType,
-			 void **extra, MemoryContext mcxt)
+			 void **extra, MemoryContext mcxt,
+			 Provenances *provenances, ProvenanceIndex pidx)
 {
 	(void) domain_check_internal(value, isnull, domainType, extra, mcxt,
-								 NULL);
+								 NULL, provenances, pidx);
 }
 
 /* Error-safe variant of domain_check(). */
 bool
 domain_check_safe(Datum value, bool isnull, Oid domainType,
 				  void **extra, MemoryContext mcxt,
-				  Node *escontext)
+				  Node *escontext,
+				  Provenances *provenances, ProvenanceIndex pidx)
 {
 	return domain_check_internal(value, isnull, domainType, extra, mcxt,
-								 escontext);
+								 escontext, provenances, pidx);
 }
 
 /*
@@ -400,7 +469,8 @@ domain_check_safe(Datum value, bool isnull, Oid domainType,
 static bool
 domain_check_internal(Datum value, bool isnull, Oid domainType,
 					  void **extra, MemoryContext mcxt,
-					  Node *escontext)
+					  Node *escontext,
+					  Provenances *provenances, ProvenanceIndex pidx)
 {
 	DomainIOData *my_extra = NULL;
 
@@ -416,7 +486,8 @@ domain_check_internal(Datum value, bool isnull, Oid domainType,
 		my_extra = (DomainIOData *) *extra;
 	if (my_extra == NULL || my_extra->domain_type != domainType)
 	{
-		my_extra = domain_state_setup(domainType, true, mcxt, NULL);
+		my_extra = domain_state_setup(domainType, true, mcxt, NULL,
+									  provenances, pidx);
 		if (extra)
 			*extra = my_extra;
 	}
@@ -424,7 +495,7 @@ domain_check_internal(Datum value, bool isnull, Oid domainType,
 	/*
 	 * Do the necessary checks to ensure it's a valid domain value.
 	 */
-	domain_check_input(value, isnull, my_extra, escontext);
+	domain_check_input(value, isnull, my_extra, escontext, provenances, pidx);
 
 	return !SOFT_ERROR_OCCURRED(escontext);
 }

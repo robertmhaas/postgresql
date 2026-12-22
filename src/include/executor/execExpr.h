@@ -770,8 +770,11 @@ typedef struct ExprEvalStep
 			bool		exists_coerce;
 			bool		exists_cast_to_int;
 			bool		exists_check_domain;
+			/* what led to the coercion: an index into provenances */
+			ProvenanceIndex pidx;
 			void	   *json_coercion_cache;
 			ErrorSaveContext *escontext;
+			Provenances *provenances;
 		}			jsonexpr_coercion;
 	}			d;
 } ExprEvalStep;

@@ -5219,7 +5219,9 @@ ExecEvalJsonCoercion(ExprState *state, ExprEvalStep *op,
 								   op->d.jsonexpr_coercion.targettype,
 								   &op->d.jsonexpr_coercion.json_coercion_cache,
 								   econtext->ecxt_per_query_memory,
-								   (Node *) escontext))
+								   (Node *) escontext,
+								   op->d.jsonexpr_coercion.provenances,
+								   op->d.jsonexpr_coercion.pidx))
 			{
 				*op->resnull = true;
 				*op->resvalue = (Datum) 0;
@@ -5242,7 +5244,9 @@ ExecEvalJsonCoercion(ExprState *state, ExprEvalStep *op,
 									   econtext->ecxt_per_query_memory,
 									   op->resnull,
 									   op->d.jsonexpr_coercion.omit_quotes,
-									   (Node *) escontext);
+									   (Node *) escontext,
+									   op->d.jsonexpr_coercion.provenances,
+									   op->d.jsonexpr_coercion.pidx);
 }
 
 static char *

@@ -749,6 +749,12 @@ pltcl_handler(PG_FUNCTION_ARGS, bool pltrusted)
 	memset(&current_call_state, 0, sizeof(current_call_state));
 
 	/*
+	 * These must outlast our SPI connection, since returning a result can
+	 * come after SPI_finish and can involve checking a domain's constraints.
+	 */
+	current_call_state.provenances = InitProvenancesForFunctionCall(fcinfo);
+
+	/*
 	 * Ensure that static pointer is saved/restored properly
 	 */
 	save_call_state = pltcl_current_call_state;
@@ -828,7 +834,6 @@ pltcl_func_handler(PG_FUNCTION_ARGS, pltcl_call_state *call_state,
 									 false, pltrusted);
 
 	call_state->prodesc = prodesc;
-	call_state->provenances = InitProvenancesForFunctionCall(fcinfo);
 	prodesc->fn_refcount++;
 
 	interp = prodesc->interp_desc->interp;
@@ -1098,7 +1103,6 @@ pltcl_trigger_handler(PG_FUNCTION_ARGS, pltcl_call_state *call_state,
 									 pltrusted);
 
 	call_state->prodesc = prodesc;
-	call_state->provenances = InitProvenancesForFunctionCall(fcinfo);
 	prodesc->fn_refcount++;
 
 	interp = prodesc->interp_desc->interp;
@@ -1341,7 +1345,6 @@ pltcl_event_trigger_handler(PG_FUNCTION_ARGS, pltcl_call_state *call_state,
 									 InvalidOid, true, pltrusted);
 
 	call_state->prodesc = prodesc;
-	call_state->provenances = InitProvenancesForFunctionCall(fcinfo);
 	prodesc->fn_refcount++;
 
 	interp = prodesc->interp_desc->interp;
@@ -3389,7 +3392,8 @@ pltcl_build_tuple_result(Tcl_Interp *interp, Tcl_Obj **kvObjv, int kvObjc,
 		domain_check(HeapTupleGetDatum(tuple), false,
 					 call_state->prodesc->result_typid,
 					 &call_state->prodesc->domain_info,
-					 call_state->prodesc->fn_cxt);
+					 call_state->prodesc->fn_cxt,
+					 call_state->provenances, 0);
 
 	return tuple;
 }

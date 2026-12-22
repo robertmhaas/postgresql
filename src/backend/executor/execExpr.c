@@ -118,6 +118,8 @@ static void ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 static void ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
 								 ErrorSaveContext *escontext, bool omit_quotes,
 								 bool exists_coerce,
+								 Provenances *provenances,
+								 ProvenanceIndex pidx,
 								 Datum *resv, bool *resnull);
 
 
@@ -4993,6 +4995,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		ExecInitJsonCoercion(state, jsexpr->returning, escontext,
 							 jsexpr->omit_quotes,
 							 jsexpr->op == JSON_EXISTS_OP,
+							 provenances, jsexpr->pidx,
 							 resv, resnull);
 	}
 	else if (jsexpr->use_io_coercion)
@@ -5088,6 +5091,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		if (jsexpr->on_error->coerce)
 			ExecInitJsonCoercion(state, jsexpr->returning, escontext,
 								 jsexpr->omit_quotes, false,
+								 provenances, jsexpr->pidx,
 								 resv, resnull);
 
 		/*
@@ -5151,6 +5155,7 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		if (jsexpr->on_empty->coerce)
 			ExecInitJsonCoercion(state, jsexpr->returning, escontext,
 								 jsexpr->omit_quotes, false,
+								 provenances, jsexpr->pidx,
 								 resv, resnull);
 
 		/*
@@ -5183,11 +5188,15 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 /*
  * Initialize a EEOP_JSONEXPR_COERCION step to coerce the value given in resv
  * to the given RETURNING type.
+ *
+ * provenances and pidx say what led to the coercion.  Like a FmgrInfo, the
+ * step points to the provenances without owning them.
  */
 static void
 ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
 					 ErrorSaveContext *escontext, bool omit_quotes,
 					 bool exists_coerce,
+					 Provenances *provenances, ProvenanceIndex pidx,
 					 Datum *resv, bool *resnull)
 {
 	ExprEvalStep scratch = {0};
@@ -5200,6 +5209,8 @@ ExecInitJsonCoercion(ExprState *state, JsonReturning *returning,
 	scratch.d.jsonexpr_coercion.targettypmod = returning->typmod;
 	scratch.d.jsonexpr_coercion.json_coercion_cache = NULL;
 	scratch.d.jsonexpr_coercion.escontext = escontext;
+	scratch.d.jsonexpr_coercion.provenances = provenances;
+	scratch.d.jsonexpr_coercion.pidx = pidx;
 	scratch.d.jsonexpr_coercion.omit_quotes = omit_quotes;
 	scratch.d.jsonexpr_coercion.exists_coerce = exists_coerce;
 	scratch.d.jsonexpr_coercion.exists_cast_to_int = exists_coerce &&

@@ -96,6 +96,8 @@ extern Datum json_populate_type(Datum json_val, Oid json_type,
 								void **cache, MemoryContext mcxt,
 								bool *isnull,
 								bool omit_quotes,
-								Node *escontext);
+								Node *escontext,
+								Provenances *provenances,
+								ProvenanceIndex pidx);
 
 #endif

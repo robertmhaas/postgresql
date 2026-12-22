@@ -1356,10 +1356,14 @@ expanded_record_set_fields(ExpandedRecordHeader *erh,
 		/* We run domain_check in a short-lived context to limit cruft */
 		MemoryContextSwitchTo(get_short_term_cxt(erh));
 
+		/*
+		 * PROVENANCE-TODO: Here and below, whoever is changing the record
+		 * needs to tell us what led to that, so that we can pass it on.
+		 */
 		domain_check(ExpandedRecordGetRODatum(erh), false,
 					 erh->er_decltypeid,
 					 &erh->er_domaininfo,
-					 erh->hdr.eoh_context);
+					 erh->hdr.eoh_context, NULL, 0);
 	}
 
 	MemoryContextSwitchTo(oldcxt);
@@ -1561,7 +1565,7 @@ check_domain_for_new_field(ExpandedRecordHeader *erh, int fnumber,
 	domain_check(ExpandedRecordGetRODatum(dummy_erh), false,
 				 erh->er_decltypeid,
 				 &erh->er_domaininfo,
-				 erh->hdr.eoh_context);
+				 erh->hdr.eoh_context, NULL, 0);
 
 	MemoryContextSwitchTo(oldcxt);
 
@@ -1587,7 +1591,7 @@ check_domain_for_new_tuple(ExpandedRecordHeader *erh, HeapTuple tuple)
 		domain_check((Datum) 0, true,
 					 erh->er_decltypeid,
 					 &erh->er_domaininfo,
-					 erh->hdr.eoh_context);
+					 erh->hdr.eoh_context, NULL, 0);
 
 		MemoryContextSwitchTo(oldcxt);
 
@@ -1624,7 +1628,7 @@ check_domain_for_new_tuple(ExpandedRecordHeader *erh, HeapTuple tuple)
 	domain_check(ExpandedRecordGetRODatum(dummy_erh), false,
 				 erh->er_decltypeid,
 				 &erh->er_domaininfo,
-				 erh->hdr.eoh_context);
+				 erh->hdr.eoh_context, NULL, 0);
 
 	MemoryContextSwitchTo(oldcxt);
 

@@ -1139,7 +1139,8 @@ PLyObject_ToDomain(PLyObToDatum *arg, PyObject *plrv,
 
 	result = base->func(base, plrv, isnull, inarray);
 	domain_check(result, *isnull, arg->typoid,
-				 &arg->domain.domain_info, arg->mcxt);
+				 &arg->domain.domain_info, arg->mcxt,
+				 PLy_current_execution_context()->provenances, 0);
 	return result;
 }
 

@@ -147,10 +147,17 @@ plpython3_call_handler(PG_FUNCTION_ARGS)
 	Datum		retval;
 	PLyExecutionContext *exec_ctx;
 	ErrorContextCallback plerrcontext;
+	Provenances *provenances;
 
 	nonatomic = fcinfo->context &&
 		IsA(fcinfo->context, CallContext) &&
 		!castNode(CallContext, fcinfo->context)->atomic;
+
+	/*
+	 * These must outlast our SPI connection, since converting the result
+	 * comes after SPI_finish and can involve checking a domain's constraints.
+	 */
+	provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	/* Note: SPI_finish() happens in plpy_exec.c, which is dubious design */
 	SPI_connect_ext(nonatomic ? SPI_OPT_NONATOMIC : 0);
@@ -161,6 +168,7 @@ plpython3_call_handler(PG_FUNCTION_ARGS)
 	 * here and the PG_TRY.
 	 */
 	exec_ctx = PLy_push_execution_context(!nonatomic);
+	exec_ctx->provenances = provenances;
 
 	PG_TRY();
 	{
@@ -177,8 +185,6 @@ plpython3_call_handler(PG_FUNCTION_ARGS)
 		plerrcontext.arg = exec_ctx;
 		plerrcontext.previous = error_context_stack;
 		error_context_stack = &plerrcontext;
-
-		exec_ctx->provenances = InitProvenancesForFunctionCall(fcinfo);
 
 		if (CALLED_AS_TRIGGER(fcinfo))
 		{

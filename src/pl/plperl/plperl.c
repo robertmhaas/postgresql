@@ -1411,7 +1411,8 @@ plperl_sv_to_datum(SV *sv, Oid typid, int32 typmod,
 			ret = plperl_hash_to_datum(sv, td);
 
 			if (isdomain)
-				domain_check(ret, false, typid, NULL, NULL);
+				domain_check(ret, false, typid, NULL, NULL,
+							 current_call_data->provenances, 0);
 
 			/* Release on the result of get_call_result_type is harmless */
 			ReleaseTupleDesc(td);
@@ -1899,6 +1900,12 @@ plperl_call_handler(PG_FUNCTION_ARGS)
 	/* Initialize current-call status record */
 	MemSet(&this_call_data, 0, sizeof(this_call_data));
 	this_call_data.fcinfo = fcinfo;
+
+	/*
+	 * These must outlast our SPI connection, since converting the result
+	 * comes after SPI_finish and can involve checking a domain's constraints.
+	 */
+	this_call_data.provenances = InitProvenancesForFunctionCall(fcinfo);
 
 	PG_TRY();
 	{
@@ -2456,7 +2463,6 @@ plperl_func_handler(PG_FUNCTION_ARGS)
 
 	prodesc = compile_plperl_function(fcinfo->flinfo->fn_oid, false, false);
 	current_call_data->prodesc = prodesc;
-	current_call_data->provenances = InitProvenancesForFunctionCall(fcinfo);
 	increment_prodesc_refcount(prodesc);
 
 	/* Set a callback for error reporting */
@@ -2580,7 +2586,6 @@ plperl_trigger_handler(PG_FUNCTION_ARGS)
 	/* Find or compile the function */
 	prodesc = compile_plperl_function(fcinfo->flinfo->fn_oid, true, false);
 	current_call_data->prodesc = prodesc;
-	current_call_data->provenances = InitProvenancesForFunctionCall(fcinfo);
 	increment_prodesc_refcount(prodesc);
 
 	/* Set a callback for error reporting */
@@ -2683,7 +2688,6 @@ plperl_event_trigger_handler(PG_FUNCTION_ARGS)
 	/* Find or compile the function */
 	prodesc = compile_plperl_function(fcinfo->flinfo->fn_oid, false, true);
 	current_call_data->prodesc = prodesc;
-	current_call_data->provenances = InitProvenancesForFunctionCall(fcinfo);
 	increment_prodesc_refcount(prodesc);
 
 	/* Set a callback for error reporting */
@@ -3425,7 +3429,8 @@ plperl_return_next_internal(SV *sv)
 			domain_check(HeapTupleGetDatum(tuple), false,
 						 current_call_data->cdomain_oid,
 						 &current_call_data->cdomain_info,
-						 rsi->econtext->ecxt_per_query_memory);
+						 rsi->econtext->ecxt_per_query_memory,
+						 current_call_data->provenances, 0);
 
 		tuplestore_puttuple(current_call_data->tuple_store, tuple);
 	}

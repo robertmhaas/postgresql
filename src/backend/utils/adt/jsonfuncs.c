@@ -242,6 +242,7 @@ typedef struct PopulateRecordCache
 	Oid			argtype;		/* declared type of the record argument */
 	ColumnIOData c;				/* metadata cache for populate_composite() */
 	MemoryContext fn_mcxt;		/* where this is stored */
+	Provenances *provenances;	/* for what the function call does */
 } PopulateRecordCache;
 
 /* per-call state for populate_recordset */
@@ -270,6 +271,8 @@ typedef struct PopulateArrayContext
 	int		   *sizes;			/* current dimension counters */
 	int			ndims;			/* number of dimensions */
 	Node	   *escontext;		/* For soft-error handling */
+	Provenances *provenances;	/* what led to this */
+	ProvenanceIndex pidx;
 } PopulateArrayContext;
 
 /* state for populate_array_json() */
@@ -439,7 +442,10 @@ static Datum populate_record_worker(FunctionCallInfo fcinfo, const char *funcnam
 /* helper functions for populate_record[set] */
 static HeapTupleHeader populate_record(TupleDesc tupdesc, RecordIOData **record_p,
 									   HeapTupleHeader defaultval, MemoryContext mcxt,
-									   JsObject *obj, Node *escontext);
+									   JsObject *obj, Node *escontext,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
+static Provenances *populate_record_provenances(FunctionCallInfo fcinfo);
 static void get_record_type_from_argument(FunctionCallInfo fcinfo,
 										  const char *funcname,
 										  PopulateRecordCache *cache);
@@ -450,7 +456,9 @@ static bool JsValueToJsObject(JsValue *jsv, JsObject *jso, Node *escontext);
 static Datum populate_composite(CompositeIOData *io, Oid typid,
 								const char *colname, MemoryContext mcxt,
 								HeapTupleHeader defaultval, JsValue *jsv, bool *isnull,
-								Node *escontext);
+								Node *escontext,
+								Provenances *provenances,
+								ProvenanceIndex pidx);
 static Datum populate_scalar(ScalarIOData *io, Oid typid, int32 typmod, JsValue *jsv,
 							 bool *isnull, Node *escontext, bool omit_quotes);
 static void prepare_column_cache(ColumnIOData *column, Oid typid, int32 typmod,
@@ -458,7 +466,9 @@ static void prepare_column_cache(ColumnIOData *column, Oid typid, int32 typmod,
 static Datum populate_record_field(ColumnIOData *col, Oid typid, int32 typmod,
 								   const char *colname, MemoryContext mcxt, Datum defaultval,
 								   JsValue *jsv, bool *isnull, Node *escontext,
-								   bool omit_scalar_quotes);
+								   bool omit_scalar_quotes,
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 static RecordIOData *allocate_record_info(MemoryContext mcxt, int ncolumns);
 static bool JsObjectGetField(JsObject *obj, char *field, JsValue *jsv);
 static void populate_recordset_record(PopulateRecordsetState *state, JsObject *obj);
@@ -472,10 +482,12 @@ static bool populate_array_element(PopulateArrayContext *ctx, int ndim, JsValue 
 static Datum populate_array(ArrayIOData *aio, const char *colname,
 							MemoryContext mcxt, JsValue *jsv,
 							bool *isnull,
-							Node *escontext);
+							Node *escontext,
+							Provenances *provenances, ProvenanceIndex pidx);
 static Datum populate_domain(DomainIOData *io, Oid typid, const char *colname,
 							 MemoryContext mcxt, JsValue *jsv, bool *isnull,
-							 Node *escontext, bool omit_quotes);
+							 Node *escontext, bool omit_quotes,
+							 Provenances *provenances, ProvenanceIndex pidx);
 
 /* functions supporting jsonb_delete, jsonb_set and jsonb_concat */
 static void IteratorConcat(JsonbIterator **it1, JsonbIterator **it2,
@@ -2626,7 +2638,7 @@ populate_array_element(PopulateArrayContext *ctx, int ndim, JsValue *jsv)
 									ctx->aio->element_typmod,
 									NULL, ctx->mcxt, PointerGetDatum(NULL),
 									jsv, &element_isnull, ctx->escontext,
-									false);
+									false, ctx->provenances, ctx->pidx);
 	/* Nothing to do on an error. */
 	if (SOFT_ERROR_OCCURRED(ctx->escontext))
 		return false;
@@ -2917,7 +2929,9 @@ populate_array(ArrayIOData *aio,
 			   MemoryContext mcxt,
 			   JsValue *jsv,
 			   bool *isnull,
-			   Node *escontext)
+			   Node *escontext,
+			   Provenances *provenances,
+			   ProvenanceIndex pidx)
 {
 	PopulateArrayContext ctx;
 	Datum		result;
@@ -2933,6 +2947,8 @@ populate_array(ArrayIOData *aio,
 	ctx.dims = NULL;
 	ctx.sizes = NULL;
 	ctx.escontext = escontext;
+	ctx.provenances = provenances;
+	ctx.pidx = pidx;
 
 	if (jsv->is_json)
 	{
@@ -3062,7 +3078,9 @@ populate_composite(CompositeIOData *io,
 				   HeapTupleHeader defaultval,
 				   JsValue *jsv,
 				   bool *isnull,
-				   Node *escontext)
+				   Node *escontext,
+				   Provenances *provenances,
+				   ProvenanceIndex pidx)
 {
 	Datum		result;
 
@@ -3085,7 +3103,8 @@ populate_composite(CompositeIOData *io,
 
 		/* populate resulting record tuple */
 		tuple = populate_record(io->tupdesc, &io->record_io,
-								defaultval, mcxt, &jso, escontext);
+								defaultval, mcxt, &jso, escontext,
+								provenances, pidx);
 
 		if (SOFT_ERROR_OCCURRED(escontext))
 		{
@@ -3105,7 +3124,7 @@ populate_composite(CompositeIOData *io,
 	if (typid != io->base_typid && typid != RECORDOID)
 	{
 		if (!domain_check_safe(result, *isnull, typid, &io->domain_info, mcxt,
-							   escontext))
+							   escontext, provenances, pidx))
 		{
 			*isnull = true;
 			return (Datum) 0;
@@ -3221,7 +3240,9 @@ populate_domain(DomainIOData *io,
 				JsValue *jsv,
 				bool *isnull,
 				Node *escontext,
-				bool omit_quotes)
+				bool omit_quotes,
+				Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	Datum		res;
 
@@ -3232,12 +3253,13 @@ populate_domain(DomainIOData *io,
 		res = populate_record_field(io->base_io,
 									io->base_typid, io->base_typmod,
 									colname, mcxt, PointerGetDatum(NULL),
-									jsv, isnull, escontext, omit_quotes);
+									jsv, isnull, escontext, omit_quotes,
+									provenances, pidx);
 		Assert(!*isnull || SOFT_ERROR_OCCURRED(escontext));
 	}
 
 	if (!domain_check_safe(res, *isnull, typid, &io->domain_info, mcxt,
-						   escontext))
+						   escontext, provenances, pidx))
 	{
 		*isnull = true;
 		return (Datum) 0;
@@ -3340,13 +3362,16 @@ prepare_column_cache(ColumnIOData *column,
  * during any subsequent calls.  'mcxt' gives the memory context to allocate
  * the ColumnIOData and any other subsidiary memory in.  'escontext',
  * if not NULL, tells that any errors that occur should be handled softly.
+ * 'provenances' and 'pidx' say what led to the conversion, for the sake of
+ * any domain constraints that have to be checked.
  */
 Datum
 json_populate_type(Datum json_val, Oid json_type,
 				   Oid typid, int32 typmod,
 				   void **cache, MemoryContext mcxt,
 				   bool *isnull, bool omit_quotes,
-				   Node *escontext)
+				   Node *escontext,
+				   Provenances *provenances, ProvenanceIndex pidx)
 {
 	JsValue		jsv = {0};
 	JsonbValue	jbv;
@@ -3398,7 +3423,7 @@ json_populate_type(Datum json_val, Oid json_type,
 
 	return populate_record_field(*cache, typid, typmod, NULL, mcxt,
 								 PointerGetDatum(NULL), &jsv, isnull,
-								 escontext, omit_quotes);
+								 escontext, omit_quotes, provenances, pidx);
 }
 
 /* recursively populate a record field or an array element from a json/jsonb value */
@@ -3412,7 +3437,9 @@ populate_record_field(ColumnIOData *col,
 					  JsValue *jsv,
 					  bool *isnull,
 					  Node *escontext,
-					  bool omit_scalar_quotes)
+					  bool omit_scalar_quotes,
+					  Provenances *provenances,
+					  ProvenanceIndex pidx)
 {
 	TypeCat		typcat;
 
@@ -3450,7 +3477,7 @@ populate_record_field(ColumnIOData *col,
 
 		case TYPECAT_ARRAY:
 			return populate_array(&col->io.array, colname, mcxt, jsv,
-								  isnull, escontext);
+								  isnull, escontext, provenances, pidx);
 
 		case TYPECAT_COMPOSITE:
 		case TYPECAT_COMPOSITE_DOMAIN:
@@ -3460,11 +3487,12 @@ populate_record_field(ColumnIOData *col,
 									  ? DatumGetHeapTupleHeader(defaultval)
 									  : NULL,
 									  jsv, isnull,
-									  escontext);
+									  escontext, provenances, pidx);
 
 		case TYPECAT_DOMAIN:
 			return populate_domain(&col->io.domain, typid, colname, mcxt,
-								   jsv, isnull, escontext, omit_scalar_quotes);
+								   jsv, isnull, escontext, omit_scalar_quotes,
+								   provenances, pidx);
 
 		default:
 			elog(ERROR, "unrecognized type category '%c'", typcat);
@@ -3515,6 +3543,22 @@ JsObjectGetField(JsObject *obj, char *field, JsValue *jsv)
 	}
 }
 
+/*
+ * Get the provenances for what one of the populate_record functions does,
+ * allocated along with its cache.  They stay good for as long as the cache
+ * does, since what led to the function call is a property of the FmgrInfo.
+ */
+static Provenances *
+populate_record_provenances(FunctionCallInfo fcinfo)
+{
+	MemoryContext oldcxt = MemoryContextSwitchTo(fcinfo->flinfo->fn_mcxt);
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
+
+	MemoryContextSwitchTo(oldcxt);
+
+	return provenances;
+}
+
 /* populate a record tuple from json/jsonb value */
 static HeapTupleHeader
 populate_record(TupleDesc tupdesc,
@@ -3522,7 +3566,9 @@ populate_record(TupleDesc tupdesc,
 				HeapTupleHeader defaultval,
 				MemoryContext mcxt,
 				JsObject *obj,
-				Node *escontext)
+				Node *escontext,
+				Provenances *provenances,
+				ProvenanceIndex pidx)
 {
 	RecordIOData *record = *record_p;
 	Datum	   *values;
@@ -3616,7 +3662,9 @@ populate_record(TupleDesc tupdesc,
 										  &field,
 										  &nulls[i],
 										  escontext,
-										  false);
+										  false,
+										  provenances,
+										  pidx);
 	}
 
 	res = heap_form_tuple(tupdesc, values, nulls);
@@ -3719,6 +3767,7 @@ populate_record_worker(FunctionCallInfo fcinfo, const char *funcname,
 		fcinfo->flinfo->fn_extra = cache =
 			MemoryContextAllocZero(fnmcxt, sizeof(*cache));
 		cache->fn_mcxt = fnmcxt;
+		cache->provenances = populate_record_provenances(fcinfo);
 
 		if (have_record_arg)
 			get_record_type_from_argument(fcinfo, funcname, cache);
@@ -3794,7 +3843,7 @@ populate_record_worker(FunctionCallInfo fcinfo, const char *funcname,
 	isnull = false;
 	rettuple = populate_composite(&cache->c.io.composite, cache->argtype,
 								  NULL, fnmcxt, rec, &jsv, &isnull,
-								  escontext);
+								  escontext, cache->provenances, 0);
 	Assert(!isnull || SOFT_ERROR_OCCURRED(escontext));
 
 	PG_RETURN_DATUM(rettuple);
@@ -4014,7 +4063,9 @@ populate_recordset_record(PopulateRecordsetState *state, JsObject *obj)
 							  state->rec,
 							  cache->fn_mcxt,
 							  obj,
-							  NULL);
+							  NULL,
+							  cache->provenances,
+							  0);
 
 	/* if it's domain over composite, check domain constraints */
 	if (cache->c.typcat == TYPECAT_COMPOSITE_DOMAIN)
@@ -4022,7 +4073,9 @@ populate_recordset_record(PopulateRecordsetState *state, JsObject *obj)
 								 cache->argtype,
 								 &cache->c.io.composite.domain_info,
 								 cache->fn_mcxt,
-								 NULL);
+								 NULL,
+								 cache->provenances,
+								 0);
 
 	/* ok, save into tuplestore */
 	tuple.t_len = HeapTupleHeaderGetDatumLength(tuphead);
@@ -4072,6 +4125,7 @@ populate_recordset_worker(FunctionCallInfo fcinfo, const char *funcname,
 		fcinfo->flinfo->fn_extra = cache =
 			MemoryContextAllocZero(fcinfo->flinfo->fn_mcxt, sizeof(*cache));
 		cache->fn_mcxt = fcinfo->flinfo->fn_mcxt;
+		cache->provenances = populate_record_provenances(fcinfo);
 
 		if (have_record_arg)
 			get_record_type_from_argument(fcinfo, funcname, cache);

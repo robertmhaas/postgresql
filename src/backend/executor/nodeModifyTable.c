@@ -1550,7 +1550,9 @@ ExecForPortionOfLeftovers(ModifyTableContext *context,
 		 * anything here for those.
 		 */
 		if (forPortionOf->isDomain)
-			domain_check(leftover, false, forPortionOf->rangeVar->vartype, NULL, NULL);
+			domain_check(leftover, false, forPortionOf->rangeVar->vartype,
+						 NULL, NULL, estate->es_provenances,
+						 ExecGetResultRelProvenance(resultRelInfo, estate));
 
 		if (!didInit)
 		{

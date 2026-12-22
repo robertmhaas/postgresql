@@ -1199,7 +1199,8 @@ hstore_populate_record(PG_FUNCTION_ARGS)
 		domain_check(HeapTupleGetDatum(rettuple), false,
 					 argtype,
 					 &my_extra->domain_info,
-					 fcinfo->flinfo->fn_mcxt);
+					 fcinfo->flinfo->fn_mcxt,
+					 InitProvenancesForFunctionCall(fcinfo), 0);
 
 	ReleaseTupleDesc(tupdesc);
 

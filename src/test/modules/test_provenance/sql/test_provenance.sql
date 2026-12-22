@@ -377,14 +377,42 @@ RESET SESSION AUTHORIZATION;
 -- CoerceToDomain node.  In the second, record_in calls domain_in as a type
 -- input function, so the chain ends at the type input root.
 --
+-- A function that checks the constraint of its own accord says that it was
+-- the one to do so.  jsonb_populate_record keeps what it needs for as long
+-- as alice's query runs.  wonderful's PL/pgSQL function returns a domain over
+-- a composite type, and is called by alice and then through fantastic's
+-- view.  JSON_VALUE checks the constraint because of the RETURNING clause.
+--
 SET SESSION AUTHORIZATION regress_evil;
 CREATE DOMAIN evil_domain AS int4 CHECK (evil_f(VALUE) > 0);
 RESET SESSION AUTHORIZATION;
 
 SET SESSION AUTHORIZATION regress_alice;
 CREATE TYPE alice_composite AS (d evil_domain);
+CREATE TYPE alice_plain AS (d int4);
 SELECT '5'::evil_domain;
 SELECT '(5)'::alice_composite;
+SELECT jsonb_populate_record(NULL::alice_composite, '{"d": 5}');
+SELECT JSON_VALUE(jsonb '5', '$' RETURNING evil_domain);
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_composite_domain AS alice_plain
+	CHECK (evil_f((VALUE).d) > 0);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_domain(int4) RETURNS evil_composite_domain
+	AS $$BEGIN RETURN ROW($1); END$$ LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_domain_view AS
+	SELECT wonderful_plpgsql_domain(a) FROM t;
+GRANT SELECT ON fantastic_domain_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_domain(5);
+SELECT * FROM fantastic_domain_view;
 RESET SESSION AUTHORIZATION;
 
 --
