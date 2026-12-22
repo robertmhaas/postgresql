@@ -114,15 +114,18 @@ extern Oid	get_opfamily_oid(Oid amID, List *opfamilyname, bool missing_ok);
 /* commands/tsearchcmds.c */
 extern ObjectAddress DefineTSParser(List *names, List *parameters);
 
-extern ObjectAddress DefineTSDictionary(List *names, List *parameters);
-extern ObjectAddress AlterTSDictionary(AlterTSDictionaryStmt *stmt);
+extern ObjectAddress DefineTSDictionary(List *names, List *parameters,
+										Provenances *provenances);
+extern ObjectAddress AlterTSDictionary(AlterTSDictionaryStmt *stmt,
+									   Provenances *provenances);
 
 extern ObjectAddress DefineTSTemplate(List *names, List *parameters);
 
 extern ObjectAddress DefineTSConfiguration(List *names, List *parameters,
 										   ObjectAddress *copied);
 extern void RemoveTSConfigurationById(Oid cfgId);
-extern ObjectAddress AlterTSConfiguration(AlterTSConfigurationStmt *stmt);
+extern ObjectAddress AlterTSConfiguration(AlterTSConfigurationStmt *stmt,
+										  Provenances *provenances);
 
 extern text *serialize_deflist(List *deflist);
 extern List *deserialize_deflist(Datum txt);

@@ -4245,6 +4245,23 @@ NOTICE:  evil_unsorted_eq: operator prov.=(prov.evil_unsorted,prov.evil_unsorted
 NOTICE:  evil_unsorted_eq: operator prov.=(prov.evil_unsorted,prov.evil_unsorted) (role: regress_evil) <- ANALYZE (bootstrap superuser) <- statistics object prov.alice_analyzed_stat (role: regress_alice) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- CREATE and ALTER TEXT SEARCH DICTIONARY call the template's init function
+-- to check the options, because of the statement.
+--
+CREATE FUNCTION evil_dict_init(internal) RETURNS internal
+	AS 'test_provenance', 'prov_zero' LANGUAGE C;
+ALTER FUNCTION evil_dict_init(internal) OWNER TO regress_evil;
+CREATE TEXT SEARCH TEMPLATE evil_template
+	(INIT = evil_dict_init, LEXIZE = dsimple_lexize);
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TEXT SEARCH DICTIONARY alice_dictionary
+	(TEMPLATE = evil_template, accept = 1);
+NOTICE:  evil_dict_init: session (role: regress_alice)
+ALTER TEXT SEARCH DICTIONARY alice_dictionary (accept = 2);
+NOTICE:  evil_dict_init: session (role: regress_alice)
+DROP TEXT SEARCH DICTIONARY alice_dictionary;
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4388,7 +4405,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 314 other objects
+NOTICE:  drop cascades to 316 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4489,6 +4506,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 214 other objects (see server log for list)
+and 216 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

@@ -2676,6 +2676,22 @@ ANALYZE alice_analyzed (u);
 RESET SESSION AUTHORIZATION;
 
 --
+-- CREATE and ALTER TEXT SEARCH DICTIONARY call the template's init function
+-- to check the options, because of the statement.
+--
+CREATE FUNCTION evil_dict_init(internal) RETURNS internal
+	AS 'test_provenance', 'prov_zero' LANGUAGE C;
+ALTER FUNCTION evil_dict_init(internal) OWNER TO regress_evil;
+CREATE TEXT SEARCH TEMPLATE evil_template
+	(INIT = evil_dict_init, LEXIZE = dsimple_lexize);
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TEXT SEARCH DICTIONARY alice_dictionary
+	(TEMPLATE = evil_template, accept = 1);
+ALTER TEXT SEARCH DICTIONARY alice_dictionary (accept = 2);
+DROP TEXT SEARCH DICTIONARY alice_dictionary;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

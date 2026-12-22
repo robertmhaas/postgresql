@@ -1440,7 +1440,8 @@ ProcessUtilitySlow(ParseState *pstate,
 						case OBJECT_TSDICTIONARY:
 							Assert(stmt->args == NIL);
 							address = DefineTSDictionary(stmt->defnames,
-														 stmt->definition);
+														 stmt->definition,
+														 pstate->p_provenances);
 							break;
 						case OBJECT_TSTEMPLATE:
 							Assert(stmt->args == NIL);
@@ -1785,11 +1786,13 @@ ProcessUtilitySlow(ParseState *pstate,
 				break;
 
 			case T_AlterTSDictionaryStmt:
-				address = AlterTSDictionary((AlterTSDictionaryStmt *) parsetree);
+				address = AlterTSDictionary((AlterTSDictionaryStmt *) parsetree,
+											pstate->p_provenances);
 				break;
 
 			case T_AlterTSConfigurationStmt:
-				AlterTSConfiguration((AlterTSConfigurationStmt *) parsetree);
+				AlterTSConfiguration((AlterTSConfigurationStmt *) parsetree,
+									 pstate->p_provenances);
 
 				/*
 				 * Commands are stashed in MakeConfigurationMapping and

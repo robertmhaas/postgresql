@@ -56,9 +56,11 @@ typedef struct
 } TSTokenTypeItem;
 
 static void MakeConfigurationMapping(AlterTSConfigurationStmt *stmt,
-									 HeapTuple tup, Relation relMap);
+									 HeapTuple tup, Relation relMap,
+									 Provenances *provenances);
 static void DropConfigurationMapping(AlterTSConfigurationStmt *stmt,
-									 HeapTuple tup, Relation relMap);
+									 HeapTuple tup, Relation relMap,
+									 Provenances *provenances);
 static DefElem *buildDefItem(const char *name, const char *val,
 							 bool was_quoted);
 
@@ -339,7 +341,7 @@ makeDictionaryDependencies(HeapTuple tuple)
  * verify that a template's init method accepts a proposed option list
  */
 static void
-verify_dictoptions(Oid tmplId, List *dictoptions)
+verify_dictoptions(Oid tmplId, List *dictoptions, Provenances *provenances)
 {
 	HeapTuple	tup;
 	Form_pg_ts_template tform;
@@ -385,7 +387,7 @@ verify_dictoptions(Oid tmplId, List *dictoptions)
 		 * Call the init method and see if it complains.  We don't worry about
 		 * it leaking memory, since our command will soon be over anyway.
 		 */
-		fmgr_info_system(initmethod, &flinfo, PROVENANCE_SYSTEM_TEXT_SEARCH);
+		fmgr_info(initmethod, &flinfo, provenances, 0);
 		(void) FunctionCall1(&flinfo, PointerGetDatum(dictoptions));
 	}
 
@@ -396,7 +398,7 @@ verify_dictoptions(Oid tmplId, List *dictoptions)
  * CREATE TEXT SEARCH DICTIONARY
  */
 ObjectAddress
-DefineTSDictionary(List *names, List *parameters)
+DefineTSDictionary(List *names, List *parameters, Provenances *provenances)
 {
 	ListCell   *pl;
 	Relation	dictRel;
@@ -447,7 +449,7 @@ DefineTSDictionary(List *names, List *parameters)
 				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 				 errmsg("text search template is required")));
 
-	verify_dictoptions(templId, dictoptions);
+	verify_dictoptions(templId, dictoptions, provenances);
 
 
 	dictRel = table_open(TSDictionaryRelationId, RowExclusiveLock);
@@ -492,7 +494,7 @@ DefineTSDictionary(List *names, List *parameters)
  * ALTER TEXT SEARCH DICTIONARY
  */
 ObjectAddress
-AlterTSDictionary(AlterTSDictionaryStmt *stmt)
+AlterTSDictionary(AlterTSDictionaryStmt *stmt, Provenances *provenances)
 {
 	HeapTuple	tup,
 				newtup;
@@ -561,7 +563,7 @@ AlterTSDictionary(AlterTSDictionaryStmt *stmt)
 	 * Validate
 	 */
 	verify_dictoptions(((Form_pg_ts_dict) GETSTRUCT(tup))->dicttemplate,
-					   dictoptions);
+					   dictoptions, provenances);
 
 	/*
 	 * Looks good, update
@@ -1155,7 +1157,7 @@ RemoveTSConfigurationById(Oid cfgId)
  * ALTER TEXT SEARCH CONFIGURATION - main entry point
  */
 ObjectAddress
-AlterTSConfiguration(AlterTSConfigurationStmt *stmt)
+AlterTSConfiguration(AlterTSConfigurationStmt *stmt, Provenances *provenances)
 {
 	HeapTuple	tup;
 	Oid			cfgId;
@@ -1181,9 +1183,9 @@ AlterTSConfiguration(AlterTSConfigurationStmt *stmt)
 
 	/* Add or drop mappings */
 	if (stmt->dicts)
-		MakeConfigurationMapping(stmt, tup, relMap);
+		MakeConfigurationMapping(stmt, tup, relMap, provenances);
 	else if (stmt->tokentype)
-		DropConfigurationMapping(stmt, tup, relMap);
+		DropConfigurationMapping(stmt, tup, relMap, provenances);
 
 	/* Update dependencies */
 	makeConfigurationDependencies(tup, true, relMap);
@@ -1228,7 +1230,7 @@ tstoken_list_member(char *token_name, List *tokens)
  * Duplicated entries list are removed from tokennames.
  */
 static List *
-getTokenTypes(Oid prsId, List *tokennames)
+getTokenTypes(Oid prsId, List *tokennames, Provenances *provenances)
 {
 	TSParserCacheEntry *prs = lookup_ts_parser_cache(prsId);
 	FmgrInfo	flinfo;
@@ -1246,7 +1248,7 @@ getTokenTypes(Oid prsId, List *tokennames)
 			 prsId);
 
 	/* lextype takes one dummy argument */
-	fmgr_info_system(prs->lextypeOid, &flinfo, PROVENANCE_SYSTEM_TEXT_SEARCH);
+	fmgr_info(prs->lextypeOid, &flinfo, provenances, 0);
 	list = (LexDescr *) DatumGetPointer(FunctionCall1(&flinfo, (Datum) 0));
 
 	foreach(tn, tokennames)
@@ -1289,7 +1291,8 @@ getTokenTypes(Oid prsId, List *tokennames)
  */
 static void
 MakeConfigurationMapping(AlterTSConfigurationStmt *stmt,
-						 HeapTuple tup, Relation relMap)
+						 HeapTuple tup, Relation relMap,
+						 Provenances *provenances)
 {
 	Form_pg_ts_config tsform;
 	Oid			cfgId;
@@ -1310,7 +1313,7 @@ MakeConfigurationMapping(AlterTSConfigurationStmt *stmt,
 	cfgId = tsform->oid;
 	prsId = tsform->cfgparser;
 
-	tokens = getTokenTypes(prsId, stmt->tokentype);
+	tokens = getTokenTypes(prsId, stmt->tokentype, provenances);
 	ntoken = list_length(tokens);
 
 	if (stmt->override)
@@ -1492,7 +1495,8 @@ MakeConfigurationMapping(AlterTSConfigurationStmt *stmt,
  */
 static void
 DropConfigurationMapping(AlterTSConfigurationStmt *stmt,
-						 HeapTuple tup, Relation relMap)
+						 HeapTuple tup, Relation relMap,
+						 Provenances *provenances)
 {
 	Form_pg_ts_config tsform;
 	Oid			cfgId;
@@ -1507,7 +1511,7 @@ DropConfigurationMapping(AlterTSConfigurationStmt *stmt,
 	cfgId = tsform->oid;
 	prsId = tsform->cfgparser;
 
-	tokens = getTokenTypes(prsId, stmt->tokentype);
+	tokens = getTokenTypes(prsId, stmt->tokentype, provenances);
 
 	foreach(c, tokens)
 	{
