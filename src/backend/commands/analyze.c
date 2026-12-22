@@ -887,10 +887,6 @@ do_analyze_rel(Relation onerel, const VacuumParams *params,
 
 /*
  * Compute statistics about indexes of a relation
- *
- * PROVENANCE-TODO: Once we have provenance indexes, the main loop will
- * also need to translate the indexes on ii_Predicate (or get
- * ExecPrepareQual to do it for us).
  */
 static void
 compute_index_stats(Relation onerel, double totalrows,

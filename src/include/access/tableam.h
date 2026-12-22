@@ -672,7 +672,8 @@ typedef struct TableAmRoutine
 											  MultiXactId *multi_cutoff,
 											  double *num_tuples,
 											  double *tups_vacuumed,
-											  double *tups_recently_dead);
+											  double *tups_recently_dead,
+											  Provenances *provenances);
 
 	/*
 	 * React to VACUUM command on the relation. The VACUUM can be triggered by
@@ -1745,6 +1746,8 @@ table_relation_copy_data(Relation rel, const RelFileLocator *newrlocator)
  * - *multi_cutoff - rel's new relminmxid value, may be invalid
  * - *tups_vacuumed - stats, for logging, if appropriate for AM
  * - *tups_recently_dead - stats, for logging, if appropriate for AM
+ * - provenances - for functions called on the command's account, such as
+ *   those in the expressions of OldIndex when sorting
  */
 static inline void
 table_relation_copy_for_cluster(Relation OldTable, Relation NewTable,
@@ -1756,14 +1759,16 @@ table_relation_copy_for_cluster(Relation OldTable, Relation NewTable,
 								MultiXactId *multi_cutoff,
 								double *num_tuples,
 								double *tups_vacuumed,
-								double *tups_recently_dead)
+								double *tups_recently_dead,
+								Provenances *provenances)
 {
 	OldTable->rd_tableam->relation_copy_for_cluster(OldTable, NewTable, OldIndex,
 													use_sort, OldestXmin,
 													snapshot,
 													xid_cutoff, multi_cutoff,
 													num_tuples, tups_vacuumed,
-													tups_recently_dead);
+													tups_recently_dead,
+													provenances);
 }
 
 /*

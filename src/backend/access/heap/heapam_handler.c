@@ -599,7 +599,8 @@ heapam_relation_copy_for_cluster(Relation OldHeap, Relation NewHeap,
 								 MultiXactId *multi_cutoff,
 								 double *num_tuples,
 								 double *tups_vacuumed,
-								 double *tups_recently_dead)
+								 double *tups_recently_dead,
+								 Provenances *provenances)
 {
 	RewriteState rwstate;
 	BulkInsertState bistate;
@@ -652,7 +653,8 @@ heapam_relation_copy_for_cluster(Relation OldHeap, Relation NewHeap,
 	if (use_sort)
 		tuplesort = tuplesort_begin_cluster(oldTupDesc, OldIndex,
 											maintenance_work_mem,
-											NULL, TUPLESORT_NONE);
+											NULL, TUPLESORT_NONE,
+											provenances);
 	else
 		tuplesort = NULL;
 

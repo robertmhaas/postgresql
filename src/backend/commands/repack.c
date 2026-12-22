@@ -165,7 +165,8 @@ static void copy_table_data(Relation NewHeap, Relation OldHeap, Relation OldInde
 							bool verbose,
 							bool *pSwapToastByContent,
 							TransactionId *pFreezeXid,
-							MultiXactId *pCutoffMulti);
+							MultiXactId *pCutoffMulti,
+							Provenances *provenances);
 static List *get_tables_to_repack(RepackCommand cmd, bool usingindex,
 								  MemoryContext permcxt);
 static List *get_tables_to_repack_partitioned(RepackCommand cmd,
@@ -1097,7 +1098,8 @@ rebuild_relation(Relation OldHeap, Relation index, bool verbose,
 
 	/* Copy the heap data into the new table in the desired order */
 	copy_table_data(NewHeap, OldHeap, index, snapshot, verbose,
-					&swap_toast_by_content, &frozenXid, &cutoffMulti);
+					&swap_toast_by_content, &frozenXid, &cutoffMulti,
+					provenances);
 
 	/* The historic snapshot won't be needed anymore. */
 	if (snapshot)
@@ -1297,7 +1299,8 @@ make_new_heap(Oid OIDOldHeap, Oid NewTableSpace, Oid NewAccessMethod,
 static void
 copy_table_data(Relation NewHeap, Relation OldHeap, Relation OldIndex,
 				Snapshot snapshot, bool verbose, bool *pSwapToastByContent,
-				TransactionId *pFreezeXid, MultiXactId *pCutoffMulti)
+				TransactionId *pFreezeXid, MultiXactId *pCutoffMulti,
+				Provenances *provenances)
 {
 	Relation	relRelation;
 	HeapTuple	reltup;
@@ -1460,7 +1463,7 @@ copy_table_data(Relation NewHeap, Relation OldHeap, Relation OldIndex,
 									&cutoffs.FreezeLimit,
 									&cutoffs.MultiXactCutoff,
 									&num_tuples, &tups_vacuumed,
-									&tups_recently_dead);
+									&tups_recently_dead, provenances);
 
 	/* return selected values to caller, get set as relfrozenxid/minmxid */
 	*pFreezeXid = cutoffs.FreezeLimit;
