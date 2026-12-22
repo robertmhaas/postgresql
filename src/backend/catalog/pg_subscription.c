@@ -78,9 +78,14 @@ GetPublicationsStr(List *publications, StringInfo dest, bool quote_literal)
 
 /*
  * Fetch the subscription from the syscache.
+ *
+ * provenances and pidx say what named the subscription.  A worker running
+ * for the subscription passes NULL, since the subscription is where its
+ * chains begin.
  */
 Subscription *
-GetSubscription(Oid subid, bool missing_ok, bool aclcheck)
+GetSubscription(Oid subid, bool missing_ok, bool aclcheck,
+				Provenances *provenances, ProvenanceIndex pidx)
 {
 	HeapTuple	tup;
 	Subscription *sub;
@@ -125,6 +130,10 @@ GetSubscription(Oid subid, bool missing_ok, bool aclcheck)
 	sub->maxretention = subform->submaxretention;
 	sub->retentionactive = subform->subretentionactive;
 
+	/* Initialize a provenance root for this subscription. */
+	sub->provenances =
+		InitProvenancesForSubscription(sub->oid, sub->owner);
+
 	/* Get conninfo */
 	if (OidIsValid(subform->subserver))
 	{
@@ -148,8 +157,18 @@ GetSubscription(Oid subid, bool missing_ok, bool aclcheck)
 								server->servername)));
 		}
 
+		if (provenances == NULL)
+		{
+			provenances = sub->provenances;
+			pidx = 0;
+		}
+		else
+			pidx = ProvenanceForSubscription(provenances, sub->oid,
+											 sub->owner, pidx);
+
 		sub->conninfo = ForeignServerConnectionString(subform->subowner,
-													  server);
+													  server,
+													  provenances, pidx);
 	}
 	else
 	{
@@ -195,10 +214,6 @@ GetSubscription(Oid subid, bool missing_ok, bool aclcheck)
 
 	/* Is the subscription owner a superuser? */
 	sub->ownersuperuser = superuser_arg(sub->owner);
-
-	/* Initialize a provenance root for this subscription. */
-	sub->provenances =
-		InitProvenancesForSubscription(sub->oid, sub->owner);
 
 	ReleaseSysCache(tup);
 

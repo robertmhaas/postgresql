@@ -1216,7 +1216,7 @@ ProcessUtilitySlow(ParseState *pstate,
 													 RELKIND_FOREIGN_TABLE,
 													 InvalidOid, NULL,
 													 queryString);
-							CreateForeignTable(cstmt,
+							CreateForeignTable(pstate, cstmt,
 											   address.objectId);
 							EventTriggerCollectSimpleCommand(address,
 															 secondaryObject,
@@ -1613,19 +1613,23 @@ ProcessUtilitySlow(ParseState *pstate,
 				break;
 
 			case T_CreateForeignServerStmt:
-				address = CreateForeignServer((CreateForeignServerStmt *) parsetree);
+				address = CreateForeignServer(pstate,
+											  (CreateForeignServerStmt *) parsetree);
 				break;
 
 			case T_AlterForeignServerStmt:
-				address = AlterForeignServer((AlterForeignServerStmt *) parsetree);
+				address = AlterForeignServer(pstate,
+											 (AlterForeignServerStmt *) parsetree);
 				break;
 
 			case T_CreateUserMappingStmt:
-				address = CreateUserMapping((CreateUserMappingStmt *) parsetree);
+				address = CreateUserMapping(pstate,
+											(CreateUserMappingStmt *) parsetree);
 				break;
 
 			case T_AlterUserMappingStmt:
-				address = AlterUserMapping((AlterUserMappingStmt *) parsetree);
+				address = AlterUserMapping(pstate,
+										   (AlterUserMappingStmt *) parsetree);
 				break;
 
 			case T_DropUserMappingStmt:
@@ -1900,7 +1904,8 @@ ProcessUtilitySlow(ParseState *pstate,
 				break;
 
 			case T_DropSubscriptionStmt:
-				DropSubscription((DropSubscriptionStmt *) parsetree, isTopLevel);
+				DropSubscription(pstate, (DropSubscriptionStmt *) parsetree,
+								 isTopLevel);
 				/* no commands stashed for DROP */
 				commandCollected = true;
 				break;

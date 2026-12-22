@@ -71,7 +71,9 @@ extern ForeignServer *GetForeignServerExtended(Oid serverid,
 extern ForeignServer *GetForeignServerByName(const char *srvname,
 											 bool missing_ok);
 extern char *ForeignServerConnectionString(Oid userid,
-										   ForeignServer *server);
+										   ForeignServer *server,
+										   Provenances *provenances,
+										   ProvenanceIndex pidx);
 extern UserMapping *GetUserMapping(Oid userid, Oid serverid);
 extern ForeignDataWrapper *GetForeignDataWrapper(Oid fdwid);
 extern ForeignDataWrapper *GetForeignDataWrapperExtended(Oid fdwid,

@@ -21,7 +21,8 @@
 extern ObjectAddress CreateSubscription(ParseState *pstate, CreateSubscriptionStmt *stmt,
 										bool isTopLevel);
 extern ObjectAddress AlterSubscription(ParseState *pstate, AlterSubscriptionStmt *stmt, bool isTopLevel);
-extern void DropSubscription(DropSubscriptionStmt *stmt, bool isTopLevel);
+extern void DropSubscription(ParseState *pstate, DropSubscriptionStmt *stmt,
+							 bool isTopLevel);
 
 extern ObjectAddress AlterSubscriptionOwner(const char *name, Oid newOwnerId);
 extern void AlterSubscriptionOwner_oid(Oid subid, Oid newOwnerId);

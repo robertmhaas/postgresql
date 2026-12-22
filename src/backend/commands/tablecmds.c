@@ -749,7 +749,8 @@ static void TryReuseIndex(Oid oldId, IndexStmt *stmt,
 						  Provenances *provenances);
 static void TryReuseForeignKey(Oid oldId, Constraint *con);
 static ObjectAddress ATExecAlterColumnGenericOptions(Relation rel, const char *colName,
-													 List *options, LOCKMODE lockmode);
+													 List *options, LOCKMODE lockmode,
+													 Provenances *provenances);
 static void change_owner_fix_column_acls(Oid relationOid,
 										 Oid oldOwnerId, Oid newOwnerId);
 static void change_owner_recurse_to_sequences(Oid relationOid,
@@ -783,7 +784,8 @@ static void drop_parent_dependency(Oid relid, Oid refclassid, Oid refobjid,
 static ObjectAddress ATExecAddOf(Relation rel, const TypeName *ofTypename, LOCKMODE lockmode);
 static void ATExecDropOf(Relation rel, LOCKMODE lockmode);
 static void ATExecReplicaIdentity(Relation rel, ReplicaIdentityStmt *stmt, LOCKMODE lockmode);
-static void ATExecGenericOptions(Relation rel, List *options);
+static void ATExecGenericOptions(Relation rel, List *options,
+								 Provenances *provenances);
 static void ATExecSetRowSecurity(Relation rel, bool rls);
 static void ATExecForceNoForceRowSecurity(Relation rel, bool force_rls);
 static ObjectAddress ATExecSetCompression(Relation rel,
@@ -5716,7 +5718,8 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 		case AT_AlterColumnGenericOptions:	/* ALTER COLUMN OPTIONS */
 			address =
 				ATExecAlterColumnGenericOptions(rel, cmd->name,
-												(List *) cmd->def, lockmode);
+												(List *) cmd->def, lockmode,
+												provenances);
 			break;
 		case AT_ChangeOwner:	/* ALTER OWNER */
 			ATExecChangeOwner(RelationGetRelid(rel),
@@ -5857,7 +5860,7 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 			ATExecForceNoForceRowSecurity(rel, false);
 			break;
 		case AT_GenericOptions:
-			ATExecGenericOptions(rel, (List *) cmd->def);
+			ATExecGenericOptions(rel, (List *) cmd->def, provenances);
 			break;
 		case AT_AttachPartition:
 			cmd = ATParseTransformCmd(wqueue, tab, rel, cmd, false, lockmode,
@@ -16596,7 +16599,8 @@ static ObjectAddress
 ATExecAlterColumnGenericOptions(Relation rel,
 								const char *colName,
 								List *options,
-								LOCKMODE lockmode)
+								LOCKMODE lockmode,
+								Provenances *provenances)
 {
 	Relation	ftrel;
 	Relation	attrel;
@@ -16666,7 +16670,8 @@ ATExecAlterColumnGenericOptions(Relation rel,
 	datum = transformGenericOptions(AttributeRelationId,
 									datum,
 									options,
-									fdw->fdwvalidator);
+									fdw->fdwvalidator,
+									fdw->fdwid, fdw->owner, provenances, 0);
 
 	if (DatumGetPointer(datum) != NULL)
 		repl_val[Anum_pg_attribute_attfdwoptions - 1] = datum;
@@ -19308,7 +19313,7 @@ ATExecForceNoForceRowSecurity(Relation rel, bool force_rls)
  * ALTER FOREIGN TABLE <name> OPTIONS (...)
  */
 static void
-ATExecGenericOptions(Relation rel, List *options)
+ATExecGenericOptions(Relation rel, List *options, Provenances *provenances)
 {
 	Relation	ftrel;
 	ForeignServer *server;
@@ -19353,7 +19358,8 @@ ATExecGenericOptions(Relation rel, List *options)
 	datum = transformGenericOptions(ForeignTableRelationId,
 									datum,
 									options,
-									fdw->fdwvalidator);
+									fdw->fdwvalidator,
+									fdw->fdwid, fdw->owner, provenances, 0);
 
 	if (DatumGetPointer(datum) != NULL)
 		repl_val[Anum_pg_foreign_table_ftoptions - 1] = datum;

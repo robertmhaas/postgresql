@@ -134,17 +134,25 @@ extern ObjectAddress AlterForeignDataWrapperOwner(const char *name, Oid newOwner
 extern void AlterForeignDataWrapperOwner_oid(Oid fwdId, Oid newOwnerId);
 extern ObjectAddress CreateForeignDataWrapper(ParseState *pstate, CreateFdwStmt *stmt);
 extern ObjectAddress AlterForeignDataWrapper(ParseState *pstate, AlterFdwStmt *stmt);
-extern ObjectAddress CreateForeignServer(CreateForeignServerStmt *stmt);
-extern ObjectAddress AlterForeignServer(AlterForeignServerStmt *stmt);
-extern ObjectAddress CreateUserMapping(CreateUserMappingStmt *stmt);
-extern ObjectAddress AlterUserMapping(AlterUserMappingStmt *stmt);
+extern ObjectAddress CreateForeignServer(ParseState *pstate,
+										 CreateForeignServerStmt *stmt);
+extern ObjectAddress AlterForeignServer(ParseState *pstate,
+										AlterForeignServerStmt *stmt);
+extern ObjectAddress CreateUserMapping(ParseState *pstate,
+									   CreateUserMappingStmt *stmt);
+extern ObjectAddress AlterUserMapping(ParseState *pstate,
+									  AlterUserMappingStmt *stmt);
 extern Oid	RemoveUserMapping(DropUserMappingStmt *stmt);
-extern void CreateForeignTable(CreateForeignTableStmt *stmt, Oid relid);
+extern void CreateForeignTable(ParseState *pstate,
+							   CreateForeignTableStmt *stmt, Oid relid);
 extern void ImportForeignSchema(ImportForeignSchemaStmt *stmt);
 extern Datum transformGenericOptions(Oid catalogId,
 									 Datum oldOptions,
 									 List *options,
-									 Oid fdwvalidator);
+									 Oid fdwvalidator,
+									 Oid fdwid, Oid fdwowner,
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 
 /* commands/amcmds.c */
 extern ObjectAddress CreateAccessMethod(CreateAmStmt *stmt);

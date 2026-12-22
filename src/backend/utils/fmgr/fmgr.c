@@ -28,6 +28,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_depend.h"
+#include "catalog/pg_foreign_data_wrapper.h"
 #include "catalog/pg_language.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_policy.h"
@@ -289,6 +290,19 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 			break;
 		case PROVENANCE_CONSTRAINT:
 			classid = ConstraintRelationId;
+			break;
+		case PROVENANCE_FOREIGN_DATA_WRAPPER:
+			tuple = SearchSysCache1(FOREIGNDATAWRAPPEROID,
+									ObjectIdGetDatum(object));
+			if (HeapTupleIsValid(tuple))
+			{
+				Form_pg_foreign_data_wrapper fdw;
+
+				fdw = (Form_pg_foreign_data_wrapper) GETSTRUCT(tuple);
+				result = (fdw->fdwvalidator == functionId ||
+						  fdw->fdwconnection == functionId);
+				ReleaseSysCache(tuple);
+			}
 			break;
 		case PROVENANCE_FUNCTION:
 

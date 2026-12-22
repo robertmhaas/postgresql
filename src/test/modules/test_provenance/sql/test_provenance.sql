@@ -2502,6 +2502,45 @@ CREATE CONVERSION alice_conversion FOR 'LATIN1' TO 'UTF8'
 RESET SESSION AUTHORIZATION;
 
 --
+-- A foreign-data wrapper names its validator and its connection function.
+-- CREATE FOREIGN DATA WRAPPER calls the validator the statement gives it; after
+-- that the wrapper is in the chain, and for the connection function so is the
+-- server, and the subscription when it is what named the server.
+--
+CREATE FUNCTION evil_options(text[], oid) RETURNS void
+	AS 'test_provenance', 'prov_void' LANGUAGE C;
+CREATE FUNCTION evil_connection(oid, oid, internal) RETURNS text
+	AS 'test_provenance', 'prov_conninfo' LANGUAGE C;
+ALTER FUNCTION evil_options(text[], oid) OWNER TO regress_evil;
+ALTER FUNCTION evil_connection(oid, oid, internal) OWNER TO regress_evil;
+CREATE FOREIGN DATA WRAPPER prov_wrapper VALIDATOR evil_options
+	CONNECTION evil_connection OPTIONS (a 'b');
+ALTER FOREIGN DATA WRAPPER prov_wrapper OPTIONS (ADD c 'd');
+GRANT USAGE ON FOREIGN DATA WRAPPER prov_wrapper TO regress_fantastic;
+GRANT pg_create_subscription TO regress_fantastic;
+GRANT CREATE ON DATABASE :DBNAME TO regress_fantastic;
+
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE SERVER fantastic_server FOREIGN DATA WRAPPER prov_wrapper
+	OPTIONS (a 'b');
+ALTER SERVER fantastic_server OPTIONS (ADD c 'd');
+CREATE USER MAPPING FOR CURRENT_USER SERVER fantastic_server
+	OPTIONS (a 'b');
+ALTER USER MAPPING FOR CURRENT_USER SERVER fantastic_server
+	OPTIONS (ADD c 'd');
+CREATE FOREIGN TABLE fantastic_foreign (a int4) SERVER fantastic_server
+	OPTIONS (a 'b');
+ALTER FOREIGN TABLE fantastic_foreign OPTIONS (ADD c 'd');
+ALTER FOREIGN TABLE fantastic_foreign ALTER a OPTIONS (ADD e 'f');
+CREATE SUBSCRIPTION fantastic_subscription SERVER fantastic_server
+	PUBLICATION nothing WITH (connect = false, slot_name = NONE);
+ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
+DROP SUBSCRIPTION fantastic_subscription;
+RESET SESSION AUTHORIZATION;
+REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;
+REVOKE pg_create_subscription FROM regress_fantastic;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

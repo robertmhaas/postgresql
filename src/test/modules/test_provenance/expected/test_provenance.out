@@ -3917,6 +3917,58 @@ CREATE CONVERSION alice_conversion FOR 'LATIN1' TO 'UTF8'
 NOTICE:  evil_conversion: session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- A foreign-data wrapper names its validator and its connection function.
+-- CREATE FOREIGN DATA WRAPPER calls the validator the statement gives it; after
+-- that the wrapper is in the chain, and for the connection function so is the
+-- server, and the subscription when it is what named the server.
+--
+CREATE FUNCTION evil_options(text[], oid) RETURNS void
+	AS 'test_provenance', 'prov_void' LANGUAGE C;
+CREATE FUNCTION evil_connection(oid, oid, internal) RETURNS text
+	AS 'test_provenance', 'prov_conninfo' LANGUAGE C;
+ALTER FUNCTION evil_options(text[], oid) OWNER TO regress_evil;
+ALTER FUNCTION evil_connection(oid, oid, internal) OWNER TO regress_evil;
+CREATE FOREIGN DATA WRAPPER prov_wrapper VALIDATOR evil_options
+	CONNECTION evil_connection OPTIONS (a 'b');
+NOTICE:  evil_options: session (bootstrap superuser)
+ALTER FOREIGN DATA WRAPPER prov_wrapper OPTIONS (ADD c 'd');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (bootstrap superuser)
+GRANT USAGE ON FOREIGN DATA WRAPPER prov_wrapper TO regress_fantastic;
+GRANT pg_create_subscription TO regress_fantastic;
+GRANT CREATE ON DATABASE :DBNAME TO regress_fantastic;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE SERVER fantastic_server FOREIGN DATA WRAPPER prov_wrapper
+	OPTIONS (a 'b');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+ALTER SERVER fantastic_server OPTIONS (ADD c 'd');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+CREATE USER MAPPING FOR CURRENT_USER SERVER fantastic_server
+	OPTIONS (a 'b');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+ALTER USER MAPPING FOR CURRENT_USER SERVER fantastic_server
+	OPTIONS (ADD c 'd');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+CREATE FOREIGN TABLE fantastic_foreign (a int4) SERVER fantastic_server
+	OPTIONS (a 'b');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+ALTER FOREIGN TABLE fantastic_foreign OPTIONS (ADD c 'd');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+ALTER FOREIGN TABLE fantastic_foreign ALTER a OPTIONS (ADD e 'f');
+NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+CREATE SUBSCRIPTION fantastic_subscription SERVER fantastic_server
+	PUBLICATION nothing WITH (connect = false, slot_name = NONE);
+NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- session (role: regress_fantastic)
+WARNING:  subscription was created, but is not connected
+HINT:  To initiate replication, you must manually create the replication slot, enable the subscription, and alter the subscription to refresh publications.
+ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
+NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- subscription fantastic_subscription (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- session (role: regress_fantastic)
+DROP SUBSCRIPTION fantastic_subscription;
+NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- subscription fantastic_subscription (role: regress_fantastic) <- session (role: regress_fantastic)
+RESET SESSION AUTHORIZATION;
+REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;
+REVOKE pg_create_subscription FROM regress_fantastic;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4017,6 +4069,7 @@ SELECT describe_kinds();
  constraint with OID 1                   +
  event trigger with OID 1                +
  filesystem                              +
+ foreign-data wrapper with OID 1         +
  foreign server with OID 1               +
  foreign table with OID 1                +
  function with OID 1                     +
@@ -4058,7 +4111,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 288 other objects
+NOTICE:  drop cascades to 294 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4159,6 +4212,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 188 other objects (see server log for list)
+and 194 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

@@ -90,6 +90,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_CONSTRAINT,		/* pg_constraint */
 	PROVENANCE_EVENT_TRIGGER,	/* pg_event_trigger */
 	PROVENANCE_FILESYSTEM,		/* server filesystem */
+	PROVENANCE_FOREIGN_DATA_WRAPPER,	/* pg_foreign_data_wrapper */
 	PROVENANCE_FOREIGN_SERVER,	/* pg_foreign_server */
 	PROVENANCE_FOREIGN_TABLE,	/* pg_class with RELKIND_FOREIGN_TABLE */
 	PROVENANCE_FUNCTION,		/* pg_proc */
@@ -366,6 +367,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 #define ProvenanceForFileSystem(provenances, pidx) \
 	GetProvenance((provenances), PROVENANCE_FILESYSTEM, \
 				  InvalidOid, BOOTSTRAP_SUPERUSERID, pidx)
+#define ProvenanceForForeignDataWrapper(provenances, oid, owner, pidx) \
+	GetProvenance((provenances), PROVENANCE_FOREIGN_DATA_WRAPPER, \
+				  (oid), (owner), (pidx))
 #define ProvenanceForForeignServer(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_FOREIGN_SERVER, \
 				  (oid), (owner), (pidx))
@@ -428,6 +432,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 				  (oid), (owner), (pidx))
 #define ProvenanceForTrigger(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_TRIGGER, \
+				  (oid), (owner), (pidx))
+#define ProvenanceForSubscription(provenances, oid, owner, pidx) \
+	GetProvenance((provenances), PROVENANCE_SUBSCRIPTION, \
 				  (oid), (owner), (pidx))
 #define ProvenanceForType(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_TYPE, \

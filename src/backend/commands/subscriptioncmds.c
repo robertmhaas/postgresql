@@ -758,7 +758,9 @@ CreateSubscription(ParseState *pstate, CreateSubscriptionStmt *stmt,
 		GetUserMapping(owner, server->serverid);
 
 		serverid = server->serverid;
-		conninfo = ForeignServerConnectionString(owner, server);
+		conninfo = ForeignServerConnectionString(owner, server,
+												 pstate->p_provenances,
+												 pstate->p_pidx);
 	}
 	else
 	{
@@ -1466,7 +1468,8 @@ AlterSubscription(ParseState *pstate, AlterSubscriptionStmt *stmt,
 	 * there's no need to do an additional ACL check here; that will be done
 	 * by the subscription worker anyway.
 	 */
-	sub = GetSubscription(subid, false, false);
+	sub = GetSubscription(subid, false, false,
+						  pstate->p_provenances, pstate->p_pidx);
 
 	retain_dead_tuples = sub->retaindeadtuples;
 	origin = sub->origin;
@@ -1854,7 +1857,9 @@ AlterSubscription(ParseState *pstate, AlterSubscriptionStmt *stmt,
 				GetUserMapping(form->subowner, new_server->serverid);
 
 				new_conninfo = ForeignServerConnectionString(form->subowner,
-															 new_server);
+															 new_server,
+															 pstate->p_provenances,
+															 pstate->p_pidx);
 
 				/* Load the library providing us libpq calls. */
 				load_file("libpqwalreceiver", false);
@@ -2189,7 +2194,8 @@ AlterSubscription(ParseState *pstate, AlterSubscriptionStmt *stmt,
  * Drop a subscription
  */
 void
-DropSubscription(DropSubscriptionStmt *stmt, bool isTopLevel)
+DropSubscription(ParseState *pstate, DropSubscriptionStmt *stmt,
+				 bool isTopLevel)
 {
 	Relation	rel;
 	ObjectAddress myself;
@@ -2285,8 +2291,16 @@ DropSubscription(DropSubscriptionStmt *stmt, bool isTopLevel)
 			conninfo = NULL;
 		}
 		else
-			conninfo = ForeignServerConnectionString(form->subowner,
-													 server);
+		{
+			ProvenanceIndex pidx;
+
+			/* The subscription, which the statement named, names the server. */
+			pidx = ProvenanceForSubscription(pstate->p_provenances, subid,
+											 form->subowner, pstate->p_pidx);
+			conninfo = ForeignServerConnectionString(form->subowner, server,
+													 pstate->p_provenances,
+													 pidx);
+		}
 	}
 	else
 	{

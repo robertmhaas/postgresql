@@ -111,7 +111,9 @@ optionListToArray(List *options)
  * the same thing as optionListToArray(), except we recognize SET/ADD/DROP
  * actions for modifying an existing list of options, which is passed in
  * Datum form as oldOptions.  Also, if fdwvalidator isn't InvalidOid
- * it specifies a validator function to call on the result.
+ * it specifies a validator function to call on the result.  fdwid and
+ * fdwowner are the foreign-data wrapper that names the validator and its
+ * owner, or InvalidOid if the statement itself names it; provenances and pidx say what led to that.
  *
  * Returns the array in the form of a Datum, or PointerGetDatum(NULL)
  * if the list is empty.
@@ -123,7 +125,10 @@ Datum
 transformGenericOptions(Oid catalogId,
 						Datum oldOptions,
 						List *options,
-						Oid fdwvalidator)
+						Oid fdwvalidator,
+						Oid fdwid, Oid fdwowner,
+						Provenances *provenances,
+						ProvenanceIndex pidx)
 {
 	List	   *resultOptions = untransformRelOptions(oldOptions);
 	ListCell   *optcell;
@@ -194,6 +199,7 @@ transformGenericOptions(Oid catalogId,
 	if (OidIsValid(fdwvalidator))
 	{
 		Datum		valarg = result;
+		FmgrInfo	flinfo;
 
 		/*
 		 * Pass a null options list as an empty array, so that validators
@@ -201,7 +207,15 @@ transformGenericOptions(Oid catalogId,
 		 */
 		if (DatumGetPointer(valarg) == NULL)
 			valarg = PointerGetDatum(construct_empty_array(TEXTOID));
-		OidFunctionCall2(fdwvalidator, valarg, ObjectIdGetDatum(catalogId));
+
+		/* Keep the wrapper's entry out of the caller's provenances. */
+		provenances = InitProvenances(provenances, pidx);
+		pidx = 0;
+		if (OidIsValid(fdwid))
+			pidx = ProvenanceForForeignDataWrapper(provenances, fdwid,
+												   fdwowner, pidx);
+		fmgr_info(fdwvalidator, &flinfo, provenances, pidx);
+		FunctionCall2(&flinfo, valarg, ObjectIdGetDatum(catalogId));
 	}
 
 	return result;
@@ -675,7 +689,10 @@ CreateForeignDataWrapper(ParseState *pstate, CreateFdwStmt *stmt)
 	fdwoptions = transformGenericOptions(ForeignDataWrapperRelationId,
 										 PointerGetDatum(NULL),
 										 stmt->options,
-										 fdwvalidator);
+										 fdwvalidator,
+										 InvalidOid, InvalidOid,
+										 pstate->p_provenances,
+										 pstate->p_pidx);
 
 	if (DatumGetPointer(fdwoptions) != NULL)
 		values[Anum_pg_foreign_data_wrapper_fdwoptions - 1] = fdwoptions;
@@ -870,7 +887,11 @@ AlterForeignDataWrapper(ParseState *pstate, AlterFdwStmt *stmt)
 		datum = transformGenericOptions(ForeignDataWrapperRelationId,
 										datum,
 										stmt->options,
-										fdwvalidator);
+										fdwvalidator,
+										validator_given ? InvalidOid : fdwId,
+										fdwForm->fdwowner,
+										pstate->p_provenances,
+										pstate->p_pidx);
 
 		if (DatumGetPointer(datum) != NULL)
 			repl_val[Anum_pg_foreign_data_wrapper_fdwoptions - 1] = datum;
@@ -943,7 +964,7 @@ AlterForeignDataWrapper(ParseState *pstate, AlterFdwStmt *stmt)
  * Create a foreign server
  */
 ObjectAddress
-CreateForeignServer(CreateForeignServerStmt *stmt)
+CreateForeignServer(ParseState *pstate, CreateForeignServerStmt *stmt)
 {
 	Relation	rel;
 	Datum		srvoptions;
@@ -1038,7 +1059,10 @@ CreateForeignServer(CreateForeignServerStmt *stmt)
 	srvoptions = transformGenericOptions(ForeignServerRelationId,
 										 PointerGetDatum(NULL),
 										 stmt->options,
-										 fdw->fdwvalidator);
+										 fdw->fdwvalidator,
+										 fdw->fdwid, fdw->owner,
+										 pstate->p_provenances,
+										 pstate->p_pidx);
 
 	if (DatumGetPointer(srvoptions) != NULL)
 		values[Anum_pg_foreign_server_srvoptions - 1] = srvoptions;
@@ -1079,7 +1103,7 @@ CreateForeignServer(CreateForeignServerStmt *stmt)
  * Alter foreign server
  */
 ObjectAddress
-AlterForeignServer(AlterForeignServerStmt *stmt)
+AlterForeignServer(ParseState *pstate, AlterForeignServerStmt *stmt)
 {
 	Relation	rel;
 	HeapTuple	tp;
@@ -1146,7 +1170,10 @@ AlterForeignServer(AlterForeignServerStmt *stmt)
 		datum = transformGenericOptions(ForeignServerRelationId,
 										datum,
 										stmt->options,
-										fdw->fdwvalidator);
+										fdw->fdwvalidator,
+										fdw->fdwid, fdw->owner,
+										pstate->p_provenances,
+										pstate->p_pidx);
 
 		if (DatumGetPointer(datum) != NULL)
 			repl_val[Anum_pg_foreign_server_srvoptions - 1] = datum;
@@ -1205,7 +1232,7 @@ user_mapping_ddl_aclcheck(Oid umuserid, Oid serverid, const char *servername)
  * Create user mapping
  */
 ObjectAddress
-CreateUserMapping(CreateUserMappingStmt *stmt)
+CreateUserMapping(ParseState *pstate, CreateUserMappingStmt *stmt)
 {
 	Relation	rel;
 	Datum		useoptions;
@@ -1282,7 +1309,10 @@ CreateUserMapping(CreateUserMappingStmt *stmt)
 	useoptions = transformGenericOptions(UserMappingRelationId,
 										 PointerGetDatum(NULL),
 										 stmt->options,
-										 fdw->fdwvalidator);
+										 fdw->fdwvalidator,
+										 fdw->fdwid, fdw->owner,
+										 pstate->p_provenances,
+										 pstate->p_pidx);
 
 	if (DatumGetPointer(useoptions) != NULL)
 		values[Anum_pg_user_mapping_umoptions - 1] = useoptions;
@@ -1331,7 +1361,7 @@ CreateUserMapping(CreateUserMappingStmt *stmt)
  * Alter user mapping
  */
 ObjectAddress
-AlterUserMapping(AlterUserMappingStmt *stmt)
+AlterUserMapping(ParseState *pstate, AlterUserMappingStmt *stmt)
 {
 	Relation	rel;
 	HeapTuple	tp;
@@ -1396,7 +1426,10 @@ AlterUserMapping(AlterUserMappingStmt *stmt)
 		datum = transformGenericOptions(UserMappingRelationId,
 										datum,
 										stmt->options,
-										fdw->fdwvalidator);
+										fdw->fdwvalidator,
+										fdw->fdwid, fdw->owner,
+										pstate->p_provenances,
+										pstate->p_pidx);
 
 		if (DatumGetPointer(datum) != NULL)
 			repl_val[Anum_pg_user_mapping_umoptions - 1] = datum;
@@ -1509,7 +1542,7 @@ RemoveUserMapping(DropUserMappingStmt *stmt)
  * call after DefineRelation().
  */
 void
-CreateForeignTable(CreateForeignTableStmt *stmt, Oid relid)
+CreateForeignTable(ParseState *pstate, CreateForeignTableStmt *stmt, Oid relid)
 {
 	Relation	ftrel;
 	Datum		ftoptions;
@@ -1559,7 +1592,10 @@ CreateForeignTable(CreateForeignTableStmt *stmt, Oid relid)
 	ftoptions = transformGenericOptions(ForeignTableRelationId,
 										PointerGetDatum(NULL),
 										stmt->options,
-										fdw->fdwvalidator);
+										fdw->fdwvalidator,
+										fdw->fdwid, fdw->owner,
+										pstate->p_provenances,
+										pstate->p_pidx);
 
 	if (DatumGetPointer(ftoptions) != NULL)
 		values[Anum_pg_foreign_table_ftoptions - 1] = ftoptions;

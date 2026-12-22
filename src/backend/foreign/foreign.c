@@ -196,13 +196,17 @@ GetForeignServerByName(const char *srvname, bool missing_ok)
 /*
  * Retrieve connection string from server's FDW.
  *
+ * provenances and pidx say what named the server.
+ *
  * NB: leaks into CurrentMemoryContext.
  */
 char *
-ForeignServerConnectionString(Oid userid, ForeignServer *server)
+ForeignServerConnectionString(Oid userid, ForeignServer *server,
+							  Provenances *provenances, ProvenanceIndex pidx)
 {
 	ForeignDataWrapper *fdw;
 	Datum		connection_datum;
+	FmgrInfo	flinfo;
 
 	fdw = GetForeignDataWrapper(server->fdwid);
 
@@ -213,10 +217,21 @@ ForeignServerConnectionString(Oid userid, ForeignServer *server)
 						fdw->fdwname),
 				 errdetail("Foreign data wrapper must be defined with CONNECTION specified.")));
 
-	connection_datum = OidFunctionCall3(fdw->fdwconnection,
-										ObjectIdGetDatum(userid),
-										ObjectIdGetDatum(server->serverid),
-										PointerGetDatum(NULL));
+	/*
+	 * The server names the wrapper, and the wrapper the function.  Keep their
+	 * entries out of the caller's provenances.
+	 */
+	provenances = InitProvenances(provenances, pidx);
+	pidx = ProvenanceForForeignServer(provenances, server->serverid,
+									  server->owner, 0);
+	pidx = ProvenanceForForeignDataWrapper(provenances, fdw->fdwid,
+										   fdw->owner, pidx);
+	fmgr_info(fdw->fdwconnection, &flinfo, provenances, pidx);
+
+	connection_datum = FunctionCall3(&flinfo,
+									 ObjectIdGetDatum(userid),
+									 ObjectIdGetDatum(server->serverid),
+									 PointerGetDatum(NULL));
 
 	return text_to_cstring(DatumGetTextPP(connection_datum));
 }

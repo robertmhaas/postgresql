@@ -48,6 +48,7 @@ PG_MODULE_MAGIC;
 
 PG_FUNCTION_INFO_V1(prov_datum);
 PG_FUNCTION_INFO_V1(prov_void);
+PG_FUNCTION_INFO_V1(prov_conninfo);
 PG_FUNCTION_INFO_V1(prov_zero);
 PG_FUNCTION_INFO_V1(prov_int4);
 PG_FUNCTION_INFO_V1(prov_int4_diff);
@@ -126,6 +127,17 @@ prov_zero(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	PG_RETURN_INT32(0);
+}
+
+/*
+ * Report and return a connection string, for use as a foreign-data wrapper's
+ * connection function.
+ */
+Datum
+prov_conninfo(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_TEXT_P(cstring_to_text("dbname=nowhere password=none"));
 }
 
 /*
