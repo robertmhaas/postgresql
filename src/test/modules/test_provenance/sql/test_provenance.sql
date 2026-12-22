@@ -1517,6 +1517,25 @@ INSERT INTO wonderful_indexed_view VALUES (1, 5);
 RESET SESSION AUTHORIZATION;
 
 --
+-- A row that conflicts with one already there is reported with both keys
+-- written out by the output function of evil's type, and the view is why
+-- here too.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_keyed (k evil_int, EXCLUDE USING btree (k WITH =));
+GRANT INSERT ON fantastic_keyed TO regress_wonderful;
+GRANT SELECT ON fantastic_keyed TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_keyed_view AS SELECT * FROM fantastic_keyed;
+GRANT INSERT ON wonderful_keyed_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_keyed_view VALUES ('1');
+INSERT INTO wonderful_keyed_view VALUES ('1');
+RESET SESSION AUTHORIZATION;
+
+--
 -- A join clause in wonderful's view, on a type whose equality operator is
 -- evil's.  The planner may turn the clause around, or build it again from
 -- what it knows to be equal, and what it builds comes from the view as much

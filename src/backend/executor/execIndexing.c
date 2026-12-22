@@ -132,7 +132,8 @@ static bool check_exclusion_or_unique_constraint(Relation heap, Relation index,
 												 IndexInfo *indexInfo,
 												 const ItemPointerData *tupleid,
 												 const Datum *values, const bool *isnull,
-												 EState *estate, bool newIndex,
+												 EState *estate, ProvenanceIndex pidx,
+												 bool newIndex,
 												 CEOUC_WAIT_MODE waitMode,
 												 bool violationOK,
 												 ItemPointer conflictTid);
@@ -338,6 +339,7 @@ ExecInsertIndexTuples(ResultRelInfo *resultRelInfo,
 	ExprContext *econtext;
 	Datum		values[INDEX_MAX_KEYS];
 	bool		isnull[INDEX_MAX_KEYS];
+	ProvenanceIndex pidx;
 
 	Assert(ItemPointerIsValid(tupleid));
 
@@ -504,11 +506,12 @@ ExecInsertIndexTuples(ResultRelInfo *resultRelInfo,
 				waitMode = CEOUC_WAIT;
 			}
 
+			pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 			satisfiesConstraint =
 				check_exclusion_or_unique_constraint(heapRelation,
 													 indexRelation, indexInfo,
 													 tupleid, values, isnull,
-													 estate, false,
+													 estate, pidx, false,
 													 waitMode, violationOK, NULL);
 		}
 
@@ -567,6 +570,7 @@ ExecCheckIndexConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
 	bool		isnull[INDEX_MAX_KEYS];
 	ItemPointerData invalidItemPtr;
 	bool		checkedIndex = false;
+	ProvenanceIndex pidx;
 
 	ItemPointerSetInvalid(conflictTid);
 	ItemPointerSetInvalid(&invalidItemPtr);
@@ -656,10 +660,12 @@ ExecCheckIndexConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
 					   values,
 					   isnull);
 
+		pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 		satisfiesConstraint =
 			check_exclusion_or_unique_constraint(heapRelation, indexRelation,
 												 indexInfo, tupleid,
-												 values, isnull, estate, false,
+												 values, isnull, estate, pidx,
+												 false,
 												 CEOUC_WAIT, true,
 												 conflictTid);
 		if (!satisfiesConstraint)
@@ -682,6 +688,8 @@ ExecCheckIndexConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
  *		haven't inserted a new tuple yet)
  * values, isnull: the *index* column values computed for the new tuple
  * estate: an EState we can do evaluation in
+ * pidx: index into estate->es_provenances of what led to the insertion, for
+ *		the output functions that an error message calls
  * newIndex: if true, we are trying to build a new index (this affects
  *		only the wording of error messages)
  * waitMode: whether to wait for concurrent inserters/deleters
@@ -719,7 +727,8 @@ check_exclusion_or_unique_constraint(Relation heap, Relation index,
 									 IndexInfo *indexInfo,
 									 const ItemPointerData *tupleid,
 									 const Datum *values, const bool *isnull,
-									 EState *estate, bool newIndex,
+									 EState *estate, ProvenanceIndex pidx,
+									 bool newIndex,
 									 CEOUC_WAIT_MODE waitMode,
 									 bool violationOK,
 									 ItemPointer conflictTid)
@@ -933,11 +942,11 @@ retry:
 		}
 
 		error_new = BuildIndexValueDescription(index, values, isnull,
-											   estate->es_provenances, 0);
+											   estate->es_provenances, pidx);
 		error_existing = BuildIndexValueDescription(index, existing_values,
 													existing_isnull,
 													estate->es_provenances,
-													0);
+													pidx);
 		if (newIndex)
 			ereport(ERROR,
 					(errcode(ERRCODE_EXCLUSION_VIOLATION),
@@ -999,7 +1008,7 @@ check_exclusion_constraint(Relation heap, Relation index,
 {
 	(void) check_exclusion_or_unique_constraint(heap, index, indexInfo, tupleid,
 												values, isnull,
-												estate, newIndex,
+												estate, 0, newIndex,
 												CEOUC_WAIT, false, NULL);
 }
 
