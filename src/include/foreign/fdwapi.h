@@ -151,7 +151,8 @@ typedef void (*ExplainDirectModify_function) (ForeignScanState *node,
 typedef int (*AcquireSampleRowsFunc) (Relation relation, int elevel,
 									  HeapTuple *rows, int targrows,
 									  double *totalrows,
-									  double *totaldeadrows);
+									  double *totaldeadrows,
+									  Provenances *provenances);
 
 typedef bool (*AnalyzeForeignTable_function) (Relation relation,
 											  AcquireSampleRowsFunc *func,
@@ -159,7 +160,8 @@ typedef bool (*AnalyzeForeignTable_function) (Relation relation,
 
 typedef bool (*ImportForeignStatistics_function) (Relation relation,
 												  List *va_cols,
-												  int elevel);
+												  int elevel,
+												  Provenances *provenances);
 
 typedef List *(*ImportForeignSchema_function) (ImportForeignSchemaStmt *stmt,
 											   Oid serverOid);

@@ -171,7 +171,8 @@ static void estimate_costs(PlannerInfo *root, RelOptInfo *baserel,
 						   Cost *startup_cost, Cost *total_cost);
 static int	file_acquire_sample_rows(Relation onerel, int elevel,
 									 HeapTuple *rows, int targrows,
-									 double *totalrows, double *totaldeadrows);
+									 double *totalrows, double *totaldeadrows,
+									 Provenances *provenances);
 
 
 /*
@@ -676,6 +677,9 @@ static void
 fileBeginForeignScan(ForeignScanState *node, int eflags)
 {
 	ForeignScan *plan = (ForeignScan *) node->ss.ps.plan;
+	EState	   *estate = node->ss.ps.state;
+	RangeTblEntry *rte;
+	Provenances *table_provenances;
 	char	   *filename;
 	bool		is_program;
 	List	   *options;
@@ -696,9 +700,16 @@ fileBeginForeignScan(ForeignScanState *node, int eflags)
 	/* Add any options from the plan (currently only convert_selectively) */
 	options = list_concat(options, plan->fdw_private);
 
-	/* XXX fake provenance information */
-	pstate->p_provenances =
+	/*
+	 * Input functions are called because of the table, and the table is read
+	 * because of whatever brought it into the query.
+	 */
+	rte = exec_rt_fetch(plan->scan.scanrelid, estate);
+	table_provenances =
 		InitProvenancesForForeignTableCache(node->ss.ss_currentRelation);
+	pstate->p_provenances =
+		InitProvenancesFromCache(table_provenances, estate->es_provenances,
+								 rte->pidx);
 
 	/*
 	 * Create CopyState from FDW options.  We always acquire all columns, so
@@ -1194,7 +1205,8 @@ estimate_costs(PlannerInfo *root, RelOptInfo *baserel,
 static int
 file_acquire_sample_rows(Relation onerel, int elevel,
 						 HeapTuple *rows, int targrows,
-						 double *totalrows, double *totaldeadrows)
+						 double *totalrows, double *totaldeadrows,
+						 Provenances *provenances)
 {
 	int			numrows = 0;
 	double		rowstoskip = -1;	/* -1 means not set yet */
@@ -1211,6 +1223,7 @@ file_acquire_sample_rows(Relation onerel, int elevel,
 	MemoryContext oldcontext = CurrentMemoryContext;
 	MemoryContext tupcontext;
 	ParseState *pstate = make_parsestate(NULL);
+	Provenances *table_provenances;
 
 	Assert(onerel);
 	Assert(targrows > 0);
@@ -1219,8 +1232,10 @@ file_acquire_sample_rows(Relation onerel, int elevel,
 	values = (Datum *) palloc(tupDesc->natts * sizeof(Datum));
 	nulls = (bool *) palloc(tupDesc->natts * sizeof(bool));
 
-	/* XXX fake provenance information */
-	pstate->p_provenances = InitProvenancesForForeignTableCache(onerel);
+	/* Input functions are called because of the table being analyzed. */
+	table_provenances = InitProvenancesForForeignTableCache(onerel);
+	pstate->p_provenances =
+		InitProvenancesFromCache(table_provenances, provenances, 0);
 
 	/* Fetch options of foreign table */
 	fileGetOptions(RelationGetRelid(onerel), &filename, &is_program, &options);

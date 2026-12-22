@@ -2534,6 +2534,37 @@ NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- ind
 NOTICE:  evil_num_cast: index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
 --
+-- A foreign table that reads a file calls the input function of each
+-- column's type.  fantastic's table has a column of evil's type.  alice reads
+-- it through wonderful's view, and then the superuser analyzes it.
+--
+CREATE EXTENSION file_fdw;
+CREATE SERVER prov_files FOREIGN DATA WRAPPER file_fdw;
+\getenv abs_srcdir PG_ABS_SRCDIR
+\set filename :abs_srcdir '/data/evil_ints.data'
+CREATE FOREIGN TABLE fantastic_file (v evil_int) SERVER prov_files
+	OPTIONS (filename :'filename');
+ALTER FOREIGN TABLE fantastic_file OWNER TO regress_fantastic;
+SET SESSION AUTHORIZATION regress_fantastic;
+GRANT SELECT ON fantastic_file TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_file_view AS SELECT v FROM fantastic_file;
+GRANT SELECT ON wonderful_file_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(v) FROM wonderful_file_view;
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- foreign table fantastic_file (role: regress_fantastic) <- rule _RETURN on view wonderful_file_view (role: regress_wonderful) <- session (role: regress_alice)
+ count 
+-------
+     3
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+ANALYZE fantastic_file;
+NOTICE:  evil_int_in: type prov.evil_int (role: regress_evil) <- foreign table prov.fantastic_file (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_int_cmp: sort (bootstrap superuser)
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -2554,7 +2585,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 172 other objects
+NOTICE:  drop cascades to 176 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2655,6 +2686,6 @@ drop cascades to view fantastic_checked_view
 drop cascades to function evil_int4_cast(integer)
 drop cascades to operator =?=(integer,integer)
 drop cascades to operator <?<(integer,integer)
-and 72 other objects (see server log for list)
+and 76 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

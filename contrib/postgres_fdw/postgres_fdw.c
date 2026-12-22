@@ -584,7 +584,8 @@ static bool postgresAnalyzeForeignTable(Relation relation,
 										BlockNumber *totalpages);
 static bool postgresImportForeignStatistics(Relation relation,
 											List *va_cols,
-											int elevel);
+											int elevel,
+											Provenances *provenances);
 static List *postgresImportForeignSchema(ImportForeignSchemaStmt *stmt,
 										 Oid serverOid);
 static void postgresGetForeignJoinPaths(PlannerInfo *root,
@@ -687,7 +688,8 @@ static void process_query_params(ExprContext *econtext,
 static int	postgresAcquireSampleRowsFunc(Relation relation, int elevel,
 										  HeapTuple *rows, int targrows,
 										  double *totalrows,
-										  double *totaldeadrows);
+										  double *totaldeadrows,
+										  Provenances *provenances);
 static void analyze_row_processor(PGresult *res, int row,
 								  PgFdwAnalyzeState *astate);
 static bool fetch_remote_statistics(Relation relation,
@@ -5256,7 +5258,8 @@ static int
 postgresAcquireSampleRowsFunc(Relation relation, int elevel,
 							  HeapTuple *rows, int targrows,
 							  double *totalrows,
-							  double *totaldeadrows)
+							  double *totaldeadrows,
+							  Provenances *provenances)
 {
 	PgFdwAnalyzeState astate;
 	ForeignTable *table;
@@ -5619,7 +5622,8 @@ analyze_row_processor(PGresult *res, int row, PgFdwAnalyzeState *astate)
  * 		Attempt to fetch/restore remote statistics instead of sampling.
  */
 static bool
-postgresImportForeignStatistics(Relation relation, List *va_cols, int elevel)
+postgresImportForeignStatistics(Relation relation, List *va_cols, int elevel,
+								Provenances *provenances)
 {
 	const char *schemaname = NULL;
 	const char *relname = NULL;
@@ -5631,7 +5635,8 @@ postgresImportForeignStatistics(Relation relation, List *va_cols, int elevel)
 	bool		restore_stats = false;
 	bool		ok = false;
 	ListCell   *lc;
-	Provenances *provenances;
+	Provenances *table_provenances;
+	Provenances *import_provenances;
 
 	schemaname = get_namespace_name(RelationGetNamespace(relation));
 	relname = RelationGetRelationName(relation);
@@ -5681,8 +5686,10 @@ postgresImportForeignStatistics(Relation relation, List *va_cols, int elevel)
 		return false;
 	}
 
-	/* PROVENANCE-TODO: Caller must pass provenances for us to extend. */
-	provenances = InitProvenancesForForeignTableCache(relation);
+	/* What we run to store the statistics is run because of the table. */
+	table_provenances = InitProvenancesForForeignTableCache(relation);
+	import_provenances =
+		InitProvenancesFromCache(table_provenances, provenances, 0);
 
 	/*
 	 * OK, let's do it.
@@ -5698,7 +5705,7 @@ postgresImportForeignStatistics(Relation relation, List *va_cols, int elevel)
 	if (ok)
 		ok = import_fetched_statistics(schemaname, relname,
 									   attrcnt, remattrmap, &remstats,
-									   provenances);
+									   import_provenances);
 
 	if (ok)
 		ereport(elevel,

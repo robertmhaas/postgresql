@@ -1664,6 +1664,30 @@ ALTER TABLE fantastic_excluded ALTER COLUMN a TYPE int4;
 ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
 
 --
+-- A foreign table that reads a file calls the input function of each
+-- column's type.  fantastic's table has a column of evil's type.  alice reads
+-- it through wonderful's view, and then the superuser analyzes it.
+--
+CREATE EXTENSION file_fdw;
+CREATE SERVER prov_files FOREIGN DATA WRAPPER file_fdw;
+\getenv abs_srcdir PG_ABS_SRCDIR
+\set filename :abs_srcdir '/data/evil_ints.data'
+CREATE FOREIGN TABLE fantastic_file (v evil_int) SERVER prov_files
+	OPTIONS (filename :'filename');
+ALTER FOREIGN TABLE fantastic_file OWNER TO regress_fantastic;
+SET SESSION AUTHORIZATION regress_fantastic;
+GRANT SELECT ON fantastic_file TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_file_view AS SELECT v FROM fantastic_file;
+GRANT SELECT ON wonderful_file_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(v) FROM wonderful_file_view;
+RESET SESSION AUTHORIZATION;
+ANALYZE fantastic_file;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

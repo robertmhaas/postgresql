@@ -1397,7 +1397,8 @@ AcquireSampleRowsFunc(Relation relation,
                       HeapTuple *rows,
                       int targrows,
                       double *totalrows,
-                      double *totaldeadrows);
+                      double *totaldeadrows,
+                      Provenances *provenances);
 </programlisting>
 
      A random sample of up to <parameter>targrows</parameter> rows should be collected
@@ -1407,6 +1408,8 @@ AcquireSampleRowsFunc(Relation relation,
      the table into the output parameters <parameter>totalrows</parameter> and
      <parameter>totaldeadrows</parameter>.  (Set <parameter>totaldeadrows</parameter> to zero
      if the FDW does not have any concept of dead rows.)
+     <parameter>provenances</parameter> says what led to the table being
+     analyzed, for use in looking up any functions that are called.
     </para>
 
     <para>
@@ -1414,7 +1417,8 @@ AcquireSampleRowsFunc(Relation relation,
 bool
 ImportForeignStatistics(Relation relation,
                         List *va_cols,
-                        int elevel);
+                        int elevel,
+                        Provenances *provenances);
 </programlisting>
 
      This function is called before the <function>AnalyzeForeignTable</function>
@@ -1427,6 +1431,8 @@ ImportForeignStatistics(Relation relation,
      NIL, contains the columns specified in the <command>ANALYZE</command>
      command.  <literal>elevel</literal> contains a flag indicating a logging
      level to use.
+     <literal>provenances</literal> says what led to the table being
+     analyzed, for use in looking up any functions that are called.
      If the function imports the statistics successfully, it should return
      <literal>true</literal>.  Otherwise, return <literal>false</literal>, in
      which case <function>AnalyzeForeignTable</function> callback function is
