@@ -202,8 +202,15 @@ coerce_to_column_type(ParseState *pstate, Relation rel, Node *expr,
  * applies length conversion, and in those cases only, the result will
  * already be properly coerced to the specified typmod.
  *
- * pstate carries provenances, and is also used in the case that we are able to
- * resolve the type of a previously UNKNOWN Param.
+ * pstate carries provenances.  Calls from outside the parser pass one made
+ * just for that, with an empty range table.  This mostly works, but note
+ * the following restrictions:
+ * 1. No p_coerce_param_hook processing is possible, so Params receive
+ * no special treatment.
+ * 2. Whole-row Vars of type RECORD (those referring to non-table FROM items
+ * such as joins or sub-selects) cannot be cast to named composite types,
+ * since we can't resolve their columns.
+ * 3. No error position information will be provided.
  *
  * Note: this function must not modify the given expression tree, only add
  * decoration on top of it.  See transformSetOperationTree, for example.
@@ -1157,7 +1164,7 @@ build_coercion_expression(ParseState *pstate, Node *node,
  *		Coerce a RECORD to a specific composite type.
  *
  * Currently we only support this for inputs that are RowExprs or whole-row
- * Vars.
+ * Vars.  A pstate from outside the parser prevents handling the latter case.
  */
 static Node *
 coerce_record_to_complex(ParseState *pstate, Node *node,
@@ -1188,11 +1195,27 @@ coerce_record_to_complex(ParseState *pstate, Node *node,
 			 ((Var *) node)->varattno == InvalidAttrNumber)
 	{
 		Var		   *var = (Var *) node;
-		ParseNamespaceItem *nsitem;
+		ParseState *varpstate = pstate;
 
-		nsitem = GetNSItemByVar(pstate, var);
-		args = expandNSItemVars(pstate, nsitem, var->varlevelsup,
-								var->location, NULL);
+		/* Find the Var's level; a pstate from outside the parser has none */
+		for (Index up = 0; varpstate && up < var->varlevelsup; up++)
+			varpstate = varpstate->parentParseState;
+
+		if (varpstate && varpstate->p_rtable != NIL)
+		{
+			ParseNamespaceItem *nsitem;
+
+			nsitem = GetNSItemByVar(pstate, var);
+			args = expandNSItemVars(pstate, nsitem, var->varlevelsup,
+									var->location, NULL);
+		}
+		else
+			ereport(ERROR,
+					(errcode(ERRCODE_CANNOT_COERCE),
+					 errmsg("cannot cast type %s to %s",
+							format_type_be(RECORDOID),
+							format_type_be(targetTypeId)),
+					 errhint("Cast the whole-row variable to the desired type explicitly.")));
 	}
 	else
 		ereport(ERROR,
@@ -1304,8 +1327,7 @@ coerce_record_to_complex(ParseState *pstate, Node *node,
  *
  * Returns the possibly-transformed node tree.
  *
- * As with coerce_type, pstate may be NULL if no special unknown-Param
- * processing is wanted.
+ * As with coerce_type, pstate may come from outside the parser.
  */
 Node *
 coerce_to_boolean(ParseState *pstate, Node *node,
@@ -1351,8 +1373,7 @@ coerce_to_boolean(ParseState *pstate, Node *node,
  *
  * Returns the possibly-transformed node tree.
  *
- * As with coerce_type, pstate may be NULL if no special unknown-Param
- * processing is wanted.
+ * As with coerce_type, pstate may come from outside the parser.
  */
 Node *
 coerce_to_specific_type_typmod(ParseState *pstate, Node *node,
@@ -1400,8 +1421,7 @@ coerce_to_specific_type_typmod(ParseState *pstate, Node *node,
  *
  * Returns the possibly-transformed node tree.
  *
- * As with coerce_type, pstate may be NULL if no special unknown-Param
- * processing is wanted.
+ * As with coerce_type, pstate may come from outside the parser.
  */
 Node *
 coerce_to_specific_type(ParseState *pstate, Node *node,
@@ -1497,6 +1517,7 @@ parser_coercion_errposition(ParseState *pstate,
  *		This is used for determining the output type of CASE, UNION,
  *		and similar constructs.
  *
+ * 'pstate' is used only for error reporting, and can be NULL.
  * 'exprs' is a *nonempty* list of expressions.  Note that earlier items
  * in the list will be preferred if there is doubt.
  * 'context' is a phrase to use in the error message if we fail to select
@@ -1736,8 +1757,7 @@ select_common_type_from_oids(int nargs, const Oid *typeids, bool noerror)
  * expressions to the desired type.  'context' is a phrase to use in the
  * error message if we fail to coerce.
  *
- * As with coerce_type, pstate may be NULL if no special unknown-Param
- * processing is wanted.
+ * As with coerce_type, pstate may come from outside the parser.
  */
 Node *
 coerce_to_common_type(ParseState *pstate, Node *node,
