@@ -22,8 +22,11 @@
 
 #include "postgres.h"
 
+#include "access/htup_details.h"
 #include "access/transam.h"
 #include "catalog/pg_authid_d.h"
+#include "catalog/pg_proc.h"
+#include "catalog/pg_type_d.h"
 #include "commands/event_trigger.h"
 #include "commands/trigger.h"
 #include "fmgr.h"
@@ -36,6 +39,7 @@
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
+#include "utils/syscache.h"
 #include "utils/tuplestore.h"
 
 PG_MODULE_MAGIC;
@@ -72,6 +76,7 @@ static char *describe_chain(Provenances *provenances, ProvenanceIndex pidx);
 static bool prov_needs_fmgr_hook(Oid functionId);
 static void prov_fmgr_hook(FmgrHookEventType event, FmgrInfo *flinfo,
 						   Datum *arg);
+static bool function_is_checked(Oid functionId);
 static void check_running_functions(FmgrInfo *flinfo);
 
 /*
@@ -327,30 +332,67 @@ _PG_init(void)
 static bool
 prov_needs_fmgr_hook(Oid functionId)
 {
-	if (check_running && functionId >= FirstNormalObjectId)
+	if (check_running && function_is_checked(functionId))
 		return true;
 
 	return prev_needs_fmgr_hook ? prev_needs_fmgr_hook(functionId) : false;
 }
 
+/*
+ * We use the hook's private datum to remember whether the function was put on
+ * the list, since the catalogs can't be consulted when the call has failed.
+ */
 static void
 prov_fmgr_hook(FmgrHookEventType event, FmgrInfo *flinfo, Datum *arg)
 {
-	if (check_running && flinfo->fn_oid >= FirstNormalObjectId)
+	if (event == FHET_START)
 	{
-		if (event == FHET_START)
+		*arg = BoolGetDatum(check_running &&
+							function_is_checked(flinfo->fn_oid));
+		if (DatumGetBool(*arg))
 		{
 			check_running_functions(flinfo);
 			if (num_running_functions < MAX_RUNNING_FUNCTIONS)
 				running_functions[num_running_functions] = flinfo->fn_oid;
 			num_running_functions++;
 		}
-		else
-			num_running_functions--;
 	}
+	else if (DatumGetBool(*arg))
+		num_running_functions--;
 
 	if (prev_fmgr_hook)
 		prev_fmgr_hook(event, flinfo, arg);
+}
+
+/*
+ * Should this function be on the list of running functions?
+ *
+ * Built-in functions are left out, and so is one that takes an argument of
+ * type internal: SQL can't name it, so it is never there because someone
+ * asked for it by name.  A language's inline handler is the common case.
+ */
+static bool
+function_is_checked(Oid functionId)
+{
+	HeapTuple	tuple;
+	Form_pg_proc procform;
+	bool		result = true;
+
+	if (functionId < FirstNormalObjectId)
+		return false;
+
+	tuple = SearchSysCache1(PROCOID, ObjectIdGetDatum(functionId));
+	if (!HeapTupleIsValid(tuple))
+		return false;
+	procform = (Form_pg_proc) GETSTRUCT(tuple);
+	for (int i = 0; i < procform->pronargs; i++)
+	{
+		if (procform->proargtypes.values[i] == INTERNALOID)
+			result = false;
+	}
+	ReleaseSysCache(tuple);
+
+	return result;
 }
 
 /*
