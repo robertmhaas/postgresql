@@ -28,6 +28,7 @@
 #include "catalog/pg_opfamily_d.h"
 #include "catalog/pg_policy_d.h"
 #include "catalog/pg_proc_d.h"
+#include "catalog/pg_publication_d.h"
 #include "catalog/pg_rewrite_d.h"
 #include "catalog/pg_statistic_ext_d.h"
 #include "catalog/pg_subscription_d.h"
@@ -1371,6 +1372,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 			break;
 		case PROVENANCE_POLICY:
 			class_id = PolicyRelationId;
+			break;
+		case PROVENANCE_PUBLICATION:
+			class_id = PublicationRelationId;
 			break;
 		case PROVENANCE_RULE:
 			class_id = RewriteRelationId;
