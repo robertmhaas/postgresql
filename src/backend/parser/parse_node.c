@@ -60,6 +60,7 @@ make_parsestate(ParseState *parentParseState)
 		/* query environment stays in context for the whole parse analysis */
 		pstate->p_queryEnv = parentParseState->p_queryEnv;
 		pstate->p_provenances = parentParseState->p_provenances;
+		pstate->p_pidx = parentParseState->p_pidx;
 	}
 
 	return pstate;

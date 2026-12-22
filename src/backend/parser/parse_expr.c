@@ -2302,6 +2302,7 @@ transformMinMaxExpr(ParseState *pstate, MinMaxExpr *m)
 	const char *funcname = (m->op == IS_GREATEST) ? "GREATEST" : "LEAST";
 	ListCell   *args;
 
+	newm->pidx = pstate->p_pidx;
 	newm->op = m->op;
 	foreach(args, m->args)
 	{
@@ -3051,7 +3052,9 @@ make_row_comparison_op(ParseState *pstate, List *opname,
 	rcexpr->rargs = rargs;
 
 	/* direct parser input */
-	rcexpr->pidxarr = palloc0_array(ProvenanceIndex, nopers);
+	rcexpr->pidxarr = palloc_array(ProvenanceIndex, nopers);
+	for (int i = 0; i < nopers; i++)
+		rcexpr->pidxarr[i] = pstate->p_pidx;
 
 	return (Node *) rcexpr;
 }
@@ -4034,7 +4037,7 @@ transformJsonAggConstructor(ParseState *pstate, JsonAggConstructor *agg_ctor,
 		 * was determined by hard-coded logic in the caller. But, such
 		 * hard-coded logic doesn't show up in provenance chains.
 		 */
-		wfunc->pidx = 0;
+		wfunc->pidx = pstate->p_pidx;
 
 		/*
 		 * ordered aggs not allowed in windows yet
@@ -4071,7 +4074,7 @@ transformJsonAggConstructor(ParseState *pstate, JsonAggConstructor *agg_ctor,
 		aggref->aggsplit = AGGSPLIT_SIMPLE; /* planner might change this */
 		aggref->aggno = -1;		/* planner will set aggno and aggtransno */
 		aggref->aggtransno = -1;
-		aggref->pidx = 0;		/* as in WindowFunc case above */
+		aggref->pidx = pstate->p_pidx;	/* as in WindowFunc case above */
 		aggref->location = agg_ctor->location;
 
 		transformAggregateCall(pstate, aggref, args, agg_ctor->agg_order, false);
@@ -4674,6 +4677,7 @@ transformJsonFuncExpr(ParseState *pstate, JsonFuncExpr *func)
 	}
 
 	jsexpr = makeNode(JsonExpr);
+	jsexpr->pidx = pstate->p_pidx;
 	jsexpr->location = func->location;
 	jsexpr->op = func->op;
 	jsexpr->column_name = func->column_name;

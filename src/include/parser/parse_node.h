@@ -241,6 +241,13 @@ struct ParseState
 
 	Provenances *p_provenances; /* call source provenance */
 
+	/*
+	 * Where in p_provenances the provenance chains of the nodes we build
+	 * begin.  This is zero for parse analysis of a query, but code that uses
+	 * the parser to build nodes on behalf of something else sets it.
+	 */
+	ProvenanceIndex p_pidx;
+
 	QueryEnvironment *p_queryEnv;	/* curr env, incl refs to enclosing env */
 	GraphTableParseState *p_graph_table_pstate; /* Current graph table
 												 * namespace, if any */

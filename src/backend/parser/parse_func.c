@@ -768,7 +768,7 @@ ParseFuncOrColumn(ParseState *pstate, List *funcname, List *fargs,
 		funcexpr->funcformat = funcformat;
 		/* funccollid and inputcollid will be set by parse_collate.c */
 		funcexpr->args = fargs;
-		funcexpr->pidx = 0;		/* direct parser input */
+		funcexpr->pidx = pstate->p_pidx;	/* direct parser input */
 		funcexpr->location = location;
 
 		retval = (Node *) funcexpr;
@@ -794,7 +794,7 @@ ParseFuncOrColumn(ParseState *pstate, List *funcname, List *fargs,
 		aggref->aggsplit = AGGSPLIT_SIMPLE; /* planner might change this */
 		aggref->aggno = -1;		/* planner will set aggno and aggtransno */
 		aggref->aggtransno = -1;
-		aggref->pidx = 0;		/* direct parser input */
+		aggref->pidx = pstate->p_pidx;	/* direct parser input */
 		aggref->location = location;
 
 		/*
@@ -852,7 +852,7 @@ ParseFuncOrColumn(ParseState *pstate, List *funcname, List *fargs,
 		wfunc->aggfilter = agg_filter;
 		wfunc->ignore_nulls = ignore_nulls;
 		wfunc->runCondition = NIL;
-		wfunc->pidx = 0;		/* direct parser input */
+		wfunc->pidx = pstate->p_pidx;	/* direct parser input */
 		wfunc->location = location;
 
 		/*

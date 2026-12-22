@@ -1095,7 +1095,8 @@ rewriteTargetListIU(List *targetList,
 													 att_tup->attcollation,
 													 att_tup->attlen,
 													 att_tup->attbyval,
-													 provenances);
+													 provenances,
+													 pidx);
 			}
 
 			if (new_expr)
@@ -1370,9 +1371,13 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	 */
 	exprtype = exprType(expr);
 
-	/* dummy parse state to carry provenances */
+	/*
+	 * Dummy parse state to carry provenances.  Any coercion is on account of
+	 * the column's type, so it has the provenance of the relation.
+	 */
 	pstate = make_parsestate(NULL);
 	pstate->p_provenances = provenances;
+	pstate->p_pidx = pidx;
 
 	expr = coerce_to_target_type(pstate,
 								 expr, exprtype,
@@ -1676,7 +1681,8 @@ rewriteValuesRTE(Query *parsetree, RangeTblEntry *rte, int rti,
 													 att_tup->attcollation,
 													 att_tup->attlen,
 													 att_tup->attbyval,
-													 provenances);
+													 provenances,
+													 pidx);
 				}
 				newList = lappend(newList, new_expr);
 			}

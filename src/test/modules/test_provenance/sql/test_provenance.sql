@@ -1129,6 +1129,32 @@ INSERT INTO alice_excluded VALUES ('2');
 RESET SESSION AUTHORIZATION;
 
 --
+-- The system adds coercions that nobody wrote.  A column that an INSERT
+-- leaves out, or that is set to DEFAULT with no default, gets a NULL that
+-- is checked against the column's domain.  For the INSERTs, that check has
+-- the chain of whatever brought the table into the query, which here is a
+-- view.  The UPDATE names the view's own column, so there the NULL is the
+-- statement's doing, as it would be for SET d = NULL.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_null_domain AS int4
+	CHECK (evil_f(coalesce(VALUE, 0)) >= 0);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_coerced (a int4, d evil_null_domain);
+GRANT ALL ON fantastic_coerced TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_coerced_view AS SELECT a, d FROM fantastic_coerced;
+GRANT ALL ON wonderful_coerced_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_coerced_view (a) VALUES (1);
+INSERT INTO wonderful_coerced_view VALUES (2, DEFAULT), (3, DEFAULT);
+UPDATE wonderful_coerced_view SET d = DEFAULT WHERE a = 1;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

@@ -155,7 +155,8 @@ static List *fetch_function_defaults(HeapTuple func_tuple,
 static void recheck_cast_function_args(List *args, Oid result_type,
 									   Oid *proargtypes, int pronargs,
 									   HeapTuple func_tuple,
-									   Provenances *provenances);
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 static Expr *evaluate_function(Oid funcid, Oid result_type, int32 result_typmod,
 							   Oid result_collid, Oid input_collid, List *args,
 							   bool funcvariadic,
@@ -5116,7 +5117,7 @@ expand_function_arguments(List *args, bool include_out_arguments,
 		/* Recheck argument types and add casts if needed */
 		recheck_cast_function_args(args, result_type,
 								   proargtypes, pronargs,
-								   func_tuple, provenances);
+								   func_tuple, provenances, pidx);
 	}
 	else if (list_length(args) < pronargs)
 	{
@@ -5126,7 +5127,7 @@ expand_function_arguments(List *args, bool include_out_arguments,
 		/* Recheck argument types and add casts if needed */
 		recheck_cast_function_args(args, result_type,
 								   proargtypes, pronargs,
-								   func_tuple, provenances);
+								   func_tuple, provenances, pidx);
 	}
 
 	return args;
@@ -5275,7 +5276,8 @@ fetch_function_defaults(HeapTuple func_tuple, Provenances *provenances,
 static void
 recheck_cast_function_args(List *args, Oid result_type,
 						   Oid *proargtypes, int pronargs,
-						   HeapTuple func_tuple, Provenances *provenances)
+						   HeapTuple func_tuple, Provenances *provenances,
+						   ProvenanceIndex pidx)
 {
 	Form_pg_proc funcform = (Form_pg_proc) GETSTRUCT(func_tuple);
 	int			nargs;
@@ -5303,9 +5305,14 @@ recheck_cast_function_args(List *args, Oid result_type,
 	if (rettype != result_type)
 		elog(ERROR, "function's resolved result type changed during planning");
 
-	/* perform any necessary typecasting of arguments */
+	/*
+	 * Perform any necessary typecasting of arguments.  Only the defaults can
+	 * need it, and their provenance is the function.
+	 */
 	pstate = make_parsestate(NULL);
 	pstate->p_provenances = provenances;
+	pstate->p_pidx = ProvenanceForFunction(provenances, funcform->oid,
+										   funcform->proowner, pidx);
 	make_fn_arguments(pstate, args, actual_arg_types, declared_arg_types);
 	free_parsestate(pstate);
 }

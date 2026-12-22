@@ -66,7 +66,8 @@ extern Node *coerce_to_specific_type_typmod(ParseState *pstate, Node *node,
 
 extern Node *coerce_null_to_domain(Oid typid, int32 typmod, Oid collation,
 								   int typlen, bool typbyval,
-								   Provenances *provenances);
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 
 extern int	parser_coercion_errposition(ParseState *pstate,
 										int coerce_location,

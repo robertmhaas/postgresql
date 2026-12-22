@@ -163,9 +163,10 @@ coerce_type(ParseState *pstate, Node *node,
 	Node	   *result;
 	CoercionPathType pathtype;
 	Oid			funcId;
-	ProvenanceIndex pidx = 0;	/* initially, a direct parser input */
+	ProvenanceIndex pidx;
 
 	Assert(pstate->p_provenances != NULL);
+	pidx = pstate->p_pidx;		/* initially, a direct parser input */
 
 	if (targetTypeId == inputTypeId ||
 		node == NULL)
@@ -725,7 +726,7 @@ coerce_to_domain(ParseState *pstate, Node *arg, Oid baseTypeId, int32 baseTypeMo
 	result->resulttypmod = -1;	/* currently, always -1 for domains */
 	/* resultcollid will be set by parse_collate.c */
 	result->coercionformat = cformat;
-	result->pidx = 0;			/* a direct parser input */
+	result->pidx = pstate->p_pidx;	/* a direct parser input */
 	result->location = location;
 
 	return (Node *) result;
@@ -765,9 +766,10 @@ coerce_type_typmod(ParseState *pstate, Node *node,
 {
 	CoercionPathType pathtype;
 	Oid			funcId;
-	ProvenanceIndex pidx = 0;	/* initially, a direct parser input */
+	ProvenanceIndex pidx;
 
 	Assert(pstate->p_provenances != NULL);
+	pidx = pstate->p_pidx;		/* initially, a direct parser input */
 
 	/* Skip coercion if already done */
 	if (targetTypMod == exprTypmod(node))
@@ -1281,10 +1283,14 @@ coerce_to_specific_type(ParseState *pstate, Node *node,
  *		Build a NULL constant, then wrap it in CoerceToDomain
  *		if the desired type is a domain type.  This allows any
  *		NOT NULL domain constraint to be enforced at runtime.
+ *
+ * 'pidx' is the provenance of whatever calls for the NULL, such as the
+ * table whose column is being filled in.
  */
 Node *
 coerce_null_to_domain(Oid typid, int32 typmod, Oid collation,
-					  int typlen, bool typbyval, Provenances *provenances)
+					  int typlen, bool typbyval, Provenances *provenances,
+					  ProvenanceIndex pidx)
 {
 	Node	   *result;
 	Oid			baseTypeId;
@@ -1308,6 +1314,7 @@ coerce_null_to_domain(Oid typid, int32 typmod, Oid collation,
 
 		pstate = make_parsestate(NULL);
 		pstate->p_provenances = provenances;
+		pstate->p_pidx = pidx;
 
 		result = coerce_to_domain(pstate, result,
 								  baseTypeId, baseTypeMod,

@@ -1524,6 +1524,7 @@ addRangeTableEntry(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_RELATION;
+	rte->pidx = pstate->p_pidx;
 	rte->alias = alias;
 
 	/*
@@ -1620,6 +1621,7 @@ addRangeTableEntryForRelation(ParseState *pstate,
 	Assert(CheckRelationLockedByMe(rel, lockmode, true));
 
 	rte->rtekind = RTE_RELATION;
+	rte->pidx = pstate->p_pidx;
 	rte->alias = alias;
 	rte->relid = RelationGetRelid(rel);
 	rte->inh = inh;
@@ -1691,6 +1693,7 @@ addRangeTableEntryForSubquery(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_SUBQUERY;
+	rte->pidx = pstate->p_pidx;
 	rte->subquery = subquery;
 	rte->alias = alias;
 
@@ -1795,6 +1798,7 @@ addRangeTableEntryForFunction(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_FUNCTION;
+	rte->pidx = pstate->p_pidx;
 	rte->relid = InvalidOid;
 	rte->subquery = NULL;
 	rte->functions = NIL;		/* we'll fill this list below */
@@ -2111,6 +2115,7 @@ addRangeTableEntryForTableFunc(ParseState *pstate,
 	Assert(list_length(tf->colcollations) == list_length(tf->colnames));
 
 	rte->rtekind = RTE_TABLEFUNC;
+	rte->pidx = pstate->p_pidx;
 	rte->relid = InvalidOid;
 	rte->subquery = NULL;
 	rte->tablefunc = tf;
@@ -2188,6 +2193,7 @@ addRangeTableEntryForGraphTable(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_GRAPH_TABLE;
+	rte->pidx = pstate->p_pidx;
 	rte->relid = graphid;
 	rte->relkind = RELKIND_PROPGRAPH;
 	rte->graph_pattern = graph_pattern;
@@ -2281,6 +2287,7 @@ addRangeTableEntryForValues(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_VALUES;
+	rte->pidx = pstate->p_pidx;
 	rte->relid = InvalidOid;
 	rte->subquery = NULL;
 	rte->values_lists = exprs;
@@ -2375,6 +2382,7 @@ addRangeTableEntryForJoin(ParseState *pstate,
 						MaxAttrNumber)));
 
 	rte->rtekind = RTE_JOIN;
+	rte->pidx = pstate->p_pidx;
 	rte->relid = InvalidOid;
 	rte->subquery = NULL;
 	rte->jointype = jointype;
@@ -2463,6 +2471,7 @@ addRangeTableEntryForCTE(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_CTE;
+	rte->pidx = pstate->p_pidx;
 	rte->ctename = cte->ctename;
 	rte->ctelevelsup = levelsup;
 
@@ -2615,6 +2624,7 @@ addRangeTableEntryForENR(ParseState *pstate,
 	{
 		case ENR_NAMED_TUPLESTORE:
 			rte->rtekind = RTE_NAMEDTUPLESTORE;
+			rte->pidx = pstate->p_pidx;
 			break;
 
 		default:
@@ -2710,6 +2720,7 @@ addRangeTableEntryForGroup(ParseState *pstate,
 	Assert(pstate != NULL);
 
 	rte->rtekind = RTE_GROUP;
+	rte->pidx = pstate->p_pidx;
 	rte->alias = NULL;
 
 	eref = makeAlias("*GROUP*", NIL);

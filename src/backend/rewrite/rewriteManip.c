@@ -1891,12 +1891,18 @@ ReplaceVarFromTargetList(const Var *var,
 					bool		vartypbyval;
 
 					get_typlenbyval(var->vartype, &vartyplen, &vartypbyval);
+
+					/*
+					 * PROVENANCE-TODO: this should be the provenance of
+					 * whatever led to the substitution, which our callers
+					 * don't say.
+					 */
 					return coerce_null_to_domain(var->vartype,
 												 var->vartypmod,
 												 var->varcollid,
 												 vartyplen,
 												 vartypbyval,
-												 provenances);
+												 provenances, 0);
 				}
 		}
 		elog(ERROR, "could not find replacement targetlist entry for attno %d",

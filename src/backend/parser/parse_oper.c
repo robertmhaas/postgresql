@@ -799,7 +799,7 @@ make_op(ParseState *pstate, List *opname, Node *ltree, Node *rtree,
 	result->opretset = get_func_retset(opform->oprcode);
 	/* opcollid and inputcollid will be set by parse_collate.c */
 	result->args = args;
-	result->pidx = 0;			/* direct parser input */
+	result->pidx = pstate->p_pidx;	/* direct parser input */
 	result->location = location;
 
 	/* if it returns a set, check that's OK */
@@ -938,7 +938,7 @@ make_scalar_array_op(ParseState *pstate, List *opname,
 	result->negfuncid = InvalidOid;
 	result->useOr = useOr;
 	/* inputcollid will be set by parse_collate.c */
-	result->pidx = 0;			/* direct parser input */
+	result->pidx = pstate->p_pidx;	/* direct parser input */
 	result->args = args;
 	result->location = location;
 
