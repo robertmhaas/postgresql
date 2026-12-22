@@ -250,29 +250,6 @@ is(0+@do_lines, 1, "DO block: provenance count");
 is($do_lines[0], "Provenance 0: session (role: p_superuser)",
    "DO block: session provenance pass-through");
 
-# Property graph — graph owner appears in provenance.
-run_psql('p_normaluser', <<EOM);
-CREATE TABLE gt_vertices2 (id int PRIMARY KEY, name text);
-CREATE TABLE gt_edges2 (id int PRIMARY KEY, src int, dest int);
-CREATE PROPERTY GRAPH gt_graph2
-    VERTEX TABLES (
-        gt_vertices2 KEY (id) LABEL v PROPERTIES (name)
-    )
-    EDGE TABLES (
-        gt_edges2 KEY (id)
-            SOURCE KEY (src) REFERENCES gt_vertices2 (id)
-            DESTINATION KEY (dest) REFERENCES gt_vertices2 (id)
-            LABEL e
-    );
-EOM
-check_explain('cross-role property graph', 'p_superuser', <<EOQ, <<EOP);
-EXPLAIN (PROVENANCE, COSTS OFF) SELECT * FROM GRAPH_TABLE (gt_graph2 MATCH (a IS v)-[IS e]->(b IS v) COLUMNS (a.name AS n1, b.name AS n2))
-EOQ
-Provenance 0: session (role: p_superuser)
-Provenance 1: property graph gt_graph2 (role: p_normaluser)
-Provenance 2: planner (role: BOOTSTRAP_SUPERUSER)
-EOP
-
 # Expression index — indexprs provenance appears because expression indexes
 # are always processed by create_index_paths().
 run_psql('p_normaluser', <<EOM);

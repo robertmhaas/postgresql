@@ -106,7 +106,6 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_PARTITION_BOUND, /* pg_class.relpartbound */
 	PROVENANCE_PARTITION_KEY,	/* pg_partitioned_table.partexprs */
 	PROVENANCE_POLICY,			/* pg_policy */
-	PROVENANCE_PROPERTY_GRAPH,	/* pg_class with RELKIND_PROPGRAPH */
 	PROVENANCE_PUBLICATION,		/* pg_publication */
 	PROVENANCE_RULE,			/* pg_rewrite */
 	PROVENANCE_SESSION,			/* direct user input */
@@ -429,9 +428,6 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 				  RelationGetRelid((rel)), (rel)->rd_rel->relowner, (pidx))
 #define ProvenanceForPolicy(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_POLICY, \
-				  (oid), (owner), (pidx))
-#define ProvenanceForPropertyGraph(provenances, oid, owner, pidx) \
-	GetProvenance((provenances), PROVENANCE_PROPERTY_GRAPH, \
 				  (oid), (owner), (pidx))
 #define ProvenanceForPublication(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_PUBLICATION, \

@@ -2637,47 +2637,6 @@ NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- ind
 NOTICE:  evil_num_cast: index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
 --
--- fantastic's property graph has a property that calls evil's function, and
--- its table has a policy that does.  It is queried directly, and in
--- wonderful's view.  The policy applies because the graph names the table.
---
-SET SESSION AUTHORIZATION regress_fantastic;
-CREATE TABLE fantastic_vertex (id int4 PRIMARY KEY, a int4);
-INSERT INTO fantastic_vertex VALUES (1, 5);
-CREATE PROPERTY GRAPH fantastic_graph
-	VERTEX TABLES (fantastic_vertex PROPERTIES (id, evil_f(a) AS p));
-GRANT SELECT ON fantastic_vertex TO PUBLIC;
-CREATE POLICY fantastic_vertex_policy ON fantastic_vertex
-	USING (evil_f(id) > 0);
-ALTER TABLE fantastic_vertex ENABLE ROW LEVEL SECURITY;
-GRANT SELECT ON PROPERTY GRAPH fantastic_graph TO PUBLIC;
-RESET SESSION AUTHORIZATION;
-SET SESSION AUTHORIZATION regress_wonderful;
-CREATE VIEW wonderful_graph_view AS
-	SELECT p FROM GRAPH_TABLE (fantastic_graph MATCH (v IS fantastic_vertex)
-							   COLUMNS (v.p AS p));
-GRANT SELECT ON wonderful_graph_view TO PUBLIC;
-RESET SESSION AUTHORIZATION;
-SET SESSION AUTHORIZATION regress_alice;
-SELECT * FROM GRAPH_TABLE (fantastic_graph MATCH (v IS fantastic_vertex)
-						   COLUMNS (v.p AS p));
-NOTICE:  evil_f: policy fantastic_vertex_policy on table fantastic_vertex (role: regress_fantastic) <- property graph fantastic_graph (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_f: property graph fantastic_graph (role: regress_fantastic) <- session (role: regress_alice)
- p 
----
- 5
-(1 row)
-
-SELECT * FROM wonderful_graph_view;
-NOTICE:  evil_f: policy fantastic_vertex_policy on table fantastic_vertex (role: regress_fantastic) <- property graph fantastic_graph (role: regress_fantastic) <- rule _RETURN on view wonderful_graph_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_f: property graph fantastic_graph (role: regress_fantastic) <- rule _RETURN on view wonderful_graph_view (role: regress_wonderful) <- session (role: regress_alice)
- p 
----
- 5
-(1 row)
-
-RESET SESSION AUTHORIZATION;
---
 -- IS DISTINCT FROM and NULLIF in wonderful's views apply the equality
 -- operator of evil's type.
 --
@@ -2913,22 +2872,6 @@ QUERY:  SELECT fk."v" FROM ONLY "prov"."fantastic_referencing" fk JOIN "prov"."f
 NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- constraint fantastic_referencing_v_fkey_2 on table fantastic_referencing (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- constraint fantastic_referencing_v_fkey_2 on table fantastic_referencing (role: regress_fantastic) <- session (bootstrap superuser)
---
--- CREATE PROPERTY GRAPH shows two expressions for one property when they
--- differ.  Here they are constants of evil's type.
---
-SET SESSION AUTHORIZATION regress_fantastic;
-CREATE PROPERTY GRAPH fantastic_bad_graph
-	VERTEX TABLES (fantastic_vertex
-		LABEL one PROPERTIES ('1'::evil_int AS p)
-		LABEL two PROPERTIES ('2'::evil_int AS p));
-NOTICE:  evil_int_in: type input function (bootstrap superuser)
-NOTICE:  evil_int_in: type input function (bootstrap superuser)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_fantastic)
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_fantastic)
-ERROR:  element "fantastic_vertex" property "p" expression mismatch: '1'::evil_int vs. '2'::evil_int
-DETAIL:  In a property graph element, a property of the same name has to have the same expression in each label.
-RESET SESSION AUTHORIZATION;
 --
 -- The planner applies the operator in wonderful's view to a statistics
 -- object's list of common values, for a plain comparison and for one with an
@@ -4436,7 +4379,6 @@ SELECT describe_kinds();
  partition bound of relation with OID 1  +
  partition key of relation with OID 1    +
  policy with OID 1                       +
- property graph with OID 1               +
  publication with OID 1                  +
  rule with OID 1                         +
  session                                 +

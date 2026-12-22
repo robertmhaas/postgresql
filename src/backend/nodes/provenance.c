@@ -1251,7 +1251,6 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_MATERIALIZED_VIEW:
 		case PROVENANCE_PARTITION_BOUND:
 		case PROVENANCE_PARTITION_KEY:
-		case PROVENANCE_PROPERTY_GRAPH:
 			return DescribeRelationProvenance(kind, object_id);
 
 		case PROVENANCE_ATTRDEFAULT:
@@ -1328,9 +1327,6 @@ DescribeRelationProvenance(ProvenanceKind kind, Oid object_id)
 			case PROVENANCE_PARTITION_KEY:
 				return psprintf(_("partition key of relation with OID %u"),
 								object_id);
-			case PROVENANCE_PROPERTY_GRAPH:
-				return psprintf(_("property graph with OID %u"),
-								object_id);
 			default:
 				elog(ERROR, "unexpected provenance kind: %d",
 					 (int) kind);
@@ -1370,8 +1366,6 @@ DescribeRelationProvenance(ProvenanceKind kind, Oid object_id)
 			return psprintf(_("partition bound of %s"), relname);
 		case PROVENANCE_PARTITION_KEY:
 			return psprintf(_("partition key of %s"), relname);
-		case PROVENANCE_PROPERTY_GRAPH:
-			return psprintf(_("property graph %s"), relname);
 		default:
 			elog(ERROR, "unexpected provenance kind: %d",
 				 (int) kind);

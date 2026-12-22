@@ -1721,34 +1721,6 @@ ALTER TABLE fantastic_excluded ALTER COLUMN a TYPE int4;
 ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
 
 --
--- fantastic's property graph has a property that calls evil's function, and
--- its table has a policy that does.  It is queried directly, and in
--- wonderful's view.  The policy applies because the graph names the table.
---
-SET SESSION AUTHORIZATION regress_fantastic;
-CREATE TABLE fantastic_vertex (id int4 PRIMARY KEY, a int4);
-INSERT INTO fantastic_vertex VALUES (1, 5);
-CREATE PROPERTY GRAPH fantastic_graph
-	VERTEX TABLES (fantastic_vertex PROPERTIES (id, evil_f(a) AS p));
-GRANT SELECT ON fantastic_vertex TO PUBLIC;
-CREATE POLICY fantastic_vertex_policy ON fantastic_vertex
-	USING (evil_f(id) > 0);
-ALTER TABLE fantastic_vertex ENABLE ROW LEVEL SECURITY;
-GRANT SELECT ON PROPERTY GRAPH fantastic_graph TO PUBLIC;
-RESET SESSION AUTHORIZATION;
-SET SESSION AUTHORIZATION regress_wonderful;
-CREATE VIEW wonderful_graph_view AS
-	SELECT p FROM GRAPH_TABLE (fantastic_graph MATCH (v IS fantastic_vertex)
-							   COLUMNS (v.p AS p));
-GRANT SELECT ON wonderful_graph_view TO PUBLIC;
-RESET SESSION AUTHORIZATION;
-SET SESSION AUTHORIZATION regress_alice;
-SELECT * FROM GRAPH_TABLE (fantastic_graph MATCH (v IS fantastic_vertex)
-						   COLUMNS (v.p AS p));
-SELECT * FROM wonderful_graph_view;
-RESET SESSION AUTHORIZATION;
-
---
 -- IS DISTINCT FROM and NULLIF in wonderful's views apply the equality
 -- operator of evil's type.
 --
@@ -1909,17 +1881,6 @@ INSERT INTO fantastic_referenced VALUES ('1'), ('2');
 INSERT INTO fantastic_referencing VALUES ('1');
 RESET SESSION AUTHORIZATION;
 ALTER TABLE fantastic_referenced DETACH PARTITION fantastic_referenced2;
-
---
--- CREATE PROPERTY GRAPH shows two expressions for one property when they
--- differ.  Here they are constants of evil's type.
---
-SET SESSION AUTHORIZATION regress_fantastic;
-CREATE PROPERTY GRAPH fantastic_bad_graph
-	VERTEX TABLES (fantastic_vertex
-		LABEL one PROPERTIES ('1'::evil_int AS p)
-		LABEL two PROPERTIES ('2'::evil_int AS p));
-RESET SESSION AUTHORIZATION;
 
 --
 -- The planner applies the operator in wonderful's view to a statistics
