@@ -181,7 +181,6 @@ typedef struct plperl_call_data
 	TupleDesc	ret_tdesc;
 	Oid			cdomain_oid;	/* 0 unless returning domain-over-composite */
 	void	   *cdomain_info;
-	MemoryContext tmp_cxt;
 } plperl_call_data;
 
 /**********************************************************************
@@ -197,6 +196,7 @@ typedef struct plperl_query_desc
 	Oid		   *argtypes;
 	FmgrInfo   *arginfuncs;
 	Oid		   *argtypioparams;
+	int			use_count;		/* number of executions in progress */
 } plperl_query_desc;
 
 /* hash table entry for query desc	*/
@@ -623,11 +623,15 @@ select_perl_context(bool trusted)
 				  boot_PostgreSQL__InServer__SPI, __FILE__);
 
 			eval_pv("PostgreSQL::InServer::SPI::bootstrap()", FALSE);
-			if (SvTRUE(ERRSV))
+			if (errsv_is_true(ERRSV))
+			{
+				const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 				ereport(ERROR,
 						(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-						 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+						 errmsg_internal("%s", errmessage),
 						 errcontext("while executing PostgreSQL::InServer::SPI::bootstrap")));
+			}
 		}
 		PG_PERL_CATCH();
 		{
@@ -829,16 +833,24 @@ plperl_init_interp(void)
 
 		if (perl_parse(plperl, plperl_init_shared_libs,
 					   nargs, embedding, NULL) != 0)
+		{
+			const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 			ereport(ERROR,
 					(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-					 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+					 errmsg_internal("%s", errmessage),
 					 errcontext("while parsing Perl initialization")));
+		}
 
 		if (perl_run(plperl) != 0)
+		{
+			const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 			ereport(ERROR,
 					(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-					 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+					 errmsg_internal("%s", errmessage),
 					 errcontext("while running Perl initialization")));
+		}
 
 #ifdef PLPERL_RESTORE_LOCALE
 		PLPERL_RESTORE_LOCALE(LC_COLLATE, save_collate);
@@ -964,11 +976,15 @@ plperl_trusted_init(void)
 	PL_ppaddr[OP_DOFILE] = pp_require_orig;
 
 	eval_pv(PLC_TRUSTED, FALSE);
-	if (SvTRUE(ERRSV))
+	if (errsv_is_true(ERRSV))
+	{
+		const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 		ereport(ERROR,
 				(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-				 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+				 errmsg_internal("%s", errmessage),
 				 errcontext("while executing PLC_TRUSTED")));
+	}
 
 	/*
 	 * Force loading of utf8 module now to prevent errors that can arise from
@@ -976,11 +992,15 @@ plperl_trusted_init(void)
 	 * http://rt.perl.org/rt3/Ticket/Display.html?id=47576
 	 */
 	eval_pv("my $a=chr(0x100); return $a =~ /\\xa9/i", FALSE);
-	if (SvTRUE(ERRSV))
+	if (errsv_is_true(ERRSV))
+	{
+		const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 		ereport(ERROR,
 				(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-				 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+				 errmsg_internal("%s", errmessage),
 				 errcontext("while executing utf8fix")));
+	}
 
 	/*
 	 * Lock down the interpreter
@@ -1019,11 +1039,15 @@ plperl_trusted_init(void)
 	{
 		eval_pv(plperl_on_plperl_init, FALSE);
 		/* XXX need to find a way to determine a better errcode here */
-		if (SvTRUE(ERRSV))
+		if (errsv_is_true(ERRSV))
+		{
+			const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 			ereport(ERROR,
 					(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-					 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+					 errmsg_internal("%s", errmessage),
 					 errcontext("while executing plperl.on_plperl_init")));
+		}
 	}
 }
 
@@ -1042,11 +1066,15 @@ plperl_untrusted_init(void)
 	if (plperl_on_plperlu_init && *plperl_on_plperlu_init)
 	{
 		eval_pv(plperl_on_plperlu_init, FALSE);
-		if (SvTRUE(ERRSV))
+		if (errsv_is_true(ERRSV))
+		{
+			const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 			ereport(ERROR,
 					(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-					 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV))),
+					 errmsg_internal("%s", errmessage),
 					 errcontext("while executing plperl.on_plperlu_init")));
+		}
 	}
 }
 
@@ -1081,6 +1109,16 @@ plperl_build_tuple_result(HV *perlhash, TupleDesc td)
 	nulls = palloc_array(bool, td->natts);
 	memset(nulls, true, sizeof(bool) * td->natts);
 
+	/*
+	 * Hold a reference on the hash while we scan it.  Converting a value can
+	 * run arbitrary Perl code (via tied-variable methods, or a datatype input
+	 * function that re-enters PL/Perl), which might remove other refcounts.
+	 * Like array_to_datum_internal, use a mortal RV to hold the refcount.
+	 */
+	ENTER;
+	SAVETMPS;
+	sv_2mortal(newRV((SV *) perlhash));
+
 	hv_iterinit(perlhash);
 	while ((he = hv_iternext(perlhash)))
 	{
@@ -1111,6 +1149,10 @@ plperl_build_tuple_result(HV *perlhash, TupleDesc td)
 
 		pfree(key);
 	}
+
+	/* release our reference on the hash */
+	FREETMPS;
+	LEAVE;
 
 	tup = heap_form_tuple(td, values, nulls);
 	pfree(values);
@@ -1158,9 +1200,16 @@ get_perl_array_ref(SV *sv)
 
 			if (sav && *sav)
 			{
-				plperl_materialize_sv(*sav);
-				if (SvROK(*sav) && SvTYPE(SvRV(*sav)) == SVt_PVAV)
-					return *sav;
+				SV		   *asv = *sav;
+
+				/*
+				 * Don't touch *sav again after this: if the FETCH method
+				 * deletes the hash entry, sav is a dangling pointer.  (asv
+				 * itself is kept alive by the magic machinery.)
+				 */
+				plperl_materialize_sv(asv);
+				if (SvROK(asv) && SvTYPE(SvRV(asv)) == SVt_PVAV)
+					return asv;
 			}
 
 			elog(ERROR, "could not get array reference from PostgreSQL::InServer::ARRAY object");
@@ -1180,6 +1229,13 @@ get_perl_array_ref(SV *sv)
  * Caller is required to have set dims[cur_depth - 1] to the length of the
  * input array, i.e., av_count_limit(av).  We make this requirement so as to
  * avoid reading av_count() twice, which is hazardous for tied arrays.
+ *
+ * Caller is also required to hold a reference on av, so that it can't be
+ * freed while we're scanning it.  Fetching or converting an element can
+ * run arbitrary Perl code (via tied-variable methods, or a datatype input
+ * function that re-enters PL/Perl), which might remove other refcounts.
+ * We use a mortal RV to hold the refcount, so that it won't get leaked
+ * in event of an error.
  */
 static void
 array_to_datum_internal(AV *av, ArrayBuildState **astatep,
@@ -1206,6 +1262,11 @@ array_to_datum_internal(AV *av, ArrayBuildState **astatep,
 		if (sav)
 		{
 			AV		   *nav = (AV *) SvRV(sav);
+
+			/* hold a reference on the sub-array, per comments above */
+			ENTER;
+			SAVETMPS;
+			sv_2mortal(newRV((SV *) nav));
 
 			/* set size when at first element in this level, else compare */
 			if (i == 0 && *ndims == cur_depth)
@@ -1236,6 +1297,10 @@ array_to_datum_internal(AV *av, ArrayBuildState **astatep,
 									ndims, dims, cur_depth + 1,
 									elemtypid, typmod,
 									finfo, typioparam);
+
+			/* release our reference on the sub-array */
+			FREETMPS;
+			LEAVE;
 		}
 		else
 		{
@@ -1313,6 +1378,11 @@ plperl_array_to_datum(SV *src, Oid typid, int32 typmod)
 
 	_sv_to_datum_finfo(elemtypid, &finfo, &typioparam);
 
+	/* hold a reference on the array, per array_to_datum_internal */
+	ENTER;
+	SAVETMPS;
+	sv_2mortal(newRV((SV *) nav));
+
 	memset(dims, 0, sizeof(dims));
 	dims[0] = av_count_limit(nav);
 
@@ -1320,6 +1390,10 @@ plperl_array_to_datum(SV *src, Oid typid, int32 typmod)
 							&ndims, dims, 1,
 							elemtypid, typmod,
 							&finfo, typioparam);
+
+	/* release our reference on the array */
+	FREETMPS;
+	LEAVE;
 
 	/* ensure we get zero-D array for no inputs, as per PG convention */
 	if (astate == NULL)
@@ -1883,6 +1957,7 @@ plperl_modify_tuple(HV *hvTD, TriggerData *tdata, HeapTuple otup)
 {
 	dTHX;
 	SV		  **svp;
+	SV		   *svNew;
 	HV		   *hvNew;
 	HE		   *he;
 	HeapTuple	rtup;
@@ -1897,12 +1972,19 @@ plperl_modify_tuple(HV *hvTD, TriggerData *tdata, HeapTuple otup)
 		ereport(ERROR,
 				(errcode(ERRCODE_UNDEFINED_COLUMN),
 				 errmsg("$_TD->{new} does not exist")));
-	plperl_materialize_sv(*svp);
-	if (!(*svp) || !SvROK(*svp) || SvTYPE(SvRV(*svp)) != SVt_PVHV)
+	/* don't touch *svp after running get magic; see get_perl_array_ref */
+	svNew = *svp;
+	plperl_materialize_sv(svNew);
+	if (!svNew || !SvROK(svNew) || SvTYPE(SvRV(svNew)) != SVt_PVHV)
 		ereport(ERROR,
 				(errcode(ERRCODE_DATATYPE_MISMATCH),
 				 errmsg("$_TD->{new} is not a hash reference")));
-	hvNew = (HV *) SvRV(*svp);
+	hvNew = (HV *) SvRV(svNew);
+
+	/* hold a reference on the hash, like plperl_build_tuple_result */
+	ENTER;
+	SAVETMPS;
+	sv_2mortal(newRV((SV *) hvNew));
 
 	tupdesc = tdata->tg_relation->rd_att;
 	natts = tupdesc->natts;
@@ -1948,6 +2030,10 @@ plperl_modify_tuple(HV *hvTD, TriggerData *tdata, HeapTuple otup)
 
 		pfree(key);
 	}
+
+	/* release our reference on the hash */
+	FREETMPS;
+	LEAVE;
 
 	rtup = heap_modify_tuple(otup, tupdesc, modvalues, modnulls, modrepls);
 
@@ -2324,10 +2410,14 @@ plperl_create_sub(plperl_proc_desc *prodesc, const char *s, Oid fn_oid)
 	FREETMPS;
 	LEAVE;
 
-	if (SvTRUE(ERRSV))
+	if (errsv_is_true(ERRSV))
+	{
+		const char *errmessage = strip_trailing_ws(sv2cstr(ERRSV));
+
 		ereport(ERROR,
 				(errcode(ERRCODE_SYNTAX_ERROR),
-				 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV)))));
+				 errmsg_internal("%s", errmessage)));
+	}
 
 	if (!subref)
 		ereport(ERROR,
@@ -2426,16 +2516,19 @@ plperl_call_perl_func(plperl_proc_desc *desc, FunctionCallInfo fcinfo)
 				 errmsg("didn't get a return item from function")));
 	}
 
-	if (SvTRUE(ERRSV))
+	if (errsv_is_true(ERRSV))
 	{
+		const char *errmessage;
+
 		(void) POPs;
 		PUTBACK;
 		FREETMPS;
 		LEAVE;
+		errmessage = strip_trailing_ws(sv2cstr(ERRSV));
 		/* XXX need to find a way to determine a better errcode here */
 		ereport(ERROR,
 				(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-				 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV)))));
+				 errmsg_internal("%s", errmessage)));
 	}
 
 	retval = newSVsv(POPs);
@@ -2494,16 +2587,19 @@ plperl_call_perl_trigger_func(plperl_proc_desc *desc, FunctionCallInfo fcinfo,
 				 errmsg("didn't get a return item from trigger function")));
 	}
 
-	if (SvTRUE(ERRSV))
+	if (errsv_is_true(ERRSV))
 	{
+		const char *errmessage;
+
 		(void) POPs;
 		PUTBACK;
 		FREETMPS;
 		LEAVE;
+		errmessage = strip_trailing_ws(sv2cstr(ERRSV));
 		/* XXX need to find a way to determine a better errcode here */
 		ereport(ERROR,
 				(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-				 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV)))));
+				 errmsg_internal("%s", errmessage)));
 	}
 
 	retval = newSVsv(POPs);
@@ -2557,16 +2653,19 @@ plperl_call_perl_event_trigger_func(plperl_proc_desc *desc,
 				 errmsg("didn't get a return item from trigger function")));
 	}
 
-	if (SvTRUE(ERRSV))
+	if (errsv_is_true(ERRSV))
 	{
+		const char *errmessage;
+
 		(void) POPs;
 		PUTBACK;
 		FREETMPS;
 		LEAVE;
+		errmessage = strip_trailing_ws(sv2cstr(ERRSV));
 		/* XXX need to find a way to determine a better errcode here */
 		ereport(ERROR,
 				(errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
-				 errmsg("%s", strip_trailing_ws(sv2cstr(ERRSV)))));
+				 errmsg_internal("%s", errmessage)));
 	}
 
 	retval = newSVsv(POPs);
@@ -2634,7 +2733,14 @@ plperl_func_handler(plperl_proc_desc *prodesc, PG_FUNCTION_ARGS)
 		if (sav)
 		{
 			AV		   *rav = (AV *) SvRV(sav);
-			Size_t		alen = av_count(rav);
+			Size_t		alen;
+
+			/* hold a reference on the array, like array_to_datum_internal */
+			ENTER;
+			SAVETMPS;
+			sv_2mortal(newRV((SV *) rav));
+
+			alen = av_count(rav);
 
 			for (Size_t i = 0; i < alen; i++)
 			{
@@ -2643,6 +2749,10 @@ plperl_func_handler(plperl_proc_desc *prodesc, PG_FUNCTION_ARGS)
 				if (svp)
 					plperl_return_next_internal(*svp);
 			}
+
+			/* release our reference on the array */
+			FREETMPS;
+			LEAVE;
 		}
 		else if (perlret && SvOK(perlret))
 		{
@@ -3438,6 +3548,7 @@ plperl_return_next_internal(SV *sv)
 	plperl_proc_desc *prodesc;
 	FunctionCallInfo fcinfo;
 	ReturnSetInfo *rsi;
+	MemoryContext tmp_cxt;
 	MemoryContext old_cxt;
 
 	if (!sv)
@@ -3506,16 +3617,18 @@ plperl_return_next_internal(SV *sv)
 	 * palloc() allocations that are not cleaned up. Since this function can
 	 * be called many times before the current memory context is reset, we
 	 * need to do those allocations in a temporary context.
+	 *
+	 * Originally we tried to re-use this temp context across successive
+	 * return_next calls, but that's unsafe because re-entrant calls are
+	 * possible.  Instead just allocate and delete the temp context each time.
+	 * The context recycling logic in aset.c will make that nearly as cheap as
+	 * explicit re-use.
 	 */
-	if (!current_call_data->tmp_cxt)
-	{
-		current_call_data->tmp_cxt =
-			AllocSetContextCreate(CurrentMemoryContext,
-								  "PL/Perl return_next temporary cxt",
-								  ALLOCSET_DEFAULT_SIZES);
-	}
+	tmp_cxt = AllocSetContextCreate(CurrentMemoryContext,
+									"PL/Perl return_next temporary cxt",
+									ALLOCSET_DEFAULT_SIZES);
 
-	old_cxt = MemoryContextSwitchTo(current_call_data->tmp_cxt);
+	old_cxt = MemoryContextSwitchTo(tmp_cxt);
 
 	if (prodesc->fn_retistuple)
 	{
@@ -3560,7 +3673,7 @@ plperl_return_next_internal(SV *sv)
 	}
 
 	MemoryContextSwitchTo(old_cxt);
-	MemoryContextReset(current_call_data->tmp_cxt);
+	MemoryContextDelete(tmp_cxt);
 }
 
 
@@ -3898,7 +4011,7 @@ plperl_spi_exec_prepared(char *query, HV *attr, int argc, SV **argv)
 				spi_rv;
 	char	   *nulls;
 	Datum	   *argvalues;
-	plperl_query_desc *qdesc;
+	plperl_query_desc *volatile qdesc = NULL;
 	plperl_query_entry *hash_entry;
 
 	/*
@@ -3930,6 +4043,14 @@ plperl_spi_exec_prepared(char *query, HV *attr, int argc, SV **argv)
 		qdesc = hash_entry->query_data;
 		if (qdesc == NULL)
 			elog(ERROR, "spi_exec_prepared: plperl query_hash value vanished");
+
+		/*
+		 * Mark the query as being in use, so that spi_freeplan() will refuse
+		 * to delete it out from under us.  Anything reached from qdesc, in
+		 * particular the argument input functions and whatever they cache in
+		 * their fn_mcxt, must stay valid until we are done below.
+		 */
+		qdesc->use_count++;
 
 		if (qdesc->nargs != argc)
 			elog(ERROR, "spi_exec_prepared: expected %d argument(s), %d passed",
@@ -3989,6 +4110,10 @@ plperl_spi_exec_prepared(char *query, HV *attr, int argc, SV **argv)
 			pfree(nulls);
 		}
 
+		Assert(qdesc->use_count > 0);
+		qdesc->use_count--;
+		qdesc = NULL;			/* prevent double decrement in PG_CATCH */
+
 		/* Commit the inner transaction, return to outer xact context */
 		ReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(oldcontext);
@@ -3997,6 +4122,13 @@ plperl_spi_exec_prepared(char *query, HV *attr, int argc, SV **argv)
 	PG_PERL_CATCH();
 	{
 		ErrorData  *edata;
+
+		/* Release our use-count first, in case anything below throws */
+		if (qdesc)
+		{
+			Assert(qdesc->use_count > 0);
+			qdesc->use_count--;
+		}
 
 		/* Save error info */
 		MemoryContextSwitchTo(oldcontext);
@@ -4026,7 +4158,7 @@ plperl_spi_query_prepared(char *query, int argc, SV **argv)
 	int			i;
 	char	   *nulls;
 	Datum	   *argvalues;
-	plperl_query_desc *qdesc;
+	plperl_query_desc *volatile qdesc = NULL;
 	plperl_query_entry *hash_entry;
 	SV		   *cursor;
 	Portal		portal = NULL;
@@ -4060,6 +4192,9 @@ plperl_spi_query_prepared(char *query, int argc, SV **argv)
 		qdesc = hash_entry->query_data;
 		if (qdesc == NULL)
 			elog(ERROR, "spi_query_prepared: plperl query_hash value vanished");
+
+		/* Mark the query in use; see comments in plperl_spi_exec_prepared */
+		qdesc->use_count++;
 
 		if (qdesc->nargs != argc)
 			elog(ERROR, "spi_query_prepared: expected %d argument(s), %d passed",
@@ -4114,6 +4249,10 @@ plperl_spi_query_prepared(char *query, int argc, SV **argv)
 
 		PinPortal(portal);
 
+		Assert(qdesc->use_count > 0);
+		qdesc->use_count--;
+		qdesc = NULL;			/* prevent double decrement in PG_CATCH */
+
 		/* Commit the inner transaction, return to outer xact context */
 		ReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(oldcontext);
@@ -4122,6 +4261,13 @@ plperl_spi_query_prepared(char *query, int argc, SV **argv)
 	PG_PERL_CATCH();
 	{
 		ErrorData  *edata;
+
+		/* Release our use-count first, in case anything below throws */
+		if (qdesc)
+		{
+			Assert(qdesc->use_count > 0);
+			qdesc->use_count--;
+		}
 
 		/* Save error info */
 		MemoryContextSwitchTo(oldcontext);
@@ -4156,11 +4302,22 @@ plperl_spi_freeplan(char *query)
 	hash_entry = hash_search(plperl_active_interp->query_hash, query,
 							 HASH_FIND, NULL);
 	if (hash_entry == NULL)
-		elog(ERROR, "spi_freeplan: Invalid prepared query passed");
+		croak("spi_freeplan: Invalid prepared query passed");
 
 	qdesc = hash_entry->query_data;
 	if (qdesc == NULL)
-		elog(ERROR, "spi_freeplan: plperl query_hash value vanished");
+		croak("spi_freeplan: plperl query_hash value vanished");
+
+	/*
+	 * Refuse to free a query that is currently being executed.  Its plan, and
+	 * the query descriptor's plan_cxt (which holds the argument input
+	 * functions and whatever they cache in their fn_mcxt), are still in use
+	 * by the spi_exec_prepared() or spi_query_prepared() call running it.
+	 */
+	if (qdesc->use_count > 0)
+		croak("spi_freeplan: query is currently being executed");
+	Assert(qdesc->use_count == 0);
+
 	plan = qdesc->plan;
 
 	/*
