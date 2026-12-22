@@ -135,16 +135,22 @@ printtup_startup(DestReceiver *self, int operation, TupleDesc typeinfo)
 	 * Output functions are called because the statement's result is to be
 	 * sent, so their provenance starts from the statement's.
 	 *
+	 * The portal's statements all came from one original statement and so
+	 * have the same root, whichever of them is sending the result.
+	 *
 	 * PROVENANCE-TODO: That says nothing of how a column came to have its
 	 * type.  And with no portal, we have nothing to start from.
 	 */
 	myState->provenances = NULL;
 	if (portal != NULL)
 	{
-		PlannedStmt *stmt = PortalGetPrimaryStmt(portal);
-
-		if (stmt != NULL && stmt->provenances != NULL)
+		foreach_node(PlannedStmt, stmt, portal->stmts)
+		{
+			if (stmt->provenances == NULL)
+				continue;
 			myState->provenances = InitProvenances(stmt->provenances, 0);
+			break;
+		}
 	}
 
 	/*
