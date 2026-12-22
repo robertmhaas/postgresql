@@ -75,6 +75,7 @@ extern char *ForeignServerConnectionString(Oid userid,
 										   Provenances *provenances,
 										   ProvenanceIndex pidx);
 extern UserMapping *GetUserMapping(Oid userid, Oid serverid);
+extern UserMapping *GetUserMappingExtended(Oid userid, Oid serverid, int elevel);
 extern ForeignDataWrapper *GetForeignDataWrapper(Oid fdwid);
 extern ForeignDataWrapper *GetForeignDataWrapperExtended(Oid fdwid,
 														 uint16 flags);
