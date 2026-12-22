@@ -31,6 +31,8 @@
 #include "commands/trigger.h"
 #include "executor/functions.h"
 #include "fmgr.h"
+#include "foreign/fdwapi.h"
+#include "foreign/foreign.h"
 #include "funcapi.h"
 #include "lib/stringinfo.h"
 #include "miscadmin.h"
@@ -68,6 +70,7 @@ PG_FUNCTION_INFO_V1(prov_support);
 PG_FUNCTION_INFO_V1(prov_inline_support);
 PG_FUNCTION_INFO_V1(prov_event_trigger);
 PG_FUNCTION_INFO_V1(prov_trigger);
+PG_FUNCTION_INFO_V1(prov_import_handler);
 PG_FUNCTION_INFO_V1(prov_registered_round_trip);
 PG_FUNCTION_INFO_V1(prov_describe_kinds);
 
@@ -81,6 +84,8 @@ static needs_fmgr_hook_type prev_needs_fmgr_hook = NULL;
 static fmgr_hook_type prev_fmgr_hook = NULL;
 
 static void report_provenance(FunctionCallInfo fcinfo);
+static List *prov_import_foreign_schema(ImportForeignSchemaStmt *stmt,
+										Oid serverOid);
 static char *describe_chain(Provenances *provenances, ProvenanceIndex pidx);
 static bool prov_needs_fmgr_hook(Oid functionId);
 static void prov_fmgr_hook(FmgrHookEventType event, FmgrInfo *flinfo,
@@ -339,6 +344,37 @@ prov_trigger(PG_FUNCTION_ARGS)
 	if (TRIGGER_FIRED_BY_UPDATE(trigdata->tg_event))
 		return PointerGetDatum(trigdata->tg_newtuple);
 	return PointerGetDatum(trigdata->tg_trigtuple);
+}
+
+/*
+ * The handler of a foreign-data wrapper that can do nothing but IMPORT
+ * FOREIGN SCHEMA.
+ */
+Datum
+prov_import_handler(PG_FUNCTION_ARGS)
+{
+	FdwRoutine *routine = makeNode(FdwRoutine);
+
+	routine->ImportForeignSchema = prov_import_foreign_schema;
+
+	PG_RETURN_POINTER(routine);
+}
+
+/*
+ * Import one table, named for the remote schema, with an option for the
+ * wrapper's validator to look at.
+ */
+static List *
+prov_import_foreign_schema(ImportForeignSchemaStmt *stmt, Oid serverOid)
+{
+	ForeignServer *server = GetForeignServer(serverOid);
+	char	   *command;
+
+	command = psprintf("CREATE FOREIGN TABLE %s (a int4) SERVER %s OPTIONS (a 'b')",
+					   quote_identifier(stmt->remote_schema),
+					   quote_identifier(server->servername));
+
+	return list_make1(command);
 }
 
 /*

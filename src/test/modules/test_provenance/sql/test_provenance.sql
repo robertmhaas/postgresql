@@ -2721,6 +2721,28 @@ REVOKE CREATE ON DATABASE :DBNAME FROM regress_alice;
 
 
 --
+-- IMPORT FOREIGN SCHEMA runs commands that the wrapper hands back.  They are
+-- there because of the foreign server, which is there because of the
+-- statement.  Here alice imports from fantastic's server, and the command
+-- has options for evil's validator to look at.
+--
+CREATE FUNCTION prov_import_handler() RETURNS fdw_handler
+	AS 'test_provenance' LANGUAGE C;
+CREATE FOREIGN DATA WRAPPER prov_importing_wrapper
+	HANDLER prov_import_handler VALIDATOR evil_options;
+GRANT USAGE ON FOREIGN DATA WRAPPER prov_importing_wrapper
+	TO regress_fantastic;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE SERVER fantastic_import_server
+	FOREIGN DATA WRAPPER prov_importing_wrapper;
+GRANT USAGE ON FOREIGN SERVER fantastic_import_server TO regress_alice;
+SET SESSION AUTHORIZATION regress_alice;
+IMPORT FOREIGN SCHEMA alice_imported FROM SERVER fantastic_import_server
+	INTO prov;
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

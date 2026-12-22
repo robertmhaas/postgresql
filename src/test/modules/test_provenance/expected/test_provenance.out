@@ -4332,6 +4332,29 @@ RESET SESSION AUTHORIZATION;
 DROP EXTENSION test_provenance_script;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_alice;
 --
+-- IMPORT FOREIGN SCHEMA runs commands that the wrapper hands back.  They are
+-- there because of the foreign server, which is there because of the
+-- statement.  Here alice imports from fantastic's server, and the command
+-- has options for evil's validator to look at.
+--
+CREATE FUNCTION prov_import_handler() RETURNS fdw_handler
+	AS 'test_provenance' LANGUAGE C;
+CREATE FOREIGN DATA WRAPPER prov_importing_wrapper
+	HANDLER prov_import_handler VALIDATOR evil_options;
+NOTICE:  evil_options: session (bootstrap superuser)
+GRANT USAGE ON FOREIGN DATA WRAPPER prov_importing_wrapper
+	TO regress_fantastic;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE SERVER fantastic_import_server
+	FOREIGN DATA WRAPPER prov_importing_wrapper;
+NOTICE:  evil_options: foreign-data wrapper prov_importing_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
+GRANT USAGE ON FOREIGN SERVER fantastic_import_server TO regress_alice;
+SET SESSION AUTHORIZATION regress_alice;
+IMPORT FOREIGN SCHEMA alice_imported FROM SERVER fantastic_import_server
+	INTO prov;
+NOTICE:  evil_options: foreign-data wrapper prov_importing_wrapper (bootstrap superuser) <- server fantastic_import_server (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -4478,7 +4501,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 322 other objects
+NOTICE:  drop cascades to 326 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4579,6 +4602,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 222 other objects (see server log for list)
+and 226 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
