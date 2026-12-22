@@ -151,7 +151,7 @@ typedef struct pltcl_proc_desc
 	unsigned long fn_refcount;	/* number of active references */
 	TransactionId fn_xmin;		/* xmin of pg_proc row */
 	ItemPointerData fn_tid;		/* TID of pg_proc row */
-	Provenances *provenances;	/* provenance for SPI calls */
+	Oid			fn_oid;			/* OID of pg_proc row */
 	bool		fn_readonly;	/* is function readonly? */
 	bool		lanpltrusted;	/* is it pltcl (vs. pltclu)? */
 	pltcl_interp_desc *interp_desc; /* interpreter to use */
@@ -176,6 +176,7 @@ typedef struct pltcl_query_desc
 {
 	char		qname[20];
 	SPIPlanPtr	plan;
+	Oid			fn_oid;			/* function that prepared the plan */
 	int			nargs;
 	Oid		   *argtypes;
 	FmgrInfo   *arginfuncs;
@@ -226,6 +227,9 @@ typedef struct pltcl_call_state
 
 	/* Function we're executing (NULL if not yet identified) */
 	pltcl_proc_desc *prodesc;
+
+	/* Provenances for what this call does */
+	Provenances *provenances;
 
 	/*
 	 * Information for SRFs and functions returning composite types.
@@ -824,6 +828,7 @@ pltcl_func_handler(PG_FUNCTION_ARGS, pltcl_call_state *call_state,
 									 false, pltrusted);
 
 	call_state->prodesc = prodesc;
+	call_state->provenances = InitProvenancesForFunctionCall(fcinfo);
 	prodesc->fn_refcount++;
 
 	interp = prodesc->interp_desc->interp;
@@ -1093,6 +1098,7 @@ pltcl_trigger_handler(PG_FUNCTION_ARGS, pltcl_call_state *call_state,
 									 pltrusted);
 
 	call_state->prodesc = prodesc;
+	call_state->provenances = InitProvenancesForFunctionCall(fcinfo);
 	prodesc->fn_refcount++;
 
 	interp = prodesc->interp_desc->interp;
@@ -1335,6 +1341,7 @@ pltcl_event_trigger_handler(PG_FUNCTION_ARGS, pltcl_call_state *call_state,
 									 InvalidOid, true, pltrusted);
 
 	call_state->prodesc = prodesc;
+	call_state->provenances = InitProvenancesForFunctionCall(fcinfo);
 	prodesc->fn_refcount++;
 
 	interp = prodesc->interp_desc->interp;
@@ -1620,9 +1627,7 @@ compile_pltcl_function(Oid fn_oid, Oid tgreloid,
 		prodesc->fn_refcount = 0;
 		prodesc->fn_xmin = HeapTupleHeaderGetRawXmin(procTup->t_data);
 		prodesc->fn_tid = procTup->t_self;
-		prodesc->provenances =
-			InitProvenancesForCache(PROVENANCE_FUNCTION,
-									fn_oid, procStruct->proowner);
+		prodesc->fn_oid = fn_oid;
 		prodesc->nargs = procStruct->pronargs;
 		prodesc->arg_out_func = (FmgrInfo *) palloc0(prodesc->nargs * sizeof(FmgrInfo));
 		prodesc->arg_is_rowtype = (bool *) palloc0(prodesc->nargs * sizeof(bool));
@@ -2524,7 +2529,7 @@ pltcl_SPI_execute(ClientData cdata, Tcl_Interp *interp,
 		UTF_BEGIN;
 		spi_rc = SPI_execute(UTF_U2E(Tcl_GetString(objv[query_idx])),
 							 prodesc->fn_readonly, count,
-							 prodesc->provenances);
+							 pltcl_current_call_state->provenances);
 		UTF_END;
 
 		my_rc = pltcl_process_SPI_result(interp,
@@ -2708,6 +2713,7 @@ pltcl_SPI_prepare(ClientData cdata, Tcl_Interp *interp,
 	MemoryContextSwitchTo(plan_cxt);
 	qdesc = palloc0_object(pltcl_query_desc);
 	snprintf(qdesc->qname, sizeof(qdesc->qname), "%p", qdesc);
+	qdesc->fn_oid = prodesc->fn_oid;
 	qdesc->nargs = nargs;
 	qdesc->argtypes = (Oid *) palloc(nargs * sizeof(Oid));
 	qdesc->arginfuncs = (FmgrInfo *) palloc(nargs * sizeof(FmgrInfo));
@@ -2751,7 +2757,7 @@ pltcl_SPI_prepare(ClientData cdata, Tcl_Interp *interp,
 		UTF_BEGIN;
 		qdesc->plan = SPI_prepare(UTF_U2E(Tcl_GetString(objv[1])),
 								  nargs, qdesc->argtypes,
-								  prodesc->provenances);
+								  pltcl_current_call_state->provenances);
 		UTF_END;
 
 		if (qdesc->plan == NULL)
@@ -2816,6 +2822,8 @@ pltcl_SPI_execute_plan(ClientData cdata, Tcl_Interp *interp,
 	ResourceOwner oldowner = CurrentResourceOwner;
 	Tcl_HashTable *query_hash;
 	pltcl_proc_desc *prodesc = pltcl_current_call_state->prodesc;
+	Provenances *parent;
+	ProvenanceIndex parent_pidx;
 
 	enum options
 	{
@@ -2981,9 +2989,11 @@ pltcl_SPI_execute_plan(ClientData cdata, Tcl_Interp *interp,
 		/************************************************************
 		 * Execute the plan
 		 ************************************************************/
+		ProvenanceParentForFunctionCall(pltcl_current_call_state->provenances,
+										qdesc->fn_oid, &parent, &parent_pidx);
 		spi_rc = SPI_execute_plan(qdesc->plan, argvalues, nulls,
 								  prodesc->fn_readonly,
-								  count);
+								  count, parent, parent_pidx);
 
 		my_rc = pltcl_process_SPI_result(interp,
 										 arrayname,

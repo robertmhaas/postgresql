@@ -2560,7 +2560,8 @@ ts_stat_sql(MemoryContext persistentContext, text *txt, text *ws,
 		/* internal error */
 		elog(ERROR, "SPI_prepare(\"%s\") failed", query);
 
-	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true)) == NULL)
+	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true,
+								  NULL, 0)) == NULL)
 		/* internal error */
 		elog(ERROR, "SPI_cursor_open(\"%s\") failed", query);
 

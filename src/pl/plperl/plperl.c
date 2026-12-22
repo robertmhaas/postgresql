@@ -110,7 +110,6 @@ typedef struct plperl_proc_desc
 	SV		   *reference;		/* CODE reference for Perl sub */
 	plperl_interp_desc *interp; /* interpreter it's created in */
 	bool		fn_readonly;	/* is function readonly (not volatile)? */
-	Provenances *provenances;
 	Oid			lang_oid;
 	List	   *trftypes;
 	bool		lanpltrusted;	/* is it plperl, rather than plperlu? */
@@ -176,6 +175,7 @@ typedef struct plperl_call_data
 {
 	plperl_proc_desc *prodesc;
 	FunctionCallInfo fcinfo;
+	Provenances *provenances;	/* for what this call does */
 	/* remaining fields are used only in a function returning set: */
 	Tuplestorestate *tuple_store;
 	TupleDesc	ret_tdesc;
@@ -192,6 +192,7 @@ typedef struct plperl_query_desc
 	char		qname[24];
 	MemoryContext plan_cxt;		/* context holding this struct */
 	SPIPlanPtr	plan;
+	Oid			fn_oid;			/* function that prepared the plan */
 	int			nargs;
 	Oid		   *argtypes;
 	FmgrInfo   *arginfuncs;
@@ -1964,7 +1965,6 @@ plperl_inline_handler(PG_FUNCTION_ARGS)
 
 	desc.proname = "inline_code_block";
 	desc.fn_readonly = false;
-	desc.provenances = codeblock->provenances;
 
 	desc.lang_oid = codeblock->langOid;
 	desc.trftypes = NIL;
@@ -1979,6 +1979,7 @@ plperl_inline_handler(PG_FUNCTION_ARGS)
 
 	this_call_data.fcinfo = fake_fcinfo;
 	this_call_data.prodesc = &desc;
+	this_call_data.provenances = codeblock->provenances;
 	/* we do not bother with refcounting the fake prodesc */
 
 	PG_TRY();
@@ -2455,6 +2456,7 @@ plperl_func_handler(PG_FUNCTION_ARGS)
 
 	prodesc = compile_plperl_function(fcinfo->flinfo->fn_oid, false, false);
 	current_call_data->prodesc = prodesc;
+	current_call_data->provenances = InitProvenancesForFunctionCall(fcinfo);
 	increment_prodesc_refcount(prodesc);
 
 	/* Set a callback for error reporting */
@@ -2578,6 +2580,7 @@ plperl_trigger_handler(PG_FUNCTION_ARGS)
 	/* Find or compile the function */
 	prodesc = compile_plperl_function(fcinfo->flinfo->fn_oid, true, false);
 	current_call_data->prodesc = prodesc;
+	current_call_data->provenances = InitProvenancesForFunctionCall(fcinfo);
 	increment_prodesc_refcount(prodesc);
 
 	/* Set a callback for error reporting */
@@ -2680,6 +2683,7 @@ plperl_event_trigger_handler(PG_FUNCTION_ARGS)
 	/* Find or compile the function */
 	prodesc = compile_plperl_function(fcinfo->flinfo->fn_oid, false, true);
 	current_call_data->prodesc = prodesc;
+	current_call_data->provenances = InitProvenancesForFunctionCall(fcinfo);
 	increment_prodesc_refcount(prodesc);
 
 	/* Set a callback for error reporting */
@@ -2842,9 +2846,6 @@ compile_plperl_function(Oid fn_oid, bool is_trigger, bool is_event_trigger)
 		prodesc->fn_refcount = 0;
 		prodesc->fn_xmin = HeapTupleHeaderGetRawXmin(procTup->t_data);
 		prodesc->fn_tid = procTup->t_self;
-		prodesc->provenances =
-			InitProvenancesForCache(PROVENANCE_FUNCTION,
-									fn_oid, procStruct->proowner);
 		prodesc->nargs = procStruct->pronargs;
 		prodesc->arg_out_func = (FmgrInfo *) palloc0(prodesc->nargs * sizeof(FmgrInfo));
 		prodesc->arg_is_rowtype = (bool *) palloc0(prodesc->nargs * sizeof(bool));
@@ -3200,7 +3201,7 @@ plperl_spi_exec(char *query, int limit)
 		int			spi_rv;
 		Provenances *provenances;
 
-		provenances = current_call_data->prodesc->provenances;
+		provenances = current_call_data->provenances;
 		pg_verifymbstr(query, strlen(query), false);
 
 		spi_rv = SPI_execute(query,
@@ -3475,7 +3476,7 @@ plperl_spi_query(char *query)
 		Portal		portal;
 		Provenances *provenances;
 
-		provenances = current_call_data->prodesc->provenances;
+		provenances = current_call_data->provenances;
 
 		/* Make sure the query is validly encoded */
 		pg_verifymbstr(query, strlen(query), false);
@@ -3486,7 +3487,7 @@ plperl_spi_query(char *query)
 			elog(ERROR, "SPI_prepare() failed:%s",
 				 SPI_result_code_string(SPI_result));
 
-		portal = SPI_cursor_open(NULL, plan, NULL, NULL, false);
+		portal = SPI_cursor_open(NULL, plan, NULL, NULL, false, NULL, 0);
 		SPI_freeplan(plan);
 		if (portal == NULL)
 			elog(ERROR, "SPI_cursor_open() failed:%s",
@@ -3641,7 +3642,7 @@ plperl_spi_prepare(char *query, int argc, SV **argv)
 
 		CHECK_FOR_INTERRUPTS();
 
-		provenances = current_call_data->prodesc->provenances;
+		provenances = current_call_data->provenances;
 
 		/************************************************************
 		 * Allocate the new querydesc structure
@@ -3656,6 +3657,7 @@ plperl_spi_prepare(char *query, int argc, SV **argv)
 		qdesc = palloc0_object(plperl_query_desc);
 		snprintf(qdesc->qname, sizeof(qdesc->qname), "%p", qdesc);
 		qdesc->plan_cxt = plan_cxt;
+		qdesc->fn_oid = current_call_data->fcinfo->flinfo->fn_oid;
 		qdesc->nargs = argc;
 		qdesc->argtypes = (Oid *) palloc(argc * sizeof(Oid));
 		qdesc->arginfuncs = (FmgrInfo *) palloc(argc * sizeof(FmgrInfo));
@@ -3799,6 +3801,8 @@ plperl_spi_exec_prepared(char *query, HV *attr, int argc, SV **argv)
 	PG_TRY();
 	{
 		dTHX;
+		Provenances *parent;
+		ProvenanceIndex parent_pidx;
 
 		/************************************************************
 		 * Fetch the saved plan descriptor, see if it's o.k.
@@ -3857,9 +3861,11 @@ plperl_spi_exec_prepared(char *query, HV *attr, int argc, SV **argv)
 		/************************************************************
 		 * go
 		 ************************************************************/
+		ProvenanceParentForFunctionCall(current_call_data->provenances,
+										qdesc->fn_oid, &parent, &parent_pidx);
 		spi_rv = SPI_execute_plan(qdesc->plan, argvalues, nulls,
 								  current_call_data->prodesc->fn_readonly,
-								  limit);
+								  limit, parent, parent_pidx);
 		ret_hv = plperl_spi_execute_fetch_result(SPI_tuptable, SPI_processed,
 												 spi_rv);
 		if (argc > 0)
@@ -3924,6 +3930,9 @@ plperl_spi_query_prepared(char *query, int argc, SV **argv)
 
 	PG_TRY();
 	{
+		Provenances *parent;
+		ProvenanceIndex parent_pidx;
+
 		/************************************************************
 		 * Fetch the saved plan descriptor, see if it's o.k.
 		 ************************************************************/
@@ -3971,8 +3980,11 @@ plperl_spi_query_prepared(char *query, int argc, SV **argv)
 		/************************************************************
 		 * go
 		 ************************************************************/
+		ProvenanceParentForFunctionCall(current_call_data->provenances,
+										qdesc->fn_oid, &parent, &parent_pidx);
 		portal = SPI_cursor_open(NULL, qdesc->plan, argvalues, nulls,
-								 current_call_data->prodesc->fn_readonly);
+								 current_call_data->prodesc->fn_readonly,
+								 parent, parent_pidx);
 		if (argc > 0)
 		{
 			pfree(argvalues);

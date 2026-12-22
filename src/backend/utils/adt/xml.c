@@ -3137,7 +3137,8 @@ query_to_xmlschema(PG_FUNCTION_ARGS)
 	if ((plan = SPI_prepare(query, 0, NULL, provenances)) == NULL)
 		elog(ERROR, "SPI_prepare(\"%s\") failed", query);
 
-	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true)) == NULL)
+	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true,
+								  NULL, 0)) == NULL)
 		elog(ERROR, "SPI_cursor_open(\"%s\") failed", query);
 
 	result = _SPI_strdup(map_sql_table_to_xmlschema(portal->tupDesc,
@@ -3223,7 +3224,8 @@ query_to_xml_and_xmlschema(PG_FUNCTION_ARGS)
 	if ((plan = SPI_prepare(query, 0, NULL, provenances)) == NULL)
 		elog(ERROR, "SPI_prepare(\"%s\") failed", query);
 
-	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true)) == NULL)
+	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true,
+								  NULL, 0)) == NULL)
 		elog(ERROR, "SPI_cursor_open(\"%s\") failed", query);
 
 	xmlschema = _SPI_strdup(map_sql_table_to_xmlschema(portal->tupDesc,

@@ -73,6 +73,7 @@ PLy_plan_new(void)
 #endif
 
 	ob->plan = NULL;
+	ob->fn_oid = InvalidOid;
 	ob->nargs = 0;
 	ob->types = NULL;
 	ob->args = NULL;

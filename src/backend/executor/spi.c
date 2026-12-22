@@ -674,10 +674,15 @@ SPI_execute_extended(const char *src,
 	return res;
 }
 
-/* Execute a previously prepared plan */
+/*
+ * Execute a previously prepared plan
+ *
+ * parent_provenances and parent_pidx are as in SPIExecuteOptions.
+ */
 int
 SPI_execute_plan(SPIPlanPtr plan, const Datum *Values, const char *Nulls,
-				 bool read_only, long tcount)
+				 bool read_only, long tcount,
+				 Provenances *parent_provenances, ProvenanceIndex parent_pidx)
 {
 	SPIExecuteOptions options;
 	int			res;
@@ -697,6 +702,8 @@ SPI_execute_plan(SPIPlanPtr plan, const Datum *Values, const char *Nulls,
 										 Values, Nulls);
 	options.read_only = read_only;
 	options.tcount = tcount;
+	options.parent_provenances = parent_provenances;
+	options.parent_pidx = parent_pidx;
 
 	res = _SPI_execute_plan(plan, &options,
 							InvalidSnapshot, InvalidSnapshot,
@@ -708,9 +715,11 @@ SPI_execute_plan(SPIPlanPtr plan, const Datum *Values, const char *Nulls,
 
 /* Obsolete version of SPI_execute_plan */
 int
-SPI_execp(SPIPlanPtr plan, Datum *Values, const char *Nulls, long tcount)
+SPI_execp(SPIPlanPtr plan, Datum *Values, const char *Nulls, long tcount,
+		  Provenances *parent_provenances, ProvenanceIndex parent_pidx)
 {
-	return SPI_execute_plan(plan, Values, Nulls, false, tcount);
+	return SPI_execute_plan(plan, Values, Nulls, false, tcount,
+							parent_provenances, parent_pidx);
 }
 
 /* Execute a previously prepared plan */
@@ -783,12 +792,16 @@ SPI_execute_plan_with_paramlist(SPIPlanPtr plan, ParamListInfo params,
  *
  * Passing snapshot == InvalidSnapshot will select the normal behavior of
  * fetching a new snapshot for each query.
+ *
+ * parent_provenances and parent_pidx are as in SPIExecuteOptions.
  */
 int
 SPI_execute_snapshot(SPIPlanPtr plan,
 					 const Datum *Values, const char *Nulls,
 					 Snapshot snapshot, Snapshot crosscheck_snapshot,
-					 bool read_only, bool fire_triggers, long tcount)
+					 bool read_only, bool fire_triggers, long tcount,
+					 Provenances *parent_provenances,
+					 ProvenanceIndex parent_pidx)
 {
 	SPIExecuteOptions options;
 	int			res;
@@ -808,6 +821,8 @@ SPI_execute_snapshot(SPIPlanPtr plan,
 										 Values, Nulls);
 	options.read_only = read_only;
 	options.tcount = tcount;
+	options.parent_provenances = parent_provenances;
+	options.parent_pidx = parent_pidx;
 
 	res = _SPI_execute_plan(plan, &options,
 							snapshot, crosscheck_snapshot,
@@ -1459,11 +1474,14 @@ SPI_freetuptable(SPITupleTable *tuptable)
  * SPI_cursor_open()
  *
  *	Open a prepared SPI plan as a portal
+ *
+ * parent_provenances and parent_pidx are as in SPIExecuteOptions.
  */
 Portal
 SPI_cursor_open(const char *name, SPIPlanPtr plan,
 				const Datum *Values, const char *Nulls,
-				bool read_only)
+				bool read_only,
+				Provenances *parent_provenances, ProvenanceIndex parent_pidx)
 {
 	Portal		portal;
 	ParamListInfo paramLI;
@@ -1473,7 +1491,7 @@ SPI_cursor_open(const char *name, SPIPlanPtr plan,
 								  Values, Nulls);
 
 	portal = SPI_cursor_open_internal(name, plan, paramLI, read_only,
-									  NULL, 0);
+									  parent_provenances, parent_pidx);
 
 	/* done with the transient ParamListInfo */
 	if (paramLI)

@@ -42,7 +42,7 @@ typedef struct PLyProcedure
 	TransactionId fn_xmin;
 	ItemPointerData fn_tid;
 	bool		fn_readonly;
-	Provenances *provenances;
+	Oid			fn_oid;			/* InvalidOid for an inline block */
 	bool		is_setof;		/* true, if function returns result set */
 	bool		is_procedure;
 	PLyTrigType is_trigger;		/* called as trigger? */

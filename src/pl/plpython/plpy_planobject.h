@@ -13,6 +13,7 @@ typedef struct PLyPlanObject
 {
 	PyObject_HEAD
 	SPIPlanPtr	plan;
+	Oid			fn_oid;			/* function that prepared the plan */
 	int			nargs;
 	Oid		   *types;
 	PLyObToDatum *args;

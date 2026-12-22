@@ -67,7 +67,7 @@ test_predtest(PG_FUNCTION_ARGS)
 	if (spiplan == NULL)
 		elog(ERROR, "SPI_prepare failed for \"%s\"", query_string);
 
-	spirc = SPI_execute_plan(spiplan, NULL, NULL, true, 0);
+	spirc = SPI_execute_plan(spiplan, NULL, NULL, true, 0, NULL, 0);
 	if (spirc != SPI_OK_SELECT)
 		elog(ERROR, "failed to execute \"%s\"", query_string);
 	tupdesc = SPI_tuptable->tupdesc;

@@ -239,6 +239,10 @@ extern Provenances *InitProvenancesForCache(ProvenanceKind kind,
 											Oid object_id,
 											Oid role_id);
 extern Provenances *InitProvenancesForFunctionCall(FunctionCallInfo fcinfo);
+extern void ProvenanceParentForFunctionCall(Provenances *call_provenances,
+											Oid maker,
+											Provenances **parent,
+											ProvenanceIndex *parent_index);
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
 extern Provenances *InitProvenancesForSystem(ProvenanceKind kind);

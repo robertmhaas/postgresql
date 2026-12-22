@@ -280,9 +280,11 @@ extern bool RI_FKey_pk_upd_check_required(Trigger *trigger, Relation pk_rel,
 extern bool RI_FKey_fk_upd_check_required(Trigger *trigger, Relation fk_rel,
 										  TupleTableSlot *oldslot, TupleTableSlot *newslot);
 extern bool RI_Initial_Check(Trigger *trigger,
-							 Relation fk_rel, Relation pk_rel);
+							 Relation fk_rel, Relation pk_rel,
+							 Provenances *provenances);
 extern void RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel,
-									 Relation pk_rel);
+									 Relation pk_rel,
+									 Provenances *provenances);
 
 /* result values for RI_FKey_trigger_type: */
 #define RI_TRIGGER_PK	1		/* is a trigger on the PK relation */

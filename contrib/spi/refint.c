@@ -158,7 +158,7 @@ check_primary_key(PG_FUNCTION_ARGS)
 
 	/* Prepare plan for query */
 	pplan = SPI_prepare(sql.data, nkeys, argtypes,
-						InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+						InitProvenancesForFunctionCall(fcinfo));
 	if (pplan == NULL)
 		/* internal error */
 		elog(ERROR, "check_primary_key: SPI_prepare returned %s", SPI_result_code_string(SPI_result));
@@ -168,7 +168,7 @@ check_primary_key(PG_FUNCTION_ARGS)
 	/*
 	 * Ok, execute prepared plan.
 	 */
-	ret = SPI_execp(pplan, kvals, NULL, 1);
+	ret = SPI_execp(pplan, kvals, NULL, 1, NULL, 0);
 	/* we have no NULLs - so we pass   ^^^^   here */
 
 	if (ret < 0)
@@ -461,7 +461,7 @@ check_foreign_key(PG_FUNCTION_ARGS)
 
 		/* Prepare plan for query */
 		pplan = SPI_prepare(sql.data, nkeys, argtypes,
-							InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+							InitProvenancesForFunctionCall(fcinfo));
 		if (pplan == NULL)
 			/* internal error */
 			elog(ERROR, "check_foreign_key: SPI_prepare returned %s", SPI_result_code_string(SPI_result));
@@ -499,7 +499,7 @@ check_foreign_key(PG_FUNCTION_ARGS)
 
 		relname = args[0];
 
-		ret = SPI_execp(splan[r], kvals, NULL, tcount);
+		ret = SPI_execp(splan[r], kvals, NULL, tcount, NULL, 0);
 		/* we have no NULLs - so we pass   ^^^^  here */
 
 		if (ret < 0)

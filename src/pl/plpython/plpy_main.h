@@ -18,6 +18,7 @@ extern PyObject *PLy_interp_globals;
 typedef struct PLyExecutionContext
 {
 	PLyProcedure *curr_proc;	/* the currently executing procedure */
+	Provenances *provenances;	/* for what this call does */
 	MemoryContext scratch_ctx;	/* a context for things like type I/O */
 	struct PLyExecutionContext *next;	/* previous stack level */
 } PLyExecutionContext;

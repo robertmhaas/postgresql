@@ -120,7 +120,8 @@ PLy_spi_prepare(PyObject *self, PyObject *args)
 
 		pg_verifymbstr(query, strlen(query), false);
 		plan->plan = SPI_prepare(query, plan->nargs, plan->types,
-								 exec_ctx->curr_proc->provenances);
+								 exec_ctx->provenances);
+		plan->fn_oid = exec_ctx->curr_proc->fn_oid;
 		if (plan->plan == NULL)
 			elog(ERROR, "SPI_prepare failed: %s",
 				 SPI_result_code_string(SPI_result));
@@ -224,6 +225,8 @@ PLy_spi_execute_plan(PyObject *ob, PyObject *list, long limit)
 		Datum	   *volatile values;
 		char	   *volatile nulls;
 		volatile int j;
+		Provenances *parent;
+		ProvenanceIndex parent_pidx;
 
 		/*
 		 * Converted arguments and associated cruft will be in this context,
@@ -267,8 +270,11 @@ PLy_spi_execute_plan(PyObject *ob, PyObject *list, long limit)
 
 		MemoryContextSwitchTo(oldcontext);
 
+		ProvenanceParentForFunctionCall(exec_ctx->provenances, plan->fn_oid,
+										&parent, &parent_pidx);
 		rv = SPI_execute_plan(plan->plan, values, nulls,
-							  exec_ctx->curr_proc->fn_readonly, limit);
+							  exec_ctx->curr_proc->fn_readonly, limit,
+							  parent, parent_pidx);
 		ret = PLy_spi_execute_fetch_result(SPI_tuptable, SPI_processed, rv);
 
 		MemoryContextDelete(tmpcontext);
@@ -312,7 +318,7 @@ PLy_spi_execute_query(char *query, long limit)
 
 		pg_verifymbstr(query, strlen(query), false);
 		rv = SPI_execute(query, exec_ctx->curr_proc->fn_readonly, limit,
-						 exec_ctx->curr_proc->provenances);
+						 exec_ctx->provenances);
 		ret = PLy_spi_execute_fetch_result(SPI_tuptable, SPI_processed, rv);
 
 		PLy_spi_subtransaction_commit(oldcontext, oldowner);

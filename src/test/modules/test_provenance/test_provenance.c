@@ -225,12 +225,14 @@ report_provenance(FunctionCallInfo fcinfo)
  * Describe a provenance chain, from the given index back to the root.
  *
  * The bootstrap superuser's name depends on who ran initdb, so we don't
- * print it.
+ * print it.  Nor do we print the OID that is part of the name of a foreign
+ * key's trigger.
  */
 static char *
 describe_chain(Provenances *provenances, ProvenanceIndex pidx)
 {
 	StringInfoData buf;
+	const char *ri_prefix = "RI_ConstraintTrigger_";
 
 	initStringInfo(&buf);
 
@@ -238,10 +240,21 @@ describe_chain(Provenances *provenances, ProvenanceIndex pidx)
 	{
 		ProvenanceEntry *pentry = &provenances->entries[pidx];
 		Oid			roleid = pentry->prov_role_id;
+		char	   *description;
+		char	   *ri_name;
 
-		appendStringInfoString(&buf,
-							   DescribeProvenance(pentry->prov_kind,
-												  pentry->prov_object_id));
+		description = DescribeProvenance(pentry->prov_kind,
+										 pentry->prov_object_id);
+		ri_name = strstr(description, ri_prefix);
+		if (ri_name != NULL)
+		{
+			char	   *digits = ri_name + strcspn(ri_name, "0123456789");
+
+			appendBinaryStringInfo(&buf, description, digits - description);
+			appendStringInfoString(&buf, "NNN");
+			description = digits + strspn(digits, "0123456789");
+		}
+		appendStringInfoString(&buf, description);
 
 		if (roleid == BOOTSTRAP_SUPERUSERID)
 			appendStringInfoString(&buf, " (bootstrap superuser)");

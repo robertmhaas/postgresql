@@ -677,6 +677,48 @@ SELECT v IS NOT NULL FROM alice_values ORDER BY v;
 RESET SESSION AUTHORIZATION;
 
 --
+-- fantastic's foreign key on a column of evil's type, referencing a table of
+-- wonderful's.  The system writes the queries that enforce the constraint,
+-- and they compare with evil's operator.  The plans are kept, so each use
+-- gets a chain that goes back through the constraint and its trigger to
+-- whoever changed the table: alice deletes from wonderful's table herself,
+-- then through fantastic's view, and the second time the same plan is used.
+--
+-- Each DELETE runs two queries, one on each table.
+--
+-- ALTER TABLE checks the existing rows with a query of its own, which is not
+-- kept.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_pk (k evil_int PRIMARY KEY, n int4);
+GRANT ALL ON wonderful_pk TO regress_fantastic, regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_fk (k evil_int);
+CREATE VIEW fantastic_pk_view AS SELECT * FROM wonderful_pk;
+GRANT ALL ON fantastic_fk, fantastic_pk_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+-- set up the rows without reporting anything
+SET client_min_messages = warning;
+INSERT INTO wonderful_pk VALUES ('1', 1), ('2', 2), ('3', 3);
+INSERT INTO fantastic_fk VALUES ('1');
+RESET client_min_messages;
+
+SET SESSION AUTHORIZATION regress_fantastic;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+ALTER TABLE fantastic_fk ADD CONSTRAINT fantastic_fk_k_fkey
+	FOREIGN KEY (k) REFERENCES wonderful_pk;
+RESET enable_hashjoin;
+RESET enable_mergejoin;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+DELETE FROM wonderful_pk WHERE n = 2;
+DELETE FROM fantastic_pk_view WHERE n = 3;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

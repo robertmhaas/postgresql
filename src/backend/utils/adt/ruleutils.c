@@ -358,12 +358,12 @@ static char *deparse_expression_pretty(Node *expr, List *dpcontext,
 									   int prettyFlags, int startIndent);
 static char *pg_get_viewdef_worker(Oid viewoid,
 								   int prettyFlags, int wrapColumn,
-								   Provenances *provenances);
+								   FunctionCallInfo fcinfo);
 static char *pg_get_triggerdef_worker(Oid trigid, bool pretty);
 static int	decompile_column_index_array(Datum column_index_array, Oid relId,
 										 bool withPeriod, StringInfo buf);
 static char *pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
-								   Provenances *provenances);
+								   FunctionCallInfo fcinfo);
 static char *pg_get_indexdef_worker(Oid indexrelid, int colno,
 									const Oid *excludeOps,
 									bool attrsOnly, bool keysOnly,
@@ -579,8 +579,7 @@ pg_get_ruledef(PG_FUNCTION_ARGS)
 
 	prettyFlags = PRETTYFLAG_INDENT;
 
-	res = pg_get_ruledef_worker(ruleoid, prettyFlags,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+	res = pg_get_ruledef_worker(ruleoid, prettyFlags, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -599,8 +598,7 @@ pg_get_ruledef_ext(PG_FUNCTION_ARGS)
 
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
-	res = pg_get_ruledef_worker(ruleoid, prettyFlags,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+	res = pg_get_ruledef_worker(ruleoid, prettyFlags, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -610,8 +608,7 @@ pg_get_ruledef_ext(PG_FUNCTION_ARGS)
 
 
 static char *
-pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
-					  Provenances *provenances)
+pg_get_ruledef_worker(Oid ruleoid, int prettyFlags, FunctionCallInfo fcinfo)
 {
 	Datum		args[1];
 	char		nulls[1];
@@ -619,6 +616,7 @@ pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
 	HeapTuple	ruletup;
 	TupleDesc	rulettc;
 	StringInfoData buf;
+	FmgrInfo   *flinfo = fcinfo->flinfo;
 
 	/*
 	 * Do this first so that string is alloc'd in outer context not SPI's.
@@ -634,6 +632,8 @@ pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
 	 * On the first call prepare the plan to lookup pg_rewrite. We read
 	 * pg_rewrite over the SPI manager instead of using the syscache to be
 	 * checked for read access on pg_rewrite.
+	 *
+	 * The plan is kept, so each use has to say what led to this call.
 	 */
 	if (plan_getrulebyoid == NULL)
 	{
@@ -642,7 +642,7 @@ pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
 
 		argtypes[0] = OIDOID;
 		plan = SPI_prepare(query_getrulebyoid, 1, argtypes,
-						   provenances);
+						   InitProvenancesForFunctionCall(fcinfo));
 		if (plan == NULL)
 			elog(ERROR, "SPI_prepare failed for \"%s\"", query_getrulebyoid);
 		SPI_keepplan(plan);
@@ -654,7 +654,8 @@ pg_get_ruledef_worker(Oid ruleoid, int prettyFlags,
 	 */
 	args[0] = ObjectIdGetDatum(ruleoid);
 	nulls[0] = ' ';
-	spirc = SPI_execute_plan(plan_getrulebyoid, args, nulls, true, 0);
+	spirc = SPI_execute_plan(plan_getrulebyoid, args, nulls, true, 0,
+							 flinfo->fn_provenances, flinfo->fn_pidx);
 	if (spirc != SPI_OK_SELECT)
 		elog(ERROR, "failed to get pg_rewrite tuple for rule %u", ruleoid);
 	if (SPI_processed != 1)
@@ -703,8 +704,7 @@ pg_get_viewdef(PG_FUNCTION_ARGS)
 	prettyFlags = PRETTYFLAG_INDENT;
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								WRAP_COLUMN_DEFAULT, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -725,8 +725,7 @@ pg_get_viewdef_ext(PG_FUNCTION_ARGS)
 	prettyFlags = GET_PRETTY_FLAGS(pretty);
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								WRAP_COLUMN_DEFAULT, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -746,8 +745,7 @@ pg_get_viewdef_wrap(PG_FUNCTION_ARGS)
 	/* calling this implies we want pretty printing */
 	prettyFlags = GET_PRETTY_FLAGS(true);
 
-	res = pg_get_viewdef_worker(viewoid, prettyFlags, wrap,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+	res = pg_get_viewdef_worker(viewoid, prettyFlags, wrap, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -772,8 +770,7 @@ pg_get_viewdef_name(PG_FUNCTION_ARGS)
 	viewoid = RangeVarGetRelid(viewrel, NoLock, false);
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								WRAP_COLUMN_DEFAULT, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -800,8 +797,7 @@ pg_get_viewdef_name_ext(PG_FUNCTION_ARGS)
 	viewoid = RangeVarGetRelid(viewrel, NoLock, false);
 
 	res = pg_get_viewdef_worker(viewoid, prettyFlags,
-								WRAP_COLUMN_DEFAULT,
-								InitProvenancesForCache(PROVENANCE_FUNCTION, fcinfo->flinfo->fn_oid, fcinfo->flinfo->fn_owner));
+								WRAP_COLUMN_DEFAULT, fcinfo);
 
 	if (res == NULL)
 		PG_RETURN_NULL();
@@ -814,7 +810,7 @@ pg_get_viewdef_name_ext(PG_FUNCTION_ARGS)
  */
 static char *
 pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
-					  Provenances *provenances)
+					  FunctionCallInfo fcinfo)
 {
 	Datum		args[2];
 	char		nulls[2];
@@ -822,6 +818,7 @@ pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
 	HeapTuple	ruletup;
 	TupleDesc	rulettc;
 	StringInfoData buf;
+	FmgrInfo   *flinfo = fcinfo->flinfo;
 
 	/*
 	 * Do this first so that string is alloc'd in outer context not SPI's.
@@ -837,6 +834,8 @@ pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
 	 * On the first call prepare the plan to lookup pg_rewrite. We read
 	 * pg_rewrite over the SPI manager instead of using the syscache to be
 	 * checked for read access on pg_rewrite.
+	 *
+	 * The plan is kept, so each use has to say what led to this call.
 	 */
 	if (plan_getviewrule == NULL)
 	{
@@ -846,7 +845,7 @@ pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
 		argtypes[0] = OIDOID;
 		argtypes[1] = NAMEOID;
 		plan = SPI_prepare(query_getviewrule, 2, argtypes,
-						   provenances);
+						   InitProvenancesForFunctionCall(fcinfo));
 		if (plan == NULL)
 			elog(ERROR, "SPI_prepare failed for \"%s\"", query_getviewrule);
 		SPI_keepplan(plan);
@@ -860,8 +859,8 @@ pg_get_viewdef_worker(Oid viewoid, int prettyFlags, int wrapColumn,
 	args[1] = DirectFunctionCall1(namein, CStringGetDatum(ViewSelectRuleName));
 	nulls[0] = ' ';
 	nulls[1] = ' ';
-	spirc = SPI_execute_plan(plan_getviewrule, args, nulls,
-							 true, 0);
+	spirc = SPI_execute_plan(plan_getviewrule, args, nulls, true, 0,
+							 flinfo->fn_provenances, flinfo->fn_pidx);
 	if (spirc != SPI_OK_SELECT)
 		elog(ERROR, "failed to get pg_rewrite tuple for view %u", viewoid);
 	if (SPI_processed != 1)

@@ -275,9 +275,12 @@ static bool ri_fastpath_flushing = false;
  */
 static bool ri_Check_Pk_Match(Relation pk_rel, Relation fk_rel,
 							  TupleTableSlot *oldslot,
-							  const RI_ConstraintInfo *riinfo);
-static Datum ri_restrict(TriggerData *trigdata, bool is_no_action);
-static Datum ri_set(TriggerData *trigdata, bool is_set_null, int tgkind);
+							  const RI_ConstraintInfo *riinfo,
+							  FunctionCallInfo fcinfo);
+static Datum ri_restrict(TriggerData *trigdata, bool is_no_action,
+						 FunctionCallInfo fcinfo);
+static Datum ri_set(TriggerData *trigdata, bool is_set_null, int tgkind,
+					FunctionCallInfo fcinfo);
 static void quoteOneName(char *buffer, const char *name);
 static void quoteRelationName(char *buffer, Relation rel);
 static void ri_GenerateQual(StringInfo buf,
@@ -313,13 +316,15 @@ static SPIPlanPtr ri_PlanCheck(const char *querystr, int nargs,
 							   Oid *argtypes,
 							   RI_QueryKey *qkey, Relation fk_rel,
 							   Relation pk_rel,
-							   const RI_ConstraintInfo *riinfo);
+							   const RI_ConstraintInfo *riinfo,
+							   FunctionCallInfo fcinfo);
 static bool ri_PerformCheck(const RI_ConstraintInfo *riinfo,
 							RI_QueryKey *qkey, SPIPlanPtr qplan,
 							Relation fk_rel, Relation pk_rel,
 							TupleTableSlot *oldslot, TupleTableSlot *newslot,
 							bool is_restrict,
-							bool detectNewRows, int expect_OK);
+							bool detectNewRows, int expect_OK,
+							FunctionCallInfo fcinfo);
 static void ri_FastPathCheck(RI_ConstraintInfo *riinfo,
 							 Relation fk_rel, TupleTableSlot *newslot);
 static void ri_FastPathBatchAdd(RI_ConstraintInfo *riinfo,
@@ -364,9 +369,11 @@ static void ri_FastPathTeardown(void);
  * RI_FKey_check -
  *
  * Check foreign key existence (combined for INSERT and UPDATE).
+ *
+ * fcinfo is the trigger function call, which says what led to this check.
  */
 static Datum
-RI_FKey_check(TriggerData *trigdata)
+RI_FKey_check(TriggerData *trigdata, FunctionCallInfo fcinfo)
 {
 	RI_ConstraintInfo *riinfo;
 	Relation	fk_rel;
@@ -597,7 +604,7 @@ RI_FKey_check(TriggerData *trigdata)
 
 		/* Prepare and save the plan */
 		qplan = ri_PlanCheck(querybuf.data, riinfo->nkeys, queryoids,
-							 &qkey, fk_rel, pk_rel, riinfo);
+							 &qkey, fk_rel, pk_rel, riinfo, fcinfo);
 	}
 
 	/*
@@ -612,7 +619,7 @@ RI_FKey_check(TriggerData *trigdata)
 					NULL, newslot,
 					false,
 					pk_rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE,
-					SPI_OK_SELECT);
+					SPI_OK_SELECT, fcinfo);
 
 	if (SPI_finish() != SPI_OK_FINISH)
 		elog(ERROR, "SPI_finish failed");
@@ -635,7 +642,7 @@ RI_FKey_check_ins(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_check_ins", RI_TRIGTYPE_INSERT);
 
 	/* Share code with UPDATE case. */
-	return RI_FKey_check((TriggerData *) fcinfo->context);
+	return RI_FKey_check((TriggerData *) fcinfo->context, fcinfo);
 }
 
 
@@ -651,7 +658,7 @@ RI_FKey_check_upd(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_check_upd", RI_TRIGTYPE_UPDATE);
 
 	/* Share code with INSERT case. */
-	return RI_FKey_check((TriggerData *) fcinfo->context);
+	return RI_FKey_check((TriggerData *) fcinfo->context, fcinfo);
 }
 
 
@@ -668,7 +675,7 @@ RI_FKey_check_upd(PG_FUNCTION_ARGS)
 static bool
 ri_Check_Pk_Match(Relation pk_rel, Relation fk_rel,
 				  TupleTableSlot *oldslot,
-				  const RI_ConstraintInfo *riinfo)
+				  const RI_ConstraintInfo *riinfo, FunctionCallInfo fcinfo)
 {
 	SPIPlanPtr	qplan;
 	RI_QueryKey qkey;
@@ -766,7 +773,7 @@ ri_Check_Pk_Match(Relation pk_rel, Relation fk_rel,
 
 		/* Prepare and save the plan */
 		qplan = ri_PlanCheck(querybuf.data, riinfo->nkeys, queryoids,
-							 &qkey, fk_rel, pk_rel, riinfo);
+							 &qkey, fk_rel, pk_rel, riinfo, fcinfo);
 	}
 
 	/*
@@ -777,7 +784,7 @@ ri_Check_Pk_Match(Relation pk_rel, Relation fk_rel,
 							 oldslot, NULL,
 							 false,
 							 true,	/* treat like update */
-							 SPI_OK_SELECT);
+							 SPI_OK_SELECT, fcinfo);
 
 	if (SPI_finish() != SPI_OK_FINISH)
 		elog(ERROR, "SPI_finish failed");
@@ -800,7 +807,7 @@ RI_FKey_noaction_del(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_noaction_del", RI_TRIGTYPE_DELETE);
 
 	/* Share code with RESTRICT/UPDATE cases. */
-	return ri_restrict((TriggerData *) fcinfo->context, true);
+	return ri_restrict((TriggerData *) fcinfo->context, true, fcinfo);
 }
 
 /*
@@ -820,7 +827,7 @@ RI_FKey_restrict_del(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_restrict_del", RI_TRIGTYPE_DELETE);
 
 	/* Share code with NO ACTION/UPDATE cases. */
-	return ri_restrict((TriggerData *) fcinfo->context, false);
+	return ri_restrict((TriggerData *) fcinfo->context, false, fcinfo);
 }
 
 /*
@@ -837,7 +844,7 @@ RI_FKey_noaction_upd(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_noaction_upd", RI_TRIGTYPE_UPDATE);
 
 	/* Share code with RESTRICT/DELETE cases. */
-	return ri_restrict((TriggerData *) fcinfo->context, true);
+	return ri_restrict((TriggerData *) fcinfo->context, true, fcinfo);
 }
 
 /*
@@ -857,7 +864,7 @@ RI_FKey_restrict_upd(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_restrict_upd", RI_TRIGTYPE_UPDATE);
 
 	/* Share code with NO ACTION/DELETE cases. */
-	return ri_restrict((TriggerData *) fcinfo->context, false);
+	return ri_restrict((TriggerData *) fcinfo->context, false, fcinfo);
 }
 
 /*
@@ -867,7 +874,7 @@ RI_FKey_restrict_upd(PG_FUNCTION_ARGS)
  * ON UPDATE RESTRICT, and ON UPDATE NO ACTION.
  */
 static Datum
-ri_restrict(TriggerData *trigdata, bool is_no_action)
+ri_restrict(TriggerData *trigdata, bool is_no_action, FunctionCallInfo fcinfo)
 {
 	const RI_ConstraintInfo *riinfo;
 	Relation	fk_rel;
@@ -899,7 +906,7 @@ ri_restrict(TriggerData *trigdata, bool is_no_action)
 	 * rows in the main SQL query below, so we needn't do it here.
 	 */
 	if (is_no_action && !riinfo->hasperiod &&
-		ri_Check_Pk_Match(pk_rel, fk_rel, oldslot, riinfo))
+		ri_Check_Pk_Match(pk_rel, fk_rel, oldslot, riinfo, fcinfo))
 	{
 		table_close(fk_rel, RowShareLock);
 		return PointerGetDatum(NULL);
@@ -1042,7 +1049,7 @@ ri_restrict(TriggerData *trigdata, bool is_no_action)
 
 		/* Prepare and save the plan */
 		qplan = ri_PlanCheck(querybuf.data, riinfo->nkeys, queryoids,
-							 &qkey, fk_rel, pk_rel, riinfo);
+							 &qkey, fk_rel, pk_rel, riinfo, fcinfo);
 	}
 
 	/*
@@ -1053,7 +1060,7 @@ ri_restrict(TriggerData *trigdata, bool is_no_action)
 					oldslot, NULL,
 					!is_no_action,
 					true,		/* must detect new rows */
-					SPI_OK_SELECT);
+					SPI_OK_SELECT, fcinfo);
 
 	if (SPI_finish() != SPI_OK_FINISH)
 		elog(ERROR, "SPI_finish failed");
@@ -1143,7 +1150,7 @@ RI_FKey_cascade_del(PG_FUNCTION_ARGS)
 
 		/* Prepare and save the plan */
 		qplan = ri_PlanCheck(querybuf.data, riinfo->nkeys, queryoids,
-							 &qkey, fk_rel, pk_rel, riinfo);
+							 &qkey, fk_rel, pk_rel, riinfo, fcinfo);
 	}
 
 	/*
@@ -1155,7 +1162,7 @@ RI_FKey_cascade_del(PG_FUNCTION_ARGS)
 					oldslot, NULL,
 					false,
 					true,		/* must detect new rows */
-					SPI_OK_DELETE);
+					SPI_OK_DELETE, fcinfo);
 
 	if (SPI_finish() != SPI_OK_FINISH)
 		elog(ERROR, "SPI_finish failed");
@@ -1261,7 +1268,7 @@ RI_FKey_cascade_upd(PG_FUNCTION_ARGS)
 
 		/* Prepare and save the plan */
 		qplan = ri_PlanCheck(querybuf.data, riinfo->nkeys * 2, queryoids,
-							 &qkey, fk_rel, pk_rel, riinfo);
+							 &qkey, fk_rel, pk_rel, riinfo, fcinfo);
 	}
 
 	/*
@@ -1272,7 +1279,7 @@ RI_FKey_cascade_upd(PG_FUNCTION_ARGS)
 					oldslot, newslot,
 					false,
 					true,		/* must detect new rows */
-					SPI_OK_UPDATE);
+					SPI_OK_UPDATE, fcinfo);
 
 	if (SPI_finish() != SPI_OK_FINISH)
 		elog(ERROR, "SPI_finish failed");
@@ -1295,7 +1302,8 @@ RI_FKey_setnull_del(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_setnull_del", RI_TRIGTYPE_DELETE);
 
 	/* Share code with UPDATE case */
-	return ri_set((TriggerData *) fcinfo->context, true, RI_TRIGTYPE_DELETE);
+	return ri_set((TriggerData *) fcinfo->context, true, RI_TRIGTYPE_DELETE,
+				  fcinfo);
 }
 
 /*
@@ -1310,7 +1318,8 @@ RI_FKey_setnull_upd(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_setnull_upd", RI_TRIGTYPE_UPDATE);
 
 	/* Share code with DELETE case */
-	return ri_set((TriggerData *) fcinfo->context, true, RI_TRIGTYPE_UPDATE);
+	return ri_set((TriggerData *) fcinfo->context, true, RI_TRIGTYPE_UPDATE,
+				  fcinfo);
 }
 
 /*
@@ -1325,7 +1334,8 @@ RI_FKey_setdefault_del(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_setdefault_del", RI_TRIGTYPE_DELETE);
 
 	/* Share code with UPDATE case */
-	return ri_set((TriggerData *) fcinfo->context, false, RI_TRIGTYPE_DELETE);
+	return ri_set((TriggerData *) fcinfo->context, false, RI_TRIGTYPE_DELETE,
+				  fcinfo);
 }
 
 /*
@@ -1340,7 +1350,8 @@ RI_FKey_setdefault_upd(PG_FUNCTION_ARGS)
 	ri_CheckTrigger(fcinfo, "RI_FKey_setdefault_upd", RI_TRIGTYPE_UPDATE);
 
 	/* Share code with DELETE case */
-	return ri_set((TriggerData *) fcinfo->context, false, RI_TRIGTYPE_UPDATE);
+	return ri_set((TriggerData *) fcinfo->context, false, RI_TRIGTYPE_UPDATE,
+				  fcinfo);
 }
 
 /*
@@ -1350,7 +1361,8 @@ RI_FKey_setdefault_upd(PG_FUNCTION_ARGS)
  * NULL, and ON UPDATE SET DEFAULT.
  */
 static Datum
-ri_set(TriggerData *trigdata, bool is_set_null, int tgkind)
+ri_set(TriggerData *trigdata, bool is_set_null, int tgkind,
+	   FunctionCallInfo fcinfo)
 {
 	const RI_ConstraintInfo *riinfo;
 	Relation	fk_rel;
@@ -1489,7 +1501,7 @@ ri_set(TriggerData *trigdata, bool is_set_null, int tgkind)
 
 		/* Prepare and save the plan */
 		qplan = ri_PlanCheck(querybuf.data, riinfo->nkeys, queryoids,
-							 &qkey, fk_rel, pk_rel, riinfo);
+							 &qkey, fk_rel, pk_rel, riinfo, fcinfo);
 	}
 
 	/*
@@ -1500,7 +1512,7 @@ ri_set(TriggerData *trigdata, bool is_set_null, int tgkind)
 					oldslot, NULL,
 					false,
 					true,		/* must detect new rows */
-					SPI_OK_UPDATE);
+					SPI_OK_UPDATE, fcinfo);
 
 	if (SPI_finish() != SPI_OK_FINISH)
 		elog(ERROR, "SPI_finish failed");
@@ -1524,7 +1536,7 @@ ri_set(TriggerData *trigdata, bool is_set_null, int tgkind)
 		 * FK key values in case of an UPDATE, while SET NULL is certain to
 		 * result in rows that satisfy the FK constraint.)
 		 */
-		return ri_restrict(trigdata, true);
+		return ri_restrict(trigdata, true, fcinfo);
 	}
 }
 
@@ -1674,7 +1686,8 @@ RI_FKey_fk_upd_check_required(Trigger *trigger, Relation fk_rel,
  * need to do something else to check the constraint.
  */
 bool
-RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
+RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
+				 Provenances *provenances)
 {
 	const RI_ConstraintInfo *riinfo;
 	StringInfoData querybuf;
@@ -1694,14 +1707,14 @@ RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
 	char		workmembuf[32];
 	int			spi_result;
 	SPIPlanPtr	qplan;
-	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	riinfo = ri_FetchConstraintInfo(trigger, fk_rel, false);
 
-	provenances =
-		InitProvenancesForCache(PROVENANCE_CONSTRAINT,
-								riinfo->constraint_id,
-								RelationGetForm(fk_rel)->relowner);
+	/* The query is here because of the constraint. */
+	pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
+								   RelationGetForm(fk_rel)->relowner, 0);
+	provenances = InitProvenances(provenances, pidx);
 
 	/*
 	 * Check to make sure current user has enough permissions to do the test
@@ -1894,7 +1907,7 @@ RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
 									  NULL, NULL,
 									  GetLatestSnapshot(),
 									  InvalidSnapshot,
-									  true, false, 1);
+									  true, false, 1, NULL, 0);
 
 	/* Check result */
 	if (spi_result != SPI_OK_SELECT)
@@ -1974,7 +1987,8 @@ RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
  * the referenced side of a foreign key constraint.
  */
 void
-RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
+RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
+						 Provenances *provenances)
 {
 	const RI_ConstraintInfo *riinfo;
 	StringInfoData querybuf;
@@ -1990,14 +2004,14 @@ RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
 	int			spi_result;
 	SPIPlanPtr	qplan;
 	int			i;
-	Provenances *provenances;
+	ProvenanceIndex pidx;
 
 	riinfo = ri_FetchConstraintInfo(trigger, fk_rel, false);
 
-	provenances =
-		InitProvenancesForCache(PROVENANCE_CONSTRAINT,
-								riinfo->constraint_id,
-								RelationGetForm(fk_rel)->relowner);
+	/* The query is here because of the constraint. */
+	pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
+								   RelationGetForm(fk_rel)->relowner, 0);
+	provenances = InitProvenances(provenances, pidx);
 
 	/*
 	 * We don't check permissions before displaying the error message, on the
@@ -2139,7 +2153,7 @@ RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel)
 									  NULL, NULL,
 									  GetLatestSnapshot(),
 									  InvalidSnapshot,
-									  true, false, 1);
+									  true, false, 1, NULL, 0);
 
 	/* Check result */
 	if (spi_result != SPI_OK_SELECT)
@@ -2623,7 +2637,7 @@ InvalidateConstraintCacheCallBack(Datum arg, SysCacheIdentifier cacheid,
 static SPIPlanPtr
 ri_PlanCheck(const char *querystr, int nargs, Oid *argtypes,
 			 RI_QueryKey *qkey, Relation fk_rel, Relation pk_rel,
-			 const RI_ConstraintInfo *riinfo)
+			 const RI_ConstraintInfo *riinfo, FunctionCallInfo fcinfo)
 {
 	SPIPlanPtr	qplan;
 	Relation	query_rel;
@@ -2640,10 +2654,20 @@ ri_PlanCheck(const char *querystr, int nargs, Oid *argtypes,
 	else
 		query_rel = fk_rel;
 
+	/*
+	 * The plan will be kept, so its provenances start at the constraint. What
+	 * led to this check is added for now, and again at each use of the plan.
+	 *
+	 * The constraint belongs to the owner of the FK table, whichever table
+	 * the query is run against.
+	 */
 	provenances =
 		InitProvenancesForCache(PROVENANCE_CONSTRAINT,
 								riinfo->constraint_id,
-								RelationGetForm(query_rel)->relowner);
+								RelationGetForm(fk_rel)->relowner);
+	provenances =
+		InitProvenancesFromCache(provenances,
+								 InitProvenancesForFunctionCall(fcinfo), 0);
 
 	/* Switch to proper UID to perform check as */
 	GetUserIdAndSecContext(&save_userid, &save_sec_context);
@@ -2676,7 +2700,8 @@ ri_PerformCheck(const RI_ConstraintInfo *riinfo,
 				Relation fk_rel, Relation pk_rel,
 				TupleTableSlot *oldslot, TupleTableSlot *newslot,
 				bool is_restrict,
-				bool detectNewRows, int expect_OK)
+				bool detectNewRows, int expect_OK,
+				FunctionCallInfo fcinfo)
 {
 	Relation	query_rel,
 				source_rel;
@@ -2776,11 +2801,16 @@ ri_PerformCheck(const RI_ConstraintInfo *riinfo,
 	 * Set fire_triggers to false to ensure that AFTER triggers are queued in
 	 * the outer query's after-trigger context and fire after all RI updates
 	 * on the same row are complete, rather than immediately.
+	 *
+	 * The plan is kept, so say what led to this use of it: our trigger
+	 * function, and whatever led to it being called.
 	 */
 	spi_result = SPI_execute_snapshot(qplan,
 									  vals, nulls,
 									  test_snapshot, crosscheck_snapshot,
-									  false, false, limit);
+									  false, false, limit,
+									  InitProvenancesForFunctionCall(fcinfo),
+									  0);
 
 	/* Restore UID and security context */
 	SetUserIdAndSecContext(save_userid, save_sec_context);

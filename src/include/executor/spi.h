@@ -124,7 +124,9 @@ extern int	SPI_execute_extended(const char *src,
 								 const SPIExecuteOptions *options,
 								 Provenances *provenances);
 extern int	SPI_execute_plan(SPIPlanPtr plan, const Datum *Values, const char *Nulls,
-							 bool read_only, long tcount);
+							 bool read_only, long tcount,
+							 Provenances *parent_provenances,
+							 ProvenanceIndex parent_pidx);
 extern int	SPI_execute_plan_extended(SPIPlanPtr plan,
 									  const SPIExecuteOptions *options);
 extern int	SPI_execute_plan_with_paramlist(SPIPlanPtr plan,
@@ -135,12 +137,16 @@ extern int	SPI_execute_plan_with_paramlist(SPIPlanPtr plan,
 extern int	SPI_exec(const char *src, long tcount,
 					 Provenances *provenances);
 extern int	SPI_execp(SPIPlanPtr plan, Datum *Values, const char *Nulls,
-					  long tcount);
+					  long tcount,
+					  Provenances *parent_provenances,
+					  ProvenanceIndex parent_pidx);
 extern int	SPI_execute_snapshot(SPIPlanPtr plan,
 								 const Datum *Values, const char *Nulls,
 								 Snapshot snapshot,
 								 Snapshot crosscheck_snapshot,
-								 bool read_only, bool fire_triggers, long tcount);
+								 bool read_only, bool fire_triggers, long tcount,
+								 Provenances *parent_provenances,
+								 ProvenanceIndex parent_pidx);
 extern int	SPI_execute_with_args(const char *src,
 								  int nargs, Oid *argtypes,
 								  const Datum *Values, const char *Nulls,
@@ -194,7 +200,9 @@ extern void SPI_freetuple(HeapTuple tuple);
 extern void SPI_freetuptable(SPITupleTable *tuptable);
 
 extern Portal SPI_cursor_open(const char *name, SPIPlanPtr plan,
-							  const Datum *Values, const char *Nulls, bool read_only);
+							  const Datum *Values, const char *Nulls, bool read_only,
+							  Provenances *parent_provenances,
+							  ProvenanceIndex parent_pidx);
 extern Portal SPI_cursor_open_with_args(const char *name,
 										const char *src,
 										int nargs, Oid *argtypes,

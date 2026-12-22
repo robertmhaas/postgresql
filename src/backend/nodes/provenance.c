@@ -331,6 +331,37 @@ InitProvenancesForFunctionCall(FunctionCallInfo fcinfo)
 }
 
 /*
+ * Say what led to a use, during a function call, of something that a function
+ * made during an earlier call and kept, such as a prepared plan.
+ *
+ * 'call_provenances' is for the current call, as made by
+ * InitProvenancesForFunctionCall, and 'maker' is the function that made the
+ * thing.  If that is the function now using it, what led to this use is
+ * whatever led to the current call.  If not, the thing has been handed from
+ * one function to another, and the function using it is part of how we got
+ * here as well.
+ */
+void
+ProvenanceParentForFunctionCall(Provenances *call_provenances, Oid maker,
+								Provenances **parent,
+								ProvenanceIndex *parent_index)
+{
+	ProvenanceEntry *pentry = &call_provenances->entries[0];
+
+	if (OidIsValid(maker) && pentry->prov_kind == PROVENANCE_FUNCTION &&
+		pentry->prov_object_id == maker)
+	{
+		*parent = call_provenances->parent;
+		*parent_index = call_provenances->parent_index;
+	}
+	else
+	{
+		*parent = call_provenances;
+		*parent_index = 0;
+	}
+}
+
+/*
  * Initialize a Provenances object for a logical replication subscription.
  *
  * Like InitProvenancesForSession(), but for a logical replication worker

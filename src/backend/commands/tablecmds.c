@@ -502,7 +502,8 @@ static CoercionPathType findFkeyCast(Oid targetTypeId, Oid sourceTypeId,
 									 Oid *funcid);
 static void validateForeignKeyConstraint(char *conname,
 										 Relation rel, Relation pkrel,
-										 Oid pkindOid, Oid constraintOid, bool hasperiod);
+										 Oid pkindOid, Oid constraintOid, bool hasperiod,
+										 Provenances *provenances);
 static void CheckAlterTableIsSafe(Relation rel);
 static void ATController(AlterTableStmt *parsetree,
 						 Relation rel, List *cmds, bool recurse, LOCKMODE lockmode,
@@ -808,7 +809,8 @@ static void CloneRowTriggersToPartition(Relation parent, Relation partition);
 static void DropClonedTriggersFromPartition(Oid partitionId);
 static ObjectAddress ATExecDetachPartition(List **wqueue, AlteredTableInfo *tab,
 										   Relation rel, RangeVar *name,
-										   bool concurrent);
+										   bool concurrent,
+										   Provenances *provenances);
 static void DetachPartitionFinalize(Relation rel, Relation partRel,
 									bool concurrent, Oid defaultPartOid);
 static ObjectAddress ATExecDetachPartitionFinalize(Relation rel, RangeVar *name);
@@ -819,7 +821,8 @@ static void refuseDupeIndexAttach(Relation parentIdx, Relation partIdx,
 								  Relation partitionTbl);
 static void verifyPartitionIndexNotNull(IndexInfo *iinfo, Relation partition);
 static List *GetParentedForeignKeyRefs(Relation partition);
-static void ATDetachCheckNoForeignKeyRefs(Relation partition);
+static void ATDetachCheckNoForeignKeyRefs(Relation partition,
+										  Provenances *provenances);
 static char GetAttributeCompression(Oid atttypid, const char *compression);
 static char GetAttributeStorage(Oid atttypid, const char *storagemode);
 
@@ -5852,7 +5855,8 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 			Assert(rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE);
 			address = ATExecDetachPartition(wqueue, tab, rel,
 											((PartitionCmd *) cmd->def)->name,
-											((PartitionCmd *) cmd->def)->concurrent);
+											((PartitionCmd *) cmd->def)->concurrent,
+											provenances);
 			break;
 		case AT_DetachPartitionFinalize:
 			address = ATExecDetachPartitionFinalize(rel, ((PartitionCmd *) cmd->def)->name);
@@ -6288,7 +6292,8 @@ ATRewriteTables(AlterTableStmt *parsetree, List **wqueue, LOCKMODE lockmode,
 				validateForeignKeyConstraint(fkconstraint->conname, rel, refrel,
 											 con->refindid,
 											 con->conid,
-											 con->conwithperiod);
+											 con->conwithperiod,
+											 provenances);
 
 				/*
 				 * No need to mark the constraint row as validated, we did
@@ -14158,11 +14163,13 @@ validateForeignKeyConstraint(char *conname,
 							 Relation pkrel,
 							 Oid pkindOid,
 							 Oid constraintOid,
-							 bool hasperiod)
+							 bool hasperiod,
+							 Provenances *provenances)
 {
 	TupleTableSlot *slot;
 	TableScanDesc scan;
 	Trigger		trig = {0};
+	FmgrInfo	flinfo;
 	Snapshot	snapshot;
 	MemoryContext oldcxt;
 	MemoryContext perTupCxt;
@@ -14190,7 +14197,7 @@ validateForeignKeyConstraint(char *conname,
 	 * a LEFT JOIN for temporal FKs yet, but we can once we support temporal
 	 * left joins.
 	 */
-	if (!hasperiod && RI_Initial_Check(&trig, rel, pkrel))
+	if (!hasperiod && RI_Initial_Check(&trig, rel, pkrel, provenances))
 		return;
 
 	/*
@@ -14198,6 +14205,7 @@ validateForeignKeyConstraint(char *conname,
 	 * if that tuple had just been inserted.  If any of those fail, it should
 	 * ereport(ERROR) and that's that.
 	 */
+	fmgr_info(F_RI_FKEY_CHECK_INS, &flinfo, provenances, 0);
 	snapshot = RegisterSnapshot(GetLatestSnapshot());
 	slot = table_slot_create(rel, NULL);
 	scan = table_beginscan(rel, snapshot, 0, NULL,
@@ -14222,8 +14230,10 @@ validateForeignKeyConstraint(char *conname,
 		MemSet(fcinfo, 0, SizeForFunctionCallInfo(0));
 
 		/*
-		 * We assume RI_FKey_check_ins won't look at flinfo...
+		 * RI_FKey_check_ins looks at flinfo only to find out what led to the
+		 * call.
 		 */
+		fcinfo->flinfo = &flinfo;
 		trigdata.type = T_TriggerData;
 		trigdata.tg_event = TRIGGER_EVENT_INSERT | TRIGGER_EVENT_ROW;
 		trigdata.tg_relation = rel;
@@ -21539,7 +21549,8 @@ CloneRowTriggersToPartition(Relation parent, Relation partition)
  */
 static ObjectAddress
 ATExecDetachPartition(List **wqueue, AlteredTableInfo *tab, Relation rel,
-					  RangeVar *name, bool concurrent)
+					  RangeVar *name, bool concurrent,
+					  Provenances *provenances)
 {
 	Relation	partRel;
 	ObjectAddress address;
@@ -21599,7 +21610,7 @@ ATExecDetachPartition(List **wqueue, AlteredTableInfo *tab, Relation rel,
 	 * mode, it is critical that the partition appears as no longer attached
 	 * for the RI queries as soon as the first transaction commits.
 	 */
-	ATDetachCheckNoForeignKeyRefs(partRel);
+	ATDetachCheckNoForeignKeyRefs(partRel, provenances);
 
 	/*
 	 * Concurrent mode has to work harder; first we add a new constraint to
@@ -22580,7 +22591,7 @@ GetParentedForeignKeyRefs(Relation partition)
  * referenced values exist.
  */
 static void
-ATDetachCheckNoForeignKeyRefs(Relation partition)
+ATDetachCheckNoForeignKeyRefs(Relation partition, Provenances *provenances)
 {
 	List	   *constraints;
 	ListCell   *cell;
@@ -22617,7 +22628,7 @@ ATDetachCheckNoForeignKeyRefs(Relation partition)
 		trig.tginitdeferred = false;
 		/* we needn't fill in remaining fields */
 
-		RI_PartitionRemove_Check(&trig, rel, partition);
+		RI_PartitionRemove_Check(&trig, rel, partition, provenances);
 
 		ReleaseSysCache(tuple);
 

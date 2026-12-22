@@ -6208,7 +6208,8 @@ import_fetched_statistics(const char *schemaname,
 			values2[ATTCLEAR_SQL_ATTNAME] =
 				CStringGetTextDatum(remattrmap[mapidx].local_attname);
 
-			spirc = SPI_execute_plan(attclear_plan, values2, nulls2, false, 1);
+			spirc = SPI_execute_plan(attclear_plan, values2, nulls2, false, 1,
+									 NULL, 0);
 			if (spirc != SPI_OK_SELECT)
 				elog(ERROR, "failed to execute attclear_sql query for column \"%s\" of foreign table \"%s.%s\"",
 					 remattrmap[mapidx].local_attname, schemaname, relname);
@@ -6223,7 +6224,8 @@ import_fetched_statistics(const char *schemaname,
 								 attr_result_arg_map[i].arg_num,
 								 values, nulls);
 
-			spirc = SPI_execute_plan(attimport_plan, values, nulls, false, 1);
+			spirc = SPI_execute_plan(attimport_plan, values, nulls, false, 1,
+									 NULL, 0);
 			if (spirc != SPI_OK_SELECT)
 				elog(ERROR, "failed to execute attimport_sql query for column \"%s\" of foreign table \"%s.%s\"",
 					 remattrmap[mapidx].local_attname, schemaname, relname);

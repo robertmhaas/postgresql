@@ -308,7 +308,8 @@ tsquery_rewrite_query(PG_FUNCTION_ARGS)
 							InitProvenancesForFunctionCall(fcinfo))) == NULL)
 		elog(ERROR, "SPI_prepare(\"%s\") failed", buf);
 
-	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true)) == NULL)
+	if ((portal = SPI_cursor_open(NULL, plan, NULL, NULL, true,
+								  NULL, 0)) == NULL)
 		elog(ERROR, "SPI_cursor_open(\"%s\") failed", buf);
 
 	SPI_cursor_fetch(portal, true, 100);

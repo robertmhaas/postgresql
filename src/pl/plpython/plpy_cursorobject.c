@@ -130,14 +130,13 @@ PLy_cursor_query(const char *query)
 
 		pg_verifymbstr(query, strlen(query), false);
 
-		plan = SPI_prepare(query, 0, NULL,
-						   exec_ctx->curr_proc->provenances);
+		plan = SPI_prepare(query, 0, NULL, exec_ctx->provenances);
 		if (plan == NULL)
 			elog(ERROR, "SPI_prepare failed: %s",
 				 SPI_result_code_string(SPI_result));
 
 		portal = SPI_cursor_open(NULL, plan, NULL, NULL,
-								 exec_ctx->curr_proc->fn_readonly);
+								 exec_ctx->curr_proc->fn_readonly, NULL, 0);
 		SPI_freeplan(plan);
 
 		if (portal == NULL)
@@ -229,6 +228,8 @@ PLy_cursor_plan(PyObject *ob, PyObject *args)
 	{
 		Portal		portal;
 		MemoryContext tmpcontext;
+		Provenances *parent;
+		ProvenanceIndex parent_pidx;
 		Datum	   *volatile values;
 		char	   *volatile nulls;
 		volatile int j;
@@ -275,8 +276,11 @@ PLy_cursor_plan(PyObject *ob, PyObject *args)
 
 		MemoryContextSwitchTo(oldcontext);
 
+		ProvenanceParentForFunctionCall(exec_ctx->provenances, plan->fn_oid,
+										&parent, &parent_pidx);
 		portal = SPI_cursor_open(NULL, plan->plan, values, nulls,
-								 exec_ctx->curr_proc->fn_readonly);
+								 exec_ctx->curr_proc->fn_readonly,
+								 parent, parent_pidx);
 		if (portal == NULL)
 			elog(ERROR, "SPI_cursor_open() failed: %s",
 				 SPI_result_code_string(SPI_result));

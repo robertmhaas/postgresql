@@ -178,6 +178,8 @@ plpython3_call_handler(PG_FUNCTION_ARGS)
 		plerrcontext.previous = error_context_stack;
 		error_context_stack = &plerrcontext;
 
+		exec_ctx->provenances = InitProvenancesForFunctionCall(fcinfo);
+
 		if (CALLED_AS_TRIGGER(fcinfo))
 		{
 			Relation	tgrel = ((TriggerData *) fcinfo->context)->tg_relation;
@@ -241,7 +243,6 @@ plpython3_inline_handler(PG_FUNCTION_ARGS)
 									  ALLOCSET_DEFAULT_SIZES);
 	proc.pyname = MemoryContextStrdup(proc.mcxt, "__plpython_inline_block");
 	proc.langid = codeblock->langOid;
-	proc.provenances = codeblock->provenances;
 
 	/*
 	 * This is currently sufficient to get PLy_exec_function to work, but
@@ -270,6 +271,7 @@ plpython3_inline_handler(PG_FUNCTION_ARGS)
 
 		PLy_procedure_compile(&proc, codeblock->source_text);
 		exec_ctx->curr_proc = &proc;
+		exec_ctx->provenances = codeblock->provenances;
 		PLy_exec_function(fake_fcinfo, &proc);
 	}
 	PG_CATCH();
@@ -367,6 +369,7 @@ PLy_push_execution_context(bool atomic_context)
 		MemoryContextAlloc(atomic_context ? TopTransactionContext : PortalContext,
 						   sizeof(PLyExecutionContext));
 	context->curr_proc = NULL;
+	context->provenances = NULL;
 	context->scratch_ctx = NULL;
 	context->next = PLy_execution_contexts;
 	PLy_execution_contexts = context;
