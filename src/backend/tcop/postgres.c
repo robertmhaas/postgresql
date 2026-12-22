@@ -1602,7 +1602,7 @@ exec_parse_message(const char *query_string,	/* string to execute */
 		/*
 		 * Store the query as a prepared statement.
 		 */
-		StorePreparedStatement(stmt_name, psrc, false);
+		StorePreparedStatement(stmt_name, psrc, false, provenances);
 	}
 	else
 	{
@@ -1670,6 +1670,7 @@ exec_bind_message(StringInfo input_message)
 	int			numRFormats;
 	int16	   *rformats = NULL;
 	CachedPlanSource *psrc;
+	Provenances *stmt_provenances = NULL;
 	CachedPlan *cplan;
 	Portal		portal;
 	char	   *query_string;
@@ -1699,6 +1700,7 @@ exec_bind_message(StringInfo input_message)
 
 		pstmt = FetchPreparedStatement(stmt_name, true);
 		psrc = pstmt->plansource;
+		stmt_provenances = pstmt->provenances;
 	}
 	else
 	{
@@ -2052,7 +2054,7 @@ exec_bind_message(StringInfo input_message)
 	 * will be generated in MessageContext.  The plan refcount will be
 	 * assigned to the Portal, so it will be released at portal destruction.
 	 */
-	cplan = GetCachedPlan(psrc, params, NULL, NULL, NULL, 0);
+	cplan = GetCachedPlan(psrc, params, NULL, NULL, stmt_provenances, 0);
 
 	/*
 	 * Now we can define the portal.
@@ -2066,6 +2068,18 @@ exec_bind_message(StringInfo input_message)
 					  psrc->commandTag,
 					  cplan->stmt_list,
 					  cplan);
+
+	/*
+	 * If the statement came from PREPARE, the portal runs copies of the
+	 * statements whose provenances say what led to that.
+	 */
+	if (stmt_provenances != NULL)
+	{
+		oldContext = MemoryContextSwitchTo(portal->portalContext);
+		portal->stmts = CachedPlanGetStmtListForUse(portal->stmts,
+													stmt_provenances, 0);
+		MemoryContextSwitchTo(oldContext);
+	}
 
 	/* Portal is defined, set the plan ID based on its contents. */
 	foreach(lc, portal->stmts)

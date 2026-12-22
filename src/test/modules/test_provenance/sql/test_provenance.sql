@@ -954,12 +954,9 @@ RESET SESSION AUTHORIZATION;
 
 --
 -- A prepared statement's contents came from wherever PREPARE ran, and its
--- chain says so.  EXECUTE can run somewhere else, and the chain says nothing
--- about that.
---
--- PROVENANCE-TODO: A statement prepared inside a function has a chain that
--- stops at the function, since what led to that call is not kept and EXECUTE
--- supplies nothing to go on with.
+-- chain says so, all the way back.  EXECUTE can run somewhere else, whether
+-- as a statement or as a protocol message, and the chain says nothing about
+-- that.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_runs_prepared() RETURNS void
@@ -979,6 +976,12 @@ EXECUTE alice_stmt;
 SELECT wonderful_runs_prepared();
 SELECT wonderful_prepares();
 EXECUTE wonderful_stmt;
+\bind_named wonderful_stmt \g
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
+	EXECUTE wonderful_stmt;
+RESET SESSION AUTHORIZATION;
+EXECUTE wonderful_stmt;
+SET SESSION AUTHORIZATION regress_alice;
 DEALLOCATE alice_stmt;
 DEALLOCATE wonderful_stmt;
 RESET SESSION AUTHORIZATION;

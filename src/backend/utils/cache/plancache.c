@@ -1539,6 +1539,30 @@ CachedPlanGetStmtForUse(PlannedStmt *stmt, Provenances *parent,
 }
 
 /*
+ * CachedPlanGetStmtListForUse: CachedPlanGetStmtForUse for a list
+ *
+ * If there is anything to do, the result is a new list in the current memory
+ * context.
+ */
+List *
+CachedPlanGetStmtListForUse(List *stmt_list, Provenances *parent,
+							ProvenanceIndex parent_index)
+{
+	List	   *result = NIL;
+
+	if (parent == NULL)
+		return stmt_list;
+
+	foreach_node(PlannedStmt, stmt, stmt_list)
+	{
+		stmt = CachedPlanGetStmtForUse(stmt, parent, parent_index);
+		result = lappend(result, stmt);
+	}
+
+	return result;
+}
+
+/*
  * ReleaseCachedPlan: release active use of a cached plan.
  *
  * This decrements the reference count, and frees the plan if the count

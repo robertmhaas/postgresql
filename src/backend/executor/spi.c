@@ -1745,13 +1745,9 @@ SPI_cursor_open_internal(const char *name, SPIPlanPtr plan,
 	if (parent_provenances != NULL)
 	{
 		oldcontext = MemoryContextSwitchTo(portal->portalContext);
-		stmt_list = NIL;
-		foreach_node(PlannedStmt, stmt, portal->stmts)
-		{
-			stmt = CachedPlanGetStmtForUse(stmt, parent_provenances,
-										   parent_pidx);
-			stmt_list = lappend(stmt_list, stmt);
-		}
+		stmt_list = CachedPlanGetStmtListForUse(portal->stmts,
+												parent_provenances,
+												parent_pidx);
 		portal->stmts = stmt_list;
 		MemoryContextSwitchTo(oldcontext);
 	}

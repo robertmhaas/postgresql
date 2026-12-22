@@ -254,6 +254,9 @@ extern CachedPlan *GetCachedPlan(CachedPlanSource *plansource,
 extern PlannedStmt *CachedPlanGetStmtForUse(PlannedStmt *stmt,
 											Provenances *parent,
 											ProvenanceIndex parent_index);
+extern List *CachedPlanGetStmtListForUse(List *stmt_list,
+										 Provenances *parent,
+										 ProvenanceIndex parent_index);
 extern void ReleaseCachedPlan(CachedPlan *plan, ResourceOwner owner);
 
 extern bool CachedPlanAllowsSimpleValidityCheck(CachedPlanSource *plansource,

@@ -30,6 +30,8 @@ typedef struct
 	/* dynahash.c requires key to be first field */
 	char		stmt_name[NAMEDATALEN];
 	CachedPlanSource *plansource;	/* the actual cached plan */
+	Provenances *provenances;	/* what led to PREPARE, if not just the plan
+								 * source's own root */
 	bool		from_sql;		/* prepared via SQL, not FE/BE protocol? */
 	TimestampTz prepare_time;	/* the time when the stmt was prepared */
 } PreparedStatement;
@@ -50,7 +52,8 @@ extern void ExplainExecuteQuery(ExecuteStmt *execstmt, IntoClause *into,
 /* Low-level access to stored prepared statements */
 extern void StorePreparedStatement(const char *stmt_name,
 								   CachedPlanSource *plansource,
-								   bool from_sql);
+								   bool from_sql,
+								   Provenances *provenances);
 extern PreparedStatement *FetchPreparedStatement(const char *stmt_name,
 												 bool throwError);
 extern void DropPreparedStatement(const char *stmt_name, bool showError);

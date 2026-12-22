@@ -142,7 +142,8 @@ PrepareQuery(ParseState *pstate, PrepareStmt *stmt,
 	 */
 	StorePreparedStatement(stmt->name,
 						   plansource,
-						   true);
+						   true,
+						   pstate->p_provenances);
 }
 
 /*
@@ -200,7 +201,8 @@ ExecuteQuery(ParseState *pstate,
 									   entry->plansource->query_string);
 
 	/* Replan if needed, and increment plan refcount for portal */
-	cplan = GetCachedPlan(entry->plansource, paramLI, NULL, NULL, NULL, 0);
+	cplan = GetCachedPlan(entry->plansource, paramLI, NULL, NULL,
+						  entry->provenances, 0);
 	plan_list = cplan->stmt_list;
 
 	/*
@@ -213,6 +215,21 @@ ExecuteQuery(ParseState *pstate,
 					  entry->plansource->commandTag,
 					  plan_list,
 					  cplan);
+
+	/*
+	 * The portal runs copies of the statements whose provenances say what led
+	 * to PREPARE.  We wait until now to make them so as not to leak the plan
+	 * refcount on error.
+	 */
+	if (entry->provenances != NULL)
+	{
+		MemoryContext oldcxt = MemoryContextSwitchTo(portal->portalContext);
+
+		plan_list = CachedPlanGetStmtListForUse(plan_list,
+												entry->provenances, 0);
+		portal->stmts = plan_list;
+		MemoryContextSwitchTo(oldcxt);
+	}
 
 	/*
 	 * For CREATE TABLE ... AS EXECUTE, we must verify that the prepared
@@ -397,11 +414,16 @@ InitQueryHashTable(void)
  * the specified key.  The passed CachedPlanSource should be "unsaved"
  * in case we get an error here; we'll save it once we've created the hash
  * table entry.
+ *
+ * What a prepared statement contains was chosen by whoever prepared it, so
+ * 'provenances', which is what led to that, goes with the statement for as
+ * long as it lasts.  The plan source keeps the root; we keep the rest.
  */
 void
 StorePreparedStatement(const char *stmt_name,
 					   CachedPlanSource *plansource,
-					   bool from_sql)
+					   bool from_sql,
+					   Provenances *provenances)
 {
 	PreparedStatement *entry;
 	TimestampTz cur_ts = GetCurrentStatementStartTimestamp();
@@ -428,6 +450,15 @@ StorePreparedStatement(const char *stmt_name,
 	entry->plansource = plansource;
 	entry->from_sql = from_sql;
 	entry->prepare_time = cur_ts;
+	entry->provenances = NULL;
+	if (provenances != NULL && provenances->parent != NULL)
+	{
+		MemoryContext oldcxt = MemoryContextSwitchTo(plansource->context);
+
+		entry->provenances = InitProvenances(provenances->parent,
+											 provenances->parent_index);
+		MemoryContextSwitchTo(oldcxt);
+	}
 
 	/* Now it's safe to move the CachedPlanSource to permanent memory */
 	SaveCachedPlan(plansource);
@@ -642,7 +673,8 @@ ExplainExecuteQuery(ExecuteStmt *execstmt, IntoClause *into, ExplainState *es,
 
 	/* Replan if needed, and acquire a transient refcount */
 	cplan = GetCachedPlan(entry->plansource, paramLI,
-						  CurrentResourceOwner, pstate->p_queryEnv, NULL, 0);
+						  CurrentResourceOwner, pstate->p_queryEnv,
+						  entry->provenances, 0);
 
 	INSTR_TIME_SET_CURRENT(planduration);
 	INSTR_TIME_SUBTRACT(planduration, planstart);
@@ -660,7 +692,8 @@ ExplainExecuteQuery(ExecuteStmt *execstmt, IntoClause *into, ExplainState *es,
 		BufferUsageAccumDiff(&bufusage, &pgBufferUsage, &bufusage_start);
 	}
 
-	plan_list = cplan->stmt_list;
+	plan_list = CachedPlanGetStmtListForUse(cplan->stmt_list,
+											entry->provenances, 0);
 
 	/* Explain each query */
 	foreach(p, plan_list)
