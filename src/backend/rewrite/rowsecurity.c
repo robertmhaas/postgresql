@@ -964,12 +964,6 @@ translate_policy_qual(bool wco_qual, int rt_index,
 	ProvenanceIndex poffset;
 	Node	   *qual;
 
-	/*
-	 * Incorporate policy's provenances into caller's provenances, as a
-	 * continuation of whatever brought the relation into the query.
-	 */
-	poffset = AppendProvenances(provenances, policy->provenances, pidx);
-
 	/* Select correct qual. */
 	if (wco_qual && policy->with_check_qual != NULL)
 		qual = (Node *) policy->with_check_qual;
@@ -982,6 +976,12 @@ translate_policy_qual(bool wco_qual, int rt_index,
 
 	/* Copy the qual. */
 	qual = copyObject(qual);
+
+	/*
+	 * Incorporate policy's provenances into caller's provenances, as a
+	 * continuation of whatever brought the relation into the query.
+	 */
+	poffset = AppendProvenances(provenances, policy->provenances, pidx);
 
 	/* Adjust provenance indexes and varnos. */
 	OffsetProvenances(qual, poffset);

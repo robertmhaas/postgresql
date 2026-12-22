@@ -1324,15 +1324,9 @@ build_column_default(Relation rel, int attrno, Provenances *provenances,
 	if (att_tup->attidentity)
 	{
 		NextValueExpr *nve = makeNode(NextValueExpr);
-		Oid			identity_relid;
-		Oid			relowner;
 
-		nve->seqid = getIdentitySequence(rel, attrno, false,
-										 &identity_relid);
+		nve->seqid = getIdentitySequence(rel, attrno, false);
 		nve->typeId = att_tup->atttypid;
-
-		relowner = get_rel_owner(identity_relid);
-		ProvenanceForColumn(provenances, identity_relid, relowner, pidx);
 
 		return (Node *) nve;
 	}
@@ -2576,18 +2570,10 @@ fireRules(Query *parsetree,
 		RewriteRule *rule_lock = (RewriteRule *) lfirst(l);
 		Node	   *event_qual = rule_lock->qual;
 		List	   *actions = rule_lock->actions;
-		RangeTblEntry *rte;
-		ProvenanceIndex poffset;
+		RangeTblEntry *rte = rt_fetch(rt_index, parsetree->rtable);
+		ProvenanceIndex poffset = -1;
 		QuerySource qsrc;
 		ListCell   *r;
-
-		/*
-		 * Merge the rule's provenance chain into the query's, as a
-		 * continuation of whatever brought the relation into the query.
-		 */
-		rte = rt_fetch(rt_index, parsetree->rtable);
-		poffset = AppendProvenances(provenances, rule_lock->provenances,
-									rte->pidx);
 
 		/* Determine correct QuerySource value for actions */
 		if (rule_lock->isInstead)
@@ -2619,6 +2605,14 @@ fireRules(Query *parsetree,
 			 */
 			if (!*instead_flag)
 			{
+				/*
+				 * Merge the rule's provenance chain into the query's, as a
+				 * continuation of whatever brought the relation into the
+				 * query, now that some part of the rule will be used.
+				 */
+				poffset = AppendProvenances(provenances,
+											rule_lock->provenances,
+											rte->pidx);
 				if (*qual_product == NULL)
 					*qual_product = copyObject(parsetree);
 				*qual_product = CopyAndAddInvertedQual(*qual_product,
@@ -2638,6 +2632,11 @@ fireRules(Query *parsetree,
 			if (rule_action->commandType == CMD_NOTHING)
 				continue;
 
+			/* As above, unless already done */
+			if (poffset < 0)
+				poffset = AppendProvenances(provenances,
+											rule_lock->provenances,
+											rte->pidx);
 			rule_action = rewriteRuleAction(parsetree, rule_action,
 											event_qual, rt_index, event,
 											returning_flag,

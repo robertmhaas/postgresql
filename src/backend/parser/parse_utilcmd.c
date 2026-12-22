@@ -1236,8 +1236,7 @@ transformTableLikeClause(CreateStmtContext *cxt, TableLikeClause *table_like_cla
 			 * find sequence owned by old column; extract sequence parameters;
 			 * build new create sequence command
 			 */
-			seq_relid = getIdentitySequence(relation, attribute->attnum,
-											false, NULL);
+			seq_relid = getIdentitySequence(relation, attribute->attnum, false);
 			seq_options = sequence_options(seq_relid);
 			generateSerialExtraStmts(cxt, def,
 									 InvalidOid, seq_options,
@@ -3754,8 +3753,7 @@ transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 						if (attnum > 0 &&
 							TupleDescAttr(tupdesc, attnum - 1)->attidentity)
 						{
-							Oid			seq_relid = getIdentitySequence(rel, attnum,
-																		false, NULL);
+							Oid			seq_relid = getIdentitySequence(rel, attnum, false);
 							Oid			typeOid = typenameTypeId(pstate, def->typeName);
 							AlterSeqStmt *altseqstmt = makeNode(AlterSeqStmt);
 
@@ -3834,8 +3832,7 @@ transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 								 errmsg("column \"%s\" of relation \"%s\" does not exist",
 										cmd->name, RelationGetRelationName(rel))));
 
-					seq_relid = getIdentitySequence(rel, attnum, true,
-													NULL);
+					seq_relid = getIdentitySequence(rel, attnum, true);
 
 					if (seq_relid)
 					{

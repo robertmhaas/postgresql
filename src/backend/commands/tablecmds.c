@@ -9487,7 +9487,7 @@ ATExecDropIdentity(Relation rel, const char *colName, bool missing_ok, LOCKMODE 
 	if (!recursing)
 	{
 		/* drop the internal sequence */
-		seqid = getIdentitySequence(rel, attnum, false, NULL);
+		seqid = getIdentitySequence(rel, attnum, false);
 		deleteDependencyRecordsForClass(RelationRelationId, seqid,
 										RelationRelationId, DEPENDENCY_INTERNAL);
 		CommandCounterIncrement();

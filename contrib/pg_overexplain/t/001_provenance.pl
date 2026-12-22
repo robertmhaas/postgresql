@@ -118,7 +118,8 @@ Provenance 1: column property of t_typedefault (role: p_superuser)
 Provenance 2: type d_int (role: p_superuser)
 EOP
 
-# Identity column — provenance attributed to the table.
+# Identity column — the sequence is advanced without a function call, so
+# nothing is added for it.
 run_psql('p_superuser', <<EOM);
 CREATE TABLE t_identity (a int GENERATED ALWAYS AS IDENTITY, b text);
 EOM
@@ -126,7 +127,6 @@ check_explain('identity column', 'p_superuser', <<EOQ, <<EOP);
 EXPLAIN (PROVENANCE, COSTS OFF) INSERT INTO t_identity (b) VALUES ('x')
 EOQ
 Provenance 0: session (role: p_superuser)
-Provenance 1: column property of t_identity (role: p_superuser)
 EOP
 
 # RLS policy — provenance for the pg_policy entry.
@@ -143,6 +143,19 @@ EXPLAIN (PROVENANCE, COSTS OFF) SELECT * FROM t_rls
 EOQ
 Provenance 0: session (role: p_normaluser)
 Provenance 1: policy p_rls on table t_rls (role: p_normaluser)
+EOP
+
+# RLS policy with no USING clause — nothing of it is added to a SELECT.
+run_psql('p_normaluser', <<EOM);
+CREATE TABLE t_rls_check (a int);
+ALTER TABLE t_rls_check ENABLE ROW LEVEL SECURITY;
+ALTER TABLE t_rls_check FORCE ROW LEVEL SECURITY;
+CREATE POLICY p_rls_check ON t_rls_check WITH CHECK (a > 0);
+EOM
+check_explain('rls policy with no USING', 'p_normaluser', <<EOQ, <<EOP);
+EXPLAIN (PROVENANCE, COSTS OFF) SELECT * FROM t_rls_check
+EOQ
+Provenance 0: session (role: p_normaluser)
 EOP
 
 # SQL scalar function inlining — provenance for the pg_proc entry, and for
@@ -190,6 +203,17 @@ Provenance 2: operator >(integer,integer) (role: BOOTSTRAP_SUPERUSER)
 Provenance 0: session (role: p_superuser)
 Provenance 1: rule r_cond on table t_rule_src (role: p_superuser)
 Provenance 2: operator >(integer,integer) (role: BOOTSTRAP_SUPERUSER)
+EOP
+
+# Rule that does nothing — nothing of it is added to the query.
+run_psql('p_superuser', <<EOM);
+CREATE TABLE t_rule_nothing (a int);
+CREATE RULE r_nothing AS ON INSERT TO t_rule_nothing DO ALSO NOTHING;
+EOM
+check_explain('rule that does nothing', 'p_superuser', <<EOQ, <<EOP);
+EXPLAIN (PROVENANCE, COSTS OFF) INSERT INTO t_rule_nothing VALUES (1)
+EOQ
+Provenance 0: session (role: p_superuser)
 EOP
 
 # SQL set-returning function inlining — exercises inline_sql_function_in_from.
