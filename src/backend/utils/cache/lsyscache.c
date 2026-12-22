@@ -3582,12 +3582,15 @@ const struct SubscriptRoutines *
 getSubscriptingRoutines(Oid typid, Oid *typelemp)
 {
 	RegProcedure typsubscript = get_typsubscript(typid, typelemp);
+	FmgrInfo	flinfo;
 
 	if (!OidIsValid(typsubscript))
 		return NULL;
 
+	fmgr_info_system(typsubscript, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+
 	return (const struct SubscriptRoutines *)
-		DatumGetPointer(OidFunctionCall0(typsubscript));
+		DatumGetPointer(FunctionCall0Coll(&flinfo, InvalidOid));
 }
 
 

@@ -371,6 +371,7 @@ pg_do_encoding_conversion(unsigned char *src, int len,
 {
 	unsigned char *result;
 	Oid			proc;
+	FmgrInfo	flinfo;
 
 	if (len <= 0)
 		return src;				/* empty string is always valid */
@@ -419,13 +420,14 @@ pg_do_encoding_conversion(unsigned char *src, int len,
 		MemoryContextAllocHuge(CurrentMemoryContext,
 							   (Size) len * MAX_CONVERSION_GROWTH + 1);
 
-	(void) OidFunctionCall6(proc,
-							Int32GetDatum(src_encoding),
-							Int32GetDatum(dest_encoding),
-							CStringGetDatum((char *) src),
-							CStringGetDatum((char *) result),
-							Int32GetDatum(len),
-							BoolGetDatum(false));
+	fmgr_info_system(proc, &flinfo, PROVENANCE_SYSTEM_ENCODING_CONVERSION);
+	(void) FunctionCall6(&flinfo,
+						 Int32GetDatum(src_encoding),
+						 Int32GetDatum(dest_encoding),
+						 CStringGetDatum((char *) src),
+						 CStringGetDatum((char *) result),
+						 Int32GetDatum(len),
+						 BoolGetDatum(false));
 
 	/*
 	 * If the result is large, it's worth repalloc'ing to release any extra
@@ -487,6 +489,7 @@ pg_do_encoding_conversion_buf(Oid proc,
 							  bool noError)
 {
 	Datum		result;
+	FmgrInfo	flinfo;
 
 	/*
 	 * If the destination buffer is not large enough to hold the result in the
@@ -495,13 +498,14 @@ pg_do_encoding_conversion_buf(Oid proc,
 	if ((Size) srclen >= ((destlen - 1) / (Size) MAX_CONVERSION_GROWTH))
 		srclen = ((destlen - 1) / (Size) MAX_CONVERSION_GROWTH);
 
-	result = OidFunctionCall6(proc,
-							  Int32GetDatum(src_encoding),
-							  Int32GetDatum(dest_encoding),
-							  CStringGetDatum((char *) src),
-							  CStringGetDatum((char *) dest),
-							  Int32GetDatum(srclen),
-							  BoolGetDatum(noError));
+	fmgr_info_system(proc, &flinfo, PROVENANCE_SYSTEM_ENCODING_CONVERSION);
+	result = FunctionCall6(&flinfo,
+						   Int32GetDatum(src_encoding),
+						   Int32GetDatum(dest_encoding),
+						   CStringGetDatum((char *) src),
+						   CStringGetDatum((char *) dest),
+						   Int32GetDatum(srclen),
+						   BoolGetDatum(noError));
 	return DatumGetInt32(result);
 }
 

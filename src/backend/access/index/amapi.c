@@ -17,6 +17,7 @@
 #include "access/htup_details.h"
 #include "catalog/pg_am.h"
 #include "catalog/pg_opclass.h"
+#include "nodes/provenance.h"
 #include "utils/fmgrprotos.h"
 #include "utils/syscache.h"
 
@@ -34,8 +35,10 @@ GetIndexAmRoutine(Oid amhandler)
 {
 	Datum		datum;
 	const IndexAmRoutine *routine;
+	FmgrInfo	flinfo;
 
-	datum = OidFunctionCall0(amhandler);
+	fmgr_info_system(amhandler, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	datum = FunctionCall0Coll(&flinfo, InvalidOid);
 	routine = (const IndexAmRoutine *) DatumGetPointer(datum);
 
 	if (routine == NULL || !IsA(routine, IndexAmRoutine))

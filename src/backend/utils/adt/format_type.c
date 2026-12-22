@@ -384,9 +384,12 @@ printTypmod(const char *typname, int32 typmod, Oid typmodout)
 	{
 		/* Use the type-specific typmodout procedure */
 		char	   *tmstr;
+		FmgrInfo	flinfo;
 
-		tmstr = DatumGetCString(OidFunctionCall1(typmodout,
-												 Int32GetDatum(typmod)));
+		fmgr_info_system(typmodout, &flinfo,
+						 PROVENANCE_SYSTEM_TYPE_MODIFIER_OUTPUT);
+		tmstr = DatumGetCString(FunctionCall1(&flinfo,
+											  Int32GetDatum(typmod)));
 		res = psprintf("%s%s", typname, tmstr);
 	}
 

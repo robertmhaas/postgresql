@@ -793,10 +793,7 @@ InsertOneProargdefaultsValue(char *value)
 	Assert(pronargs == proargtypes->dim1);
 
 	/* Parse the input string as an array value, then deconstruct to Datums */
-	arrayval = OidFunctionCall3(F_ARRAY_IN,
-								CStringGetDatum(value),
-								ObjectIdGetDatum(CSTRINGOID),
-								Int32GetDatum(-1));
+	arrayval = OidInputFunctionCall(F_ARRAY_IN, value, CSTRINGOID, -1);
 	deconstruct_array_builtin(DatumGetArrayTypeP(arrayval), CSTRINGOID,
 							  &array_datums, &array_nulls, &array_count);
 

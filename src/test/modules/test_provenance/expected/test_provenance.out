@@ -3981,6 +3981,7 @@ SELECT describe_kinds();
  system catalog access                   +
  encoding conversion                     +
  executor                                +
+ handler function                        +
  index access method                     +
  parser                                  +
  partitioning                            +
@@ -3990,6 +3991,7 @@ SELECT describe_kinds();
  text search                             +
  type cache                              +
  type input function                     +
+ type modifier output function           +
  transform with OID 1                    +
  trigger with OID 1                      +
  type with OID 1

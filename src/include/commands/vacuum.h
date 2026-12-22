@@ -435,6 +435,7 @@ extern void analyze_rel(Oid relid, RangeVar *relation,
 						struct Provenances *provenances);
 extern bool attribute_is_analyzable(Relation onerel, int attnum, Form_pg_attribute attr,
 									int *p_attstattarget);
+extern bool call_typanalyze(VacAttrStats *stats);
 extern bool std_typanalyze(VacAttrStats *stats);
 
 /* in utils/misc/sampling.c --- duplicate of declarations in utils/sampling.h */

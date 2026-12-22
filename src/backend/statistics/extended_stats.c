@@ -633,15 +633,7 @@ examine_attribute(Node *expr)
 		stats->statypalign[i] = stats->attrtype->typalign;
 	}
 
-	/*
-	 * Call the type-specific typanalyze function.  If none is specified, use
-	 * std_typanalyze().
-	 */
-	if (OidIsValid(stats->attrtype->typanalyze))
-		ok = DatumGetBool(OidFunctionCall1(stats->attrtype->typanalyze,
-										   PointerGetDatum(stats)));
-	else
-		ok = std_typanalyze(stats);
+	ok = call_typanalyze(stats);
 
 	if (!ok || stats->compute_stats == NULL || stats->minrows <= 0)
 	{
@@ -718,15 +710,7 @@ examine_expression(Node *expr, int stattarget)
 		stats->statypalign[i] = stats->attrtype->typalign;
 	}
 
-	/*
-	 * Call the type-specific typanalyze function.  If none is specified, use
-	 * std_typanalyze().
-	 */
-	if (OidIsValid(stats->attrtype->typanalyze))
-		ok = DatumGetBool(OidFunctionCall1(stats->attrtype->typanalyze,
-										   PointerGetDatum(stats)));
-	else
-		ok = std_typanalyze(stats);
+	ok = call_typanalyze(stats);
 
 	if (!ok || stats->compute_stats == NULL || stats->minrows <= 0)
 	{

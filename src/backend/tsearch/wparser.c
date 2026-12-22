@@ -51,6 +51,7 @@ tt_setup_firstcall(FuncCallContext *funcctx, FunctionCallInfo fcinfo,
 	MemoryContext oldcontext;
 	TSTokenTypeStorage *st;
 	TSParserCacheEntry *prs = lookup_ts_parser_cache(prsid);
+	FmgrInfo	flinfo;
 
 	if (!OidIsValid(prs->lextypeOid))
 		elog(ERROR, "method lextype isn't defined for text search parser %u",
@@ -61,8 +62,8 @@ tt_setup_firstcall(FuncCallContext *funcctx, FunctionCallInfo fcinfo,
 	st = palloc_object(TSTokenTypeStorage);
 	st->cur = 0;
 	/* lextype takes one dummy argument */
-	st->list = (LexDescr *) DatumGetPointer(OidFunctionCall1(prs->lextypeOid,
-															 (Datum) 0));
+	fmgr_info_system(prs->lextypeOid, &flinfo, PROVENANCE_SYSTEM_TEXT_SEARCH);
+	st->list = (LexDescr *) DatumGetPointer(FunctionCall1(&flinfo, (Datum) 0));
 	funcctx->user_fctx = st;
 
 	if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)

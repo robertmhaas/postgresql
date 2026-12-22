@@ -28,8 +28,10 @@ GetTsmRoutine(Oid tsmhandler)
 {
 	Datum		datum;
 	TsmRoutine *routine;
+	FmgrInfo	flinfo;
 
-	datum = OidFunctionCall1(tsmhandler, PointerGetDatum(NULL));
+	fmgr_info_system(tsmhandler, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	datum = FunctionCall1(&flinfo, PointerGetDatum(NULL));
 	routine = (TsmRoutine *) DatumGetPointer(datum);
 
 	if (routine == NULL || !IsA(routine, TsmRoutine))

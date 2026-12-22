@@ -113,6 +113,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SYSTEM_CATALOG,	/* called to look in a system catalog */
 	PROVENANCE_SYSTEM_ENCODING_CONVERSION,	/* converts encodings */
 	PROVENANCE_SYSTEM_EXECUTOR, /* chosen by the executor */
+	PROVENANCE_SYSTEM_HANDLER,	/* called as a handler function */
 	PROVENANCE_SYSTEM_INDEX_AM, /* chosen by an index access method */
 	PROVENANCE_SYSTEM_PARSER,	/* chosen by parse analysis */
 	PROVENANCE_SYSTEM_PARTITIONING, /* called for a partition key */
@@ -122,6 +123,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SYSTEM_TEXT_SEARCH,	/* called by text search */
 	PROVENANCE_SYSTEM_TYPE_CACHE,	/* found through the type cache */
 	PROVENANCE_SYSTEM_TYPE_INPUT,	/* called as a type input function */
+	PROVENANCE_SYSTEM_TYPE_MODIFIER_OUTPUT, /* called as a typmodout function */
 	PROVENANCE_TRANSFORM,		/* pg_transform */
 	PROVENANCE_TRIGGER,			/* pg_trigger */
 	PROVENANCE_TYPE,			/* pg_type */

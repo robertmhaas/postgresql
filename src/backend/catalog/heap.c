@@ -2134,10 +2134,8 @@ SetAttrMissing(Oid relid, char *attname, char *value)
 	attStruct = (Form_pg_attribute) GETSTRUCT(atttup);
 
 	/* get an array value from the value string */
-	missingval = OidFunctionCall3(F_ARRAY_IN,
-								  CStringGetDatum(value),
-								  ObjectIdGetDatum(attStruct->atttypid),
-								  Int32GetDatum(attStruct->atttypmod));
+	missingval = OidInputFunctionCall(F_ARRAY_IN, value, attStruct->atttypid,
+									  attStruct->atttypmod);
 
 	/* update the tuple - set atthasmissing and attmissingval */
 	valuesAtt[Anum_pg_attribute_atthasmissing - 1] = BoolGetDatum(true);

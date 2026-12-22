@@ -344,6 +344,7 @@ verify_dictoptions(Oid tmplId, List *dictoptions)
 	HeapTuple	tup;
 	Form_pg_ts_template tform;
 	Oid			initmethod;
+	FmgrInfo	flinfo;
 
 	/*
 	 * Suppress this test when running in a standalone backend.  This is a
@@ -384,7 +385,8 @@ verify_dictoptions(Oid tmplId, List *dictoptions)
 		 * Call the init method and see if it complains.  We don't worry about
 		 * it leaking memory, since our command will soon be over anyway.
 		 */
-		(void) OidFunctionCall1(initmethod, PointerGetDatum(dictoptions));
+		fmgr_info_system(initmethod, &flinfo, PROVENANCE_SYSTEM_TEXT_SEARCH);
+		(void) FunctionCall1(&flinfo, PointerGetDatum(dictoptions));
 	}
 
 	ReleaseSysCache(tup);
@@ -1229,6 +1231,7 @@ static List *
 getTokenTypes(Oid prsId, List *tokennames)
 {
 	TSParserCacheEntry *prs = lookup_ts_parser_cache(prsId);
+	FmgrInfo	flinfo;
 	LexDescr   *list;
 	List	   *result = NIL;
 	int			ntoken;
@@ -1243,8 +1246,8 @@ getTokenTypes(Oid prsId, List *tokennames)
 			 prsId);
 
 	/* lextype takes one dummy argument */
-	list = (LexDescr *) DatumGetPointer(OidFunctionCall1(prs->lextypeOid,
-														 (Datum) 0));
+	fmgr_info_system(prs->lextypeOid, &flinfo, PROVENANCE_SYSTEM_TEXT_SEARCH);
+	list = (LexDescr *) DatumGetPointer(FunctionCall1(&flinfo, (Datum) 0));
 
 	foreach(tn, tokennames)
 	{

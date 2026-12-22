@@ -1178,15 +1178,7 @@ examine_attribute(Relation onerel, int attnum, Node *index_expr)
 		stats->statypalign[i] = stats->attrtype->typalign;
 	}
 
-	/*
-	 * Call the type-specific typanalyze function.  If none is specified, use
-	 * std_typanalyze().
-	 */
-	if (OidIsValid(stats->attrtype->typanalyze))
-		ok = DatumGetBool(OidFunctionCall1(stats->attrtype->typanalyze,
-										   PointerGetDatum(stats)));
-	else
-		ok = std_typanalyze(stats);
+	ok = call_typanalyze(stats);
 
 	if (!ok || stats->compute_stats == NULL || stats->minrows <= 0)
 	{
@@ -1971,6 +1963,28 @@ static int	analyze_mcv_list(int *mcv_counts,
 							 int samplerows,
 							 double totalrows);
 
+
+/*
+ * Call the type-specific typanalyze function.  If none is specified, use
+ * std_typanalyze().
+ */
+bool
+call_typanalyze(VacAttrStats *stats)
+{
+	Form_pg_type attrtype = stats->attrtype;
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+	FmgrInfo	flinfo;
+
+	if (!OidIsValid(attrtype->typanalyze))
+		return std_typanalyze(stats);
+
+	provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_ANALYZE);
+	pidx = ProvenanceForType(provenances, attrtype->oid, attrtype->typowner, 0);
+	fmgr_info(attrtype->typanalyze, &flinfo, provenances, pidx);
+
+	return DatumGetBool(FunctionCall1(&flinfo, PointerGetDatum(stats)));
+}
 
 /*
  * std_typanalyze -- the default type-specific typanalyze function

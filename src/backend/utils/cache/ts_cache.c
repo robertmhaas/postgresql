@@ -327,6 +327,7 @@ lookup_ts_dictionary_cache(Oid dictId)
 			Datum		opt;
 			bool		isnull;
 			MemoryContext oldcontext;
+			FmgrInfo	initinfo;
 
 			/*
 			 * Init method runs in dictionary's private memory context, and we
@@ -344,9 +345,11 @@ lookup_ts_dictionary_cache(Oid dictId)
 			else
 				dictoptions = deserialize_deflist(opt);
 
+			fmgr_info_system(template->tmplinit, &initinfo,
+							 PROVENANCE_SYSTEM_TEXT_SEARCH);
 			entry->dictData =
-				DatumGetPointer(OidFunctionCall1(template->tmplinit,
-												 PointerGetDatum(dictoptions)));
+				DatumGetPointer(FunctionCall1(&initinfo,
+											  PointerGetDatum(dictoptions)));
 
 			MemoryContextSwitchTo(oldcontext);
 		}

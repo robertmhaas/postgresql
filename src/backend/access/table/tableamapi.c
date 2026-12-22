@@ -28,8 +28,10 @@ GetTableAmRoutine(Oid amhandler)
 {
 	Datum		datum;
 	const TableAmRoutine *routine;
+	FmgrInfo	flinfo;
 
-	datum = OidFunctionCall0(amhandler);
+	fmgr_info_system(amhandler, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	datum = FunctionCall0Coll(&flinfo, InvalidOid);
 	routine = (const TableAmRoutine *) DatumGetPointer(datum);
 
 	if (routine == NULL || !IsA(routine, TableAmRoutine))

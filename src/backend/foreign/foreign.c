@@ -358,6 +358,7 @@ GetFdwRoutine(Oid fdwhandler)
 {
 	Datum		datum;
 	FdwRoutine *routine;
+	FmgrInfo	flinfo;
 
 	/* Check if the access to foreign tables is restricted */
 	if (unlikely((restrict_nonsystem_relation_kind & RESTRICT_RELKIND_FOREIGN_TABLE) != 0))
@@ -368,7 +369,8 @@ GetFdwRoutine(Oid fdwhandler)
 				 errmsg("access to non-system foreign table is restricted")));
 	}
 
-	datum = OidFunctionCall0(fdwhandler);
+	fmgr_info_system(fdwhandler, &flinfo, PROVENANCE_SYSTEM_HANDLER);
+	datum = FunctionCall0Coll(&flinfo, InvalidOid);
 	routine = (FdwRoutine *) DatumGetPointer(datum);
 
 	if (routine == NULL || !IsA(routine, FdwRoutine))
