@@ -3623,6 +3623,7 @@ domainAddCheckConstraint(Oid domainOid, Oid domainNamespace, Oid baseTypeOid,
 	 */
 	pstate = make_parsestate(NULL);
 	pstate->p_provenances = provenances;
+	pstate->p_pidx = constr->pidx;
 
 	/*
 	 * Set up a CoerceToDomainValue to represent the occurrence of VALUE in

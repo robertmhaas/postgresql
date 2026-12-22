@@ -1708,6 +1708,21 @@ ALTER TABLE fantastic_excluded ALTER COLUMN a TYPE int4;
 ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
 
 --
+-- ALTER TYPE changing the type of an attribute that the constraint of evil's
+-- domain mentions.  The constraint is dropped and added again, and that is
+-- why its expression is simplified.  Only the superuser can do this when the
+-- domain is not the type owner's.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TYPE wonderful_pair AS (a int4, b int4);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_pair AS wonderful_pair
+	CHECK ((VALUE).a > evil_immutable(0));
+RESET SESSION AUTHORIZATION;
+ALTER TYPE wonderful_pair ALTER ATTRIBUTE a TYPE int8;
+
+--
 -- A foreign table that reads a file calls the input function of each
 -- column's type.  fantastic's table has a column of evil's type.  alice reads
 -- it through wonderful's view, and then the superuser analyzes it.

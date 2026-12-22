@@ -15974,6 +15974,8 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		Form_pg_constraint con;
 		Oid			relid;
 		Oid			confrelid;
+		Oid			contypid;
+		Oid			conowner;
 		bool		conislocal;
 		Relation	rel;
 		ProvenanceIndex pidx;
@@ -15992,6 +15994,7 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 				elog(ERROR, "could not identify relation associated with constraint %u", oldId);
 		}
 		confrelid = con->confrelid;
+		contypid = con->contypid;
 		conislocal = con->conislocal;
 		ReleaseSysCache(tup);
 
@@ -16021,10 +16024,14 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 
 		/*
 		 * The new constraint's expression will be evaluated with the
-		 * command's provenances, so the old constraint's entry goes there.
+		 * command's provenances, so the old constraint's entry goes there. A
+		 * domain's constraint belongs to whoever owns the domain.
 		 */
-		pidx = ProvenanceForConstraint(provenances, oldId,
-									   rel->rd_rel->relowner, 0);
+		if (OidIsValid(contypid))
+			conowner = get_typowner(contypid);
+		else
+			conowner = rel->rd_rel->relowner;
+		pidx = ProvenanceForConstraint(provenances, oldId, conowner, 0);
 		ATPostAlterTypeParse(rel, confrelid, provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
@@ -16343,6 +16350,7 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Provenances *provenances,
 				Constraint *con = castNode(Constraint, stmt->def);
 				AlterTableCmd *cmd = makeNode(AlterTableCmd);
 
+				con->pidx = provenance_index;
 				cmd->subtype = AT_ReAddDomainConstraint;
 				cmd->def = (Node *) stmt;
 				tab->subcmds[AT_PASS_OLD_CONSTR] =

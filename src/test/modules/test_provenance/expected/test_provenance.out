@@ -2613,6 +2613,21 @@ NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- ind
 NOTICE:  evil_num_cast: index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
 --
+-- ALTER TYPE changing the type of an attribute that the constraint of evil's
+-- domain mentions.  The constraint is dropped and added again, and that is
+-- why its expression is simplified.  Only the superuser can do this when the
+-- domain is not the type owner's.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TYPE wonderful_pair AS (a int4, b int4);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_pair AS wonderful_pair
+	CHECK ((VALUE).a > evil_immutable(0));
+RESET SESSION AUTHORIZATION;
+ALTER TYPE wonderful_pair ALTER ATTRIBUTE a TYPE int8;
+NOTICE:  evil_immutable: constraint with OID NNN (role: regress_evil) <- session (bootstrap superuser)
+--
 -- A foreign table that reads a file calls the input function of each
 -- column's type.  fantastic's table has a column of evil's type.  alice reads
 -- it through wonderful's view, and then the superuser analyzes it.
@@ -2664,7 +2679,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 183 other objects
+NOTICE:  drop cascades to 185 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2765,6 +2780,6 @@ drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
 drop cascades to table wonderful_pk
-and 83 other objects (see server log for list)
+and 85 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
