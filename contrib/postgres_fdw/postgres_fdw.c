@@ -626,7 +626,6 @@ static bool import_fetched_statistics(Relation relation,
 static char *get_opt_value(PGresult *res, int row, int col);
 static void set_text_arg(NullableDatum *arg, const char *s);
 static void set_int32_arg(NullableDatum *arg, const char *s);
-static void set_uint32_arg(NullableDatum *arg, const char *s);
 static void set_float_arg(NullableDatum *arg, const char *s);
 static void set_floatarr_arg(NullableDatum *arg, const char *s);
 static void produce_tuple_asynchronously(AsyncRequest *areq, bool fetch);
@@ -6394,7 +6393,7 @@ import_fetched_statistics(Relation relation,
 	Assert(PQntuples(res) == 1);
 
 	/* Set the remaining parameters. */
-	set_uint32_arg(&args[1], get_opt_value(res, 0, RELSTATS_RELPAGES));
+	set_int32_arg(&args[1], get_opt_value(res, 0, RELSTATS_RELPAGES));
 	Assert(!args[1].isnull);
 	set_float_arg(&args[2], get_opt_value(res, 0, RELSTATS_RELTUPLES));
 	Assert(!args[2].isnull);
@@ -6466,26 +6465,6 @@ set_int32_arg(NullableDatum *arg, const char *s)
 }
 
 /*
- * Convenience routine for setting optional uint32 arguments
- */
-static void
-set_uint32_arg(NullableDatum *arg, const char *s)
-{
-	if (s)
-	{
-		uint32		val = uint32in_subr(s, NULL, "uint32", NULL);
-
-		arg->value = UInt32GetDatum(val);
-		arg->isnull = false;
-	}
-	else
-	{
-		arg->value = (Datum) 0;
-		arg->isnull = true;
-	}
-}
-
-/*
  * Convenience routine for setting optional float arguments
  */
 static void
@@ -6517,7 +6496,7 @@ set_floatarr_arg(NullableDatum *arg, const char *s)
 		Datum		val;
 
 		fmgr_info_type_input(F_ARRAY_IN, &flinfo);
-		val = InputFunctionCall(&flinfo, (char *) s, FLOAT4OID, -1);
+		val = InputFunctionCall(&flinfo, s, FLOAT4OID, -1);
 
 		arg->value = val;
 		arg->isnull = false;
@@ -9020,7 +8999,7 @@ make_tuple_from_result_row(PGresult *res,
 	foreach(lc, retrieved_attrs)
 	{
 		int			i = lfirst_int(lc);
-		char	   *valstr;
+		const char *valstr;
 
 		/* fetch next column's textual value */
 		if (PQgetisnull(res, row, j))
