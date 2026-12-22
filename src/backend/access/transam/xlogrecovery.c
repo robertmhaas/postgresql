@@ -1678,6 +1678,17 @@ PerformWalRecovery(void)
 	CheckRecoveryConsistency();
 
 	/*
+	 * If already in standby mode, disable the startup progress timeout again,
+	 * since startup operations such as ResetUnloggedRelations() may have
+	 * re-enabled it after EnableStandbyMode().  WAL replay progress is not
+	 * reported in standby mode, so disable the timeout before reading the
+	 * first WAL record, which may require waiting for WAL to become
+	 * available.
+	 */
+	if (StandbyMode)
+		disable_startup_progress_timeout();
+
+	/*
 	 * Find the first record that logically follows the checkpoint --- it
 	 * might physically precede it, though.
 	 */
@@ -1986,6 +1997,20 @@ ApplyWalRecord(XLogReaderState *xlogreader, XLogRecord *record, TimeLineID *repl
 
 	/* Now apply the WAL record itself */
 	GetRmgr(record->xl_rmid).rm_redo(xlogreader);
+
+	/*
+	 * Verify that redo accounted for every block reference. Ignoring a block
+	 * reference can leave a full-page image unrestored or a relation shorter
+	 * than it should be.
+	 */
+#ifdef USE_ASSERT_CHECKING
+	for (int block_id = 0; block_id <= xlogreader->record->max_block_id; block_id++)
+	{
+		DecodedBkpBlock *blk = &xlogreader->record->blocks[block_id];
+
+		Assert(!blk->in_use || blk->handled);
+	}
+#endif
 
 	/*
 	 * After redo, check whether the backup pages associated with the WAL

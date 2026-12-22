@@ -28,6 +28,7 @@ test_install_data += files(
 
 injection_points_isolation = [
   'basic',
+  'brin_summarize_insert',
   'inplace',
   'reindex_concurrently_deferred',
   'reindex_concurrently_toast',
@@ -41,6 +42,7 @@ injection_points_isolation = [
   'repack_toast',
   'ri_fastpath_reindex',
   'ri_fastpath_snapshot',
+  'slot_copy_drop',
   'syscache-update-pruned',
   'heap_lock_update',
   'on_conflict_probe_window',

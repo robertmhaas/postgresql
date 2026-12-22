@@ -43,6 +43,7 @@
 #include "utils/fmgrprotos.h"
 #include "utils/guc.h"
 #include "utils/index_selfuncs.h"
+#include "utils/injection_point.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
@@ -1857,6 +1858,12 @@ summarize_range(IndexInfo *indexInfo, BrinBuildState *state, Relation heapRel,
 								 heapBlk, scanNumBlks,
 								 brinbuildCallback, state, NULL,
 								 provenances);
+
+	/*
+	 * Allow tests to insert into the range, and thereby update the
+	 * placeholder tuple, between the heap scan and the update below.
+	 */
+	INJECTION_POINT("brin-summarize-after-scan", NULL);
 
 	/*
 	 * Now we update the values obtained by the scan with the placeholder

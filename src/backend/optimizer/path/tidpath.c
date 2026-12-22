@@ -47,6 +47,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
+#include "utils/lsyscache.h"
 
 
 /*
@@ -459,6 +460,17 @@ BuildParameterizedTidPaths(PlannerInfo *root, RelOptInfo *rel, List *clauses)
 		 */
 		if (!join_clause_is_movable_to(rinfo, rel))
 			continue;
+
+		/* Put our rel's CTID on the left, as is done for index quals */
+		if (!bms_is_member(rel->relid, rinfo->left_relids))
+		{
+			Oid			oprowner;
+
+			/* tid = tid is its own commutator */
+			(void) get_commutator(TIDEqualOperator, &oprowner);
+			rinfo = commute_restrictinfo(rinfo, TIDEqualOperator, oprowner,
+										 root->glob->provenances);
+		}
 
 		/* OK, make list of clauses for this path */
 		tidquals = list_make1(rinfo);
