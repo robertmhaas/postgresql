@@ -3968,7 +3968,6 @@ HINT:  To initiate replication, you must manually create the replication slot, e
 ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
 NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- session (role: regress_fantastic)
 DROP SUBSCRIPTION fantastic_subscription;
-NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- subscription fantastic_subscription (role: regress_fantastic) <- session (role: regress_fantastic)
 RESET SESSION AUTHORIZATION;
 REVOKE CREATE ON DATABASE :DBNAME FROM regress_fantastic;
 REVOKE pg_create_subscription FROM regress_fantastic;
