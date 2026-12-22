@@ -24,7 +24,8 @@ extern AlterTableStmt *transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 											   const char *queryString,
 											   List **beforeStmts,
 											   List **afterStmts,
-											   Provenances *provenances);
+											   Provenances *provenances,
+											   ProvenanceIndex pidx);
 extern IndexStmt *transformIndexStmt(Oid relid, IndexStmt *stmt,
 									 const char *queryString,
 									 Provenances *provenances,

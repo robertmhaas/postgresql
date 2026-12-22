@@ -3846,12 +3846,14 @@ transformPartitionCmdForMerge(CreateStmtContext *cxt, PartitionCmd *partcmd)
  * To avoid race conditions, it's important that this function rely only on
  * the passed-in relid (and not on stmt->relation) to determine the target
  * relation.
+ *
+ * 'pidx' is as for transformIndexStmt.
  */
 AlterTableStmt *
 transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 						const char *queryString,
 						List **beforeStmts, List **afterStmts,
-						Provenances *provenances)
+						Provenances *provenances, ProvenanceIndex pidx)
 {
 	Relation	rel;
 	TupleDesc	tupdesc;
@@ -3873,6 +3875,7 @@ transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 	pstate = make_parsestate(NULL);
 	pstate->p_sourcetext = queryString;
 	pstate->p_provenances = provenances;
+	pstate->p_pidx = pidx;
 	nsitem = addRangeTableEntryForRelation(pstate,
 										   rel,
 										   AccessShareLock,
@@ -4186,8 +4189,8 @@ transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 		{
 			IndexStmt  *idxstmt = (IndexStmt *) istmt;
 
-			idxstmt = transformIndexStmt(relid, idxstmt,
-										 queryString, provenances, 0);
+			idxstmt = transformIndexStmt(relid, idxstmt, queryString,
+										 provenances, pidx);
 			newcmd = makeNode(AlterTableCmd);
 			newcmd->subtype = OidIsValid(idxstmt->indexOid) ? AT_AddIndexConstraint : AT_AddIndex;
 			newcmd->def = (Node *) idxstmt;

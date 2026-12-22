@@ -5942,7 +5942,7 @@ ATParseTransformCmd(List **wqueue, AlteredTableInfo *tab, Relation rel,
 									 context->queryString,
 									 &beforeStmts,
 									 &afterStmts,
-									 provenances);
+									 provenances, 0);
 
 	/* Execute any statements that should happen before these subcommand(s) */
 	foreach(lc, beforeStmts)
@@ -16210,7 +16210,8 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Provenances *provenances,
 													cmd,
 													&beforeStmts,
 													&afterStmts,
-													provenances);
+													provenances,
+													provenance_index);
 			querytree_list = list_concat(querytree_list, beforeStmts);
 			querytree_list = lappend(querytree_list, stmt);
 			querytree_list = list_concat(querytree_list, afterStmts);
