@@ -226,10 +226,13 @@ compute_range_stats(VacAttrStats *stats, AnalyzeAttrFetchFunc fetchfunc,
 				/*
 				 * For an ordinary range, use subdiff function between upper
 				 * and lower bound values.
+				 *
+				 * PROVENANCE-TODO: We are not in a function here, so the
+				 * chain goes no further than the type cache.  It should go to
+				 * the column being analyzed.
 				 */
-				length = DatumGetFloat8(FunctionCall2Coll(&typcache->rng_subdiff_finfo,
-														  typcache->rng_collation,
-														  upper.val, lower.val));
+				length = range_call_subtype_diff(typcache, upper.val,
+												 lower.val, NULL);
 			}
 			else
 			{

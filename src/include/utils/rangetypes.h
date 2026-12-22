@@ -125,7 +125,8 @@ extern bool range_before_internal(TypeCacheEntry *typcache, const RangeType *r1,
 extern bool range_after_internal(TypeCacheEntry *typcache, const RangeType *r1,
 								 const RangeType *r2);
 extern bool range_adjacent_internal(TypeCacheEntry *typcache, const RangeType *r1,
-									const RangeType *r2);
+									const RangeType *r2,
+									FunctionCallInfo fcinfo);
 extern bool range_overlaps_internal(TypeCacheEntry *typcache, const RangeType *r1,
 									const RangeType *r2);
 extern bool range_overleft_internal(TypeCacheEntry *typcache, const RangeType *r1,
@@ -133,11 +134,14 @@ extern bool range_overleft_internal(TypeCacheEntry *typcache, const RangeType *r
 extern bool range_overright_internal(TypeCacheEntry *typcache, const RangeType *r1,
 									 const RangeType *r2);
 extern RangeType *range_union_internal(TypeCacheEntry *typcache, RangeType *r1,
-									   RangeType *r2, bool strict);
+									   RangeType *r2, bool strict,
+									   FunctionCallInfo fcinfo);
 extern RangeType *range_minus_internal(TypeCacheEntry *typcache, RangeType *r1,
-									   RangeType *r2);
+									   RangeType *r2,
+									   FunctionCallInfo fcinfo);
 extern RangeType *range_intersect_internal(TypeCacheEntry *typcache, const RangeType *r1,
-										   const RangeType *r2);
+										   const RangeType *r2,
+										   FunctionCallInfo fcinfo);
 
 /* assorted support functions */
 extern TypeCacheEntry *range_get_typcache(FunctionCallInfo fcinfo,
@@ -152,19 +156,23 @@ extern char range_get_flags(const RangeType *range);
 extern void range_set_contain_empty(RangeType *range);
 extern RangeType *make_range(TypeCacheEntry *typcache, RangeBound *lower,
 							 RangeBound *upper, bool empty,
-							 struct Node *escontext);
+							 struct Node *escontext, FunctionCallInfo fcinfo);
+extern float8 range_call_subtype_diff(TypeCacheEntry *typcache, Datum val1,
+									  Datum val2, FunctionCallInfo fcinfo);
 extern int	range_cmp_bounds(TypeCacheEntry *typcache, const RangeBound *b1,
 							 const RangeBound *b2);
 extern int	range_cmp_bound_values(TypeCacheEntry *typcache, const RangeBound *b1,
 								   const RangeBound *b2);
 extern int	range_compare(const void *key1, const void *key2, void *arg);
 extern bool bounds_adjacent(TypeCacheEntry *typcache, RangeBound boundA,
-							RangeBound boundB);
+							RangeBound boundB, FunctionCallInfo fcinfo);
 extern RangeType *make_empty_range(TypeCacheEntry *typcache);
 extern bool range_split_internal(TypeCacheEntry *typcache, const RangeType *r1,
 								 const RangeType *r2, RangeType **output1,
-								 RangeType **output2);
+								 RangeType **output2,
+								 FunctionCallInfo fcinfo);
 extern void range_minus_multi_internal(TypeCacheEntry *typcache, RangeType *r1,
-									   RangeType *r2, RangeType **outputs, int *outputn);
+									   RangeType *r2, RangeType **outputs, int *outputn,
+									   FunctionCallInfo fcinfo);
 
 #endif							/* RANGETYPES_H */

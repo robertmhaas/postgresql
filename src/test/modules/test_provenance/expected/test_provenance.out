@@ -1362,6 +1362,73 @@ NOTICE:  evil_int_lt: operator <(evil_int,evil_int) (role: regress_evil) <- plan
 
 RESET SESSION AUTHORIZATION;
 --
+-- A range type names a canonical function and a subtype difference function.
+-- Their chain is the range type, on top of whichever function is using the
+-- range type and needed them, on top of whatever led to that function's call.
+--
+CREATE TYPE evil_range;
+CREATE FUNCTION evil_canonical(evil_range) RETURNS evil_range
+	AS 'test_provenance', 'prov_datum' LANGUAGE C STRICT IMMUTABLE;
+NOTICE:  argument type evil_range is only a shell
+LINE 1: CREATE FUNCTION evil_canonical(evil_range) RETURNS evil_rang...
+                                       ^
+NOTICE:  return type evil_range is only a shell
+CREATE FUNCTION evil_subtype_diff(int4, int4) RETURNS float8
+	AS 'test_provenance', 'prov_int4_diff' LANGUAGE C STRICT IMMUTABLE;
+CREATE TYPE evil_range AS RANGE (subtype = int4,
+	canonical = evil_canonical, subtype_diff = evil_subtype_diff);
+ALTER TYPE evil_range OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_makes_range(int4, int4) RETURNS evil_range
+	LANGUAGE sql AS 'SELECT evil_range($1, $2)';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT evil_range(a, b) FROM t;
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function evil_range(integer,integer) (bootstrap superuser) <- session (role: regress_alice)
+ evil_range 
+------------
+ [1,2)
+(1 row)
+
+SELECT evil_range(a, b) + evil_range(a, b + 1) FROM t;
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_union(anyrange,anyrange) (bootstrap superuser) <- operator +(anyrange,anyrange) (bootstrap superuser) <- session (role: regress_alice)
+ ?column? 
+----------
+ [1,3)
+(1 row)
+
+SELECT wonderful_makes_range(a, b) FROM t;
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function evil_range(integer,integer) (bootstrap superuser) <- function wonderful_makes_range(integer,integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_makes_range 
+-----------------------
+ [1,2)
+(1 row)
+
+CREATE TABLE alice_ranges (r evil_range);
+INSERT INTO alice_ranges SELECT evil_range(g, g + 2) FROM generate_series(1, 1000) g;
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function evil_range(integer,integer) (bootstrap superuser) <- session (role: regress_alice)
+CREATE INDEX alice_ranges_r_idx ON alice_ranges USING gist (r);
+NOTICE:  evil_subtype_diff: type prov.evil_range (role: regress_evil) <- function range_gist_picksplit(internal,internal) (bootstrap superuser) <- index access method (bootstrap superuser)
+NOTICE:  evil_canonical: type prov.evil_range (role: regress_evil) <- function range_gist_picksplit(internal,internal) (bootstrap superuser) <- index access method (bootstrap superuser)
+INSERT INTO alice_ranges VALUES ('[2000,2002)');
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
+LINE 1: INSERT INTO alice_ranges VALUES ('[2000,2002)');
+                                         ^
+NOTICE:  evil_subtype_diff: type evil_range (role: regress_evil) <- function range_gist_penalty(internal,internal,internal) (bootstrap superuser) <- index access method (bootstrap superuser)
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function range_gist_union(internal,internal) (bootstrap superuser) <- index access method (bootstrap superuser)
+ANALYZE alice_ranges;
+NOTICE:  evil_subtype_diff: type prov.evil_range (role: regress_evil) <- type cache (bootstrap superuser)
+EXPLAIN (COSTS OFF) SELECT * FROM alice_ranges WHERE r << evil_range(3, 4);
+NOTICE:  evil_canonical: type evil_range (role: regress_evil) <- function evil_range(integer,integer) (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_subtype_diff: type evil_range (role: regress_evil) <- function rangesel(internal,oid,internal,integer) (bootstrap superuser) <- operator <<(anyrange,anyrange) (bootstrap superuser) <- session (role: regress_alice)
+                        QUERY PLAN                        
+----------------------------------------------------------
+ Index Only Scan using alice_ranges_r_idx on alice_ranges
+   Index Cond: (r << '[3,4)'::evil_range)
+(2 rows)
+
+RESET SESSION AUTHORIZATION;
+--
 -- Turning a constant in an expression tree back into text calls the type's
 -- output function, on account of whatever asked for the text: the function
 -- that alice called, or the statement that she asked to have explained.
@@ -1464,7 +1531,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 105 other objects
+NOTICE:  drop cascades to 110 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1565,6 +1632,6 @@ drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
 drop cascades to operator =!=(integer,integer)
-and 5 other objects (see server log for list)
+and 10 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

@@ -51,6 +51,7 @@ static ProvenanceIndex GetProvenanceInternal(Provenances *provenances,
 											 Oid object_id, Oid role_id,
 											 ProvenanceIndex parent_index);
 static Oid	CombineSoleRoles(Oid sole_role_id1, Oid sole_role_id2);
+static void UpdateSoleRoles(Provenances *provenances);
 static char *DescribeRelationProvenance(ProvenanceKind kind, Oid object_id);
 static char *DescribeObjectProvenance(ProvenanceKind kind, Oid object_id);
 static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
@@ -452,6 +453,85 @@ InitProvenancesForSystem(ProvenanceKind kind)
 	MemoryContextSwitchTo(oldcontext);
 
 	return provenances;
+}
+
+/*
+ * Initialize a Provenances object for a cache entry whose functions are
+ * called on behalf of whichever function is using the entry at the time.
+ *
+ * The catalog object that gives rise to the entry is at *pidx, and its parent
+ * is the root, which stands for the caller.  That is the given system
+ * provenance, except while SetProvenancesCaller() has said who is calling.
+ * As with InitProvenancesForSystem, the object lasts for the life of the
+ * backend.
+ */
+Provenances *
+InitProvenancesForCacheWithCaller(ProvenanceKind system_kind,
+								  ProvenanceKind kind, Oid object_id,
+								  Oid role_id, ProvenanceIndex *pidx)
+{
+	Provenances *provenances = InitProvenancesForSystem(system_kind);
+
+	*pidx = GetProvenance(provenances, kind, object_id, role_id, 0);
+
+	return provenances;
+}
+
+/*
+ * Make the function now being called, as 'fcinfo' describes, the caller in
+ * provenances that InitProvenancesForCacheWithCaller made.
+ *
+ * The root becomes that function, and its chain continues with whatever led
+ * to the function's own call.  That part is not copied, so
+ * RestoreProvenancesCaller() must put back what we save in 'save' before the
+ * function returns, even if it does so by throwing an error.
+ *
+ * If the function was not told what led to its call, the root becomes the
+ * system provenance 'system_kind'.
+ */
+void
+SetProvenancesCaller(Provenances *provenances, FunctionCallInfo fcinfo,
+					 ProvenanceKind system_kind, ProvenancesCaller *save)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	ProvenanceEntry *root = &provenances->entries[0];
+
+	save->root = *root;
+	save->parent = provenances->parent;
+	save->parent_index = provenances->parent_index;
+
+	if (flinfo == NULL || flinfo->fn_provenances == NULL)
+	{
+		*root = GetSystemProvenances(system_kind)->entries[0];
+		provenances->parent = NULL;
+		provenances->parent_index = 0;
+	}
+	else
+	{
+		Assert(OidIsValid(flinfo->fn_owner));
+		root->prov_kind = PROVENANCE_FUNCTION;
+		root->prov_object_id = flinfo->fn_oid;
+		root->prov_role_id = flinfo->fn_owner;
+		root->prov_sole_role_id = flinfo->fn_owner;
+		provenances->parent = flinfo->fn_provenances;
+		provenances->parent_index = flinfo->fn_pidx;
+	}
+
+	UpdateSoleRoles(provenances);
+}
+
+/*
+ * Undo SetProvenancesCaller().
+ */
+void
+RestoreProvenancesCaller(Provenances *provenances,
+						 const ProvenancesCaller *save)
+{
+	provenances->entries[0] = save->root;
+	provenances->parent = save->parent;
+	provenances->parent_index = save->parent_index;
+
+	UpdateSoleRoles(provenances);
 }
 
 /*
@@ -870,6 +950,26 @@ CombineSoleRoles(Oid sole_role_id1, Oid sole_role_id2)
 		return sole_role_id2;
 
 	return InvalidOid;
+}
+
+/*
+ * Set prov_sole_role_id anew in every entry but the root, after the root has
+ * changed.
+ */
+static void
+UpdateSoleRoles(Provenances *provenances)
+{
+	for (int i = 1; i < provenances->length; i++)
+	{
+		ProvenanceEntry *pentry = &provenances->entries[i];
+		ProvenanceEntry *parent;
+
+		Assert(pentry->prov_parent_index < i);
+		parent = &provenances->entries[pentry->prov_parent_index];
+		pentry->prov_sole_role_id =
+			CombineSoleRoles(parent->prov_sole_role_id,
+							 pentry->prov_role_id);
+	}
 }
 
 /*

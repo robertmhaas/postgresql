@@ -32,23 +32,26 @@
 
 static double calc_multirangesel(TypeCacheEntry *typcache,
 								 VariableStatData *vardata,
-								 const MultirangeType *constval, Oid operator);
+								 const MultirangeType *constval, Oid operator,
+								 FunctionCallInfo fcinfo);
 static double default_multirange_selectivity(Oid operator);
 static double calc_hist_selectivity(TypeCacheEntry *typcache,
 									VariableStatData *vardata,
 									const MultirangeType *constval,
-									Oid operator);
+									Oid operator, FunctionCallInfo fcinfo);
 static double calc_hist_selectivity_scalar(TypeCacheEntry *typcache,
 										   const RangeBound *constbound,
 										   const RangeBound *hist,
-										   int hist_nvalues, bool equal);
+										   int hist_nvalues, bool equal,
+										   FunctionCallInfo fcinfo);
 static int	rbound_bsearch(TypeCacheEntry *typcache, const RangeBound *value,
 						   const RangeBound *hist, int hist_length, bool equal);
 static float8 get_position(TypeCacheEntry *typcache, const RangeBound *value,
-						   const RangeBound *hist1, const RangeBound *hist2);
+						   const RangeBound *hist1, const RangeBound *hist2,
+						   FunctionCallInfo fcinfo);
 static float8 get_len_position(double value, double hist1, double hist2);
 static float8 get_distance(TypeCacheEntry *typcache, const RangeBound *bound1,
-						   const RangeBound *bound2);
+						   const RangeBound *bound2, FunctionCallInfo fcinfo);
 static int	length_hist_bsearch(const Datum *length_hist_values,
 								int length_hist_nvalues, double value,
 								bool equal);
@@ -61,14 +64,16 @@ static double calc_hist_selectivity_contained(TypeCacheEntry *typcache,
 											  const RangeBound *hist_lower,
 											  int hist_nvalues,
 											  const Datum *length_hist_values,
-											  int length_hist_nvalues);
+											  int length_hist_nvalues,
+											  FunctionCallInfo fcinfo);
 static double calc_hist_selectivity_contains(TypeCacheEntry *typcache,
 											 const RangeBound *lower,
 											 const RangeBound *upper,
 											 const RangeBound *hist_lower,
 											 int hist_nvalues,
 											 const Datum *length_hist_values,
-											 int length_hist_nvalues);
+											 int length_hist_nvalues,
+											 FunctionCallInfo fcinfo);
 
 /*
  * Returns a default selectivity estimate for given operator, when we don't
@@ -224,7 +229,7 @@ multirangesel(PG_FUNCTION_ARGS)
 			constrange = range_serialize(typcache->rngtype, &lower, &upper,
 										 false, NULL);
 			constmultirange = make_multirange(typcache->type_id, typcache->rngtype,
-											  1, &constrange);
+											  1, &constrange, fcinfo);
 		}
 	}
 	else if (operator == OID_RANGE_MULTIRANGE_CONTAINED_OP ||
@@ -244,7 +249,7 @@ multirangesel(PG_FUNCTION_ARGS)
 		{
 			constrange = DatumGetRangeTypeP(((Const *) other)->constvalue);
 			constmultirange = make_multirange(typcache->type_id, typcache->rngtype,
-											  1, &constrange);
+											  1, &constrange, fcinfo);
 		}
 	}
 	else if (operator == OID_RANGE_OVERLAPS_MULTIRANGE_OP ||
@@ -278,7 +283,8 @@ multirangesel(PG_FUNCTION_ARGS)
 	 * OID_MULTIRANGE_*_CONTAINED_OP.
 	 */
 	if (constmultirange)
-		selec = calc_multirangesel(typcache, &vardata, constmultirange, operator);
+		selec = calc_multirangesel(typcache, &vardata, constmultirange, operator,
+								   fcinfo);
 	else
 		selec = default_multirange_selectivity(operator);
 
@@ -291,7 +297,8 @@ multirangesel(PG_FUNCTION_ARGS)
 
 static double
 calc_multirangesel(TypeCacheEntry *typcache, VariableStatData *vardata,
-				   const MultirangeType *constval, Oid operator)
+				   const MultirangeType *constval, Oid operator,
+				   FunctionCallInfo fcinfo)
 {
 	double		hist_selec;
 	double		selec;
@@ -417,7 +424,7 @@ calc_multirangesel(TypeCacheEntry *typcache, VariableStatData *vardata,
 		 * NULL tuples, if we had statistics for them.
 		 */
 		hist_selec = calc_hist_selectivity(typcache, vardata, constval,
-										   operator);
+										   operator, fcinfo);
 		if (hist_selec < 0.0)
 			hist_selec = default_multirange_selectivity(operator);
 
@@ -456,7 +463,8 @@ calc_multirangesel(TypeCacheEntry *typcache, VariableStatData *vardata,
  */
 static double
 calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
-					  const MultirangeType *constval, Oid operator)
+					  const MultirangeType *constval, Oid operator,
+					  FunctionCallInfo fcinfo)
 {
 	TypeCacheEntry *rng_typcache = typcache->rngtype;
 	AttStatsSlot hslot;
@@ -563,25 +571,28 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			 */
 			hist_selec =
 				calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-											 hist_lower, nhist, false);
+											 hist_lower, nhist, false,
+											 fcinfo);
 			break;
 
 		case OID_MULTIRANGE_LESS_EQUAL_OP:
 			hist_selec =
 				calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-											 hist_lower, nhist, true);
+											 hist_lower, nhist, true, fcinfo);
 			break;
 
 		case OID_MULTIRANGE_GREATER_OP:
 			hist_selec =
 				1 - calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-												 hist_lower, nhist, false);
+												 hist_lower, nhist, false,
+												 fcinfo);
 			break;
 
 		case OID_MULTIRANGE_GREATER_EQUAL_OP:
 			hist_selec =
 				1 - calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-												 hist_lower, nhist, true);
+												 hist_lower, nhist, true,
+												 fcinfo);
 			break;
 
 		case OID_MULTIRANGE_LEFT_RANGE_OP:
@@ -589,7 +600,8 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			/* var << const when upper(var) < lower(const) */
 			hist_selec =
 				calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-											 hist_upper, nhist, false);
+											 hist_upper, nhist, false,
+											 fcinfo);
 			break;
 
 		case OID_MULTIRANGE_RIGHT_RANGE_OP:
@@ -597,7 +609,8 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			/* var >> const when lower(var) > upper(const) */
 			hist_selec =
 				1 - calc_hist_selectivity_scalar(rng_typcache, &const_upper,
-												 hist_lower, nhist, true);
+												 hist_lower, nhist, true,
+												 fcinfo);
 			break;
 
 		case OID_MULTIRANGE_OVERLAPS_RIGHT_RANGE_OP:
@@ -605,7 +618,8 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			/* compare lower bounds */
 			hist_selec =
 				1 - calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-												 hist_lower, nhist, false);
+												 hist_lower, nhist, false,
+												 fcinfo);
 			break;
 
 		case OID_MULTIRANGE_OVERLAPS_LEFT_RANGE_OP:
@@ -613,7 +627,7 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			/* compare upper bounds */
 			hist_selec =
 				calc_hist_selectivity_scalar(rng_typcache, &const_upper,
-											 hist_upper, nhist, true);
+											 hist_upper, nhist, true, fcinfo);
 			break;
 
 		case OID_MULTIRANGE_OVERLAPS_RANGE_OP:
@@ -635,11 +649,11 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			hist_selec =
 				calc_hist_selectivity_scalar(rng_typcache,
 											 &const_lower, hist_upper,
-											 nhist, false);
+											 nhist, false, fcinfo);
 			hist_selec +=
 				(1.0 - calc_hist_selectivity_scalar(rng_typcache,
 													&const_upper, hist_lower,
-													nhist, true));
+													nhist, true, fcinfo));
 			hist_selec = 1.0 - hist_selec;
 			break;
 
@@ -648,7 +662,8 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 			hist_selec =
 				calc_hist_selectivity_contains(rng_typcache, &const_lower,
 											   &const_upper, hist_lower, nhist,
-											   lslot.values, lslot.nvalues);
+											   lslot.values, lslot.nvalues,
+											   fcinfo);
 			break;
 
 		case OID_MULTIRANGE_MULTIRANGE_CONTAINED_OP:
@@ -661,20 +676,23 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
 				 */
 				hist_selec =
 					calc_hist_selectivity_scalar(rng_typcache, &const_upper,
-												 hist_upper, nhist, true);
+												 hist_upper, nhist, true,
+												 fcinfo);
 			}
 			else if (const_upper.infinite)
 			{
 				hist_selec =
 					1.0 - calc_hist_selectivity_scalar(rng_typcache, &const_lower,
-													   hist_lower, nhist, false);
+													   hist_lower, nhist, false,
+													   fcinfo);
 			}
 			else
 			{
 				hist_selec =
 					calc_hist_selectivity_contained(rng_typcache, &const_lower,
 													&const_upper, hist_lower, nhist,
-													lslot.values, lslot.nvalues);
+													lslot.values, lslot.nvalues,
+													fcinfo);
 			}
 			break;
 
@@ -707,7 +725,8 @@ calc_hist_selectivity(TypeCacheEntry *typcache, VariableStatData *vardata,
  */
 static double
 calc_hist_selectivity_scalar(TypeCacheEntry *typcache, const RangeBound *constbound,
-							 const RangeBound *hist, int hist_nvalues, bool equal)
+							 const RangeBound *hist, int hist_nvalues, bool equal,
+							 FunctionCallInfo fcinfo)
 {
 	Selectivity selec;
 	int			index;
@@ -722,7 +741,8 @@ calc_hist_selectivity_scalar(TypeCacheEntry *typcache, const RangeBound *constbo
 	/* Adjust using linear interpolation within the bin */
 	if (index >= 0 && index < hist_nvalues - 1)
 		selec += get_position(typcache, constbound, &hist[index],
-							  &hist[index + 1]) / (Selectivity) (hist_nvalues - 1);
+							  &hist[index + 1],
+							  fcinfo) / (Selectivity) (hist_nvalues - 1);
 
 	return selec;
 }
@@ -794,7 +814,7 @@ length_hist_bsearch(const Datum *length_hist_values, int length_hist_nvalues,
  */
 static float8
 get_position(TypeCacheEntry *typcache, const RangeBound *value, const RangeBound *hist1,
-			 const RangeBound *hist2)
+			 const RangeBound *hist2, FunctionCallInfo fcinfo)
 {
 	bool		has_subdiff = OidIsValid(typcache->rng_subdiff_finfo.fn_oid);
 	float8		position;
@@ -817,17 +837,13 @@ get_position(TypeCacheEntry *typcache, const RangeBound *value, const RangeBound
 			return 0.5;
 
 		/* Calculate relative position using subdiff function. */
-		bin_width = DatumGetFloat8(FunctionCall2Coll(&typcache->rng_subdiff_finfo,
-													 typcache->rng_collation,
-													 hist2->val,
-													 hist1->val));
+		bin_width = range_call_subtype_diff(typcache, hist2->val, hist1->val,
+											fcinfo);
 		if (isnan(bin_width) || bin_width <= 0.0)
 			return 0.5;			/* punt for NaN or zero-width bin */
 
-		position = DatumGetFloat8(FunctionCall2Coll(&typcache->rng_subdiff_finfo,
-													typcache->rng_collation,
-													value->val,
-													hist1->val))
+		position = range_call_subtype_diff(typcache, value->val, hist1->val,
+										   fcinfo)
 			/ bin_width;
 
 		if (isnan(position))
@@ -917,7 +933,8 @@ get_len_position(double value, double hist1, double hist2)
  * Measure distance between two range bounds.
  */
 static float8
-get_distance(TypeCacheEntry *typcache, const RangeBound *bound1, const RangeBound *bound2)
+get_distance(TypeCacheEntry *typcache, const RangeBound *bound1, const RangeBound *bound2,
+			 FunctionCallInfo fcinfo)
 {
 	bool		has_subdiff = OidIsValid(typcache->rng_subdiff_finfo.fn_oid);
 
@@ -931,10 +948,8 @@ get_distance(TypeCacheEntry *typcache, const RangeBound *bound1, const RangeBoun
 		{
 			float8		res;
 
-			res = DatumGetFloat8(FunctionCall2Coll(&typcache->rng_subdiff_finfo,
-												   typcache->rng_collation,
-												   bound2->val,
-												   bound1->val));
+			res = range_call_subtype_diff(typcache, bound2->val, bound1->val,
+										  fcinfo);
 			/* Reject possible NaN result, also negative result */
 			if (isnan(res) || res < 0.0)
 				return 1.0;
@@ -1133,7 +1148,8 @@ static double
 calc_hist_selectivity_contained(TypeCacheEntry *typcache,
 								const RangeBound *lower, RangeBound *upper,
 								const RangeBound *hist_lower, int hist_nvalues,
-								const Datum *length_hist_values, int length_hist_nvalues)
+								const Datum *length_hist_values, int length_hist_nvalues,
+								FunctionCallInfo fcinfo)
 {
 	int			i,
 				upper_index;
@@ -1176,7 +1192,7 @@ calc_hist_selectivity_contained(TypeCacheEntry *typcache,
 	 */
 	upper_bin_width = get_position(typcache, upper,
 								   &hist_lower[upper_index],
-								   &hist_lower[upper_index + 1]);
+								   &hist_lower[upper_index + 1], fcinfo);
 
 	/*
 	 * In the loop, dist and prev_dist are the distance of the "current" bin's
@@ -1205,20 +1221,20 @@ calc_hist_selectivity_contained(TypeCacheEntry *typcache,
 		 */
 		if (range_cmp_bounds(typcache, &hist_lower[i], lower) < 0)
 		{
-			dist = get_distance(typcache, lower, upper);
+			dist = get_distance(typcache, lower, upper, fcinfo);
 
 			/*
 			 * Subtract from bin_width the portion of this bin that we want to
 			 * ignore.
 			 */
 			bin_width -= get_position(typcache, lower, &hist_lower[i],
-									  &hist_lower[i + 1]);
+									  &hist_lower[i + 1], fcinfo);
 			if (bin_width < 0.0)
 				bin_width = 0.0;
 			final_bin = true;
 		}
 		else
-			dist = get_distance(typcache, &hist_lower[i], upper);
+			dist = get_distance(typcache, &hist_lower[i], upper, fcinfo);
 
 		/*
 		 * Estimate the fraction of tuples in this bin that are narrow enough
@@ -1254,7 +1270,8 @@ static double
 calc_hist_selectivity_contains(TypeCacheEntry *typcache,
 							   const RangeBound *lower, const RangeBound *upper,
 							   const RangeBound *hist_lower, int hist_nvalues,
-							   const Datum *length_hist_values, int length_hist_nvalues)
+							   const Datum *length_hist_values, int length_hist_nvalues,
+							   FunctionCallInfo fcinfo)
 {
 	int			i,
 				lower_index;
@@ -1290,7 +1307,7 @@ calc_hist_selectivity_contains(TypeCacheEntry *typcache,
 	 * using linear interpolation of subdiff function.
 	 */
 	lower_bin_width = get_position(typcache, lower, &hist_lower[lower_index],
-								   &hist_lower[lower_index + 1]);
+								   &hist_lower[lower_index + 1], fcinfo);
 
 	/*
 	 * Loop through all the lower bound bins, smaller than the query lower
@@ -1304,7 +1321,7 @@ calc_hist_selectivity_contains(TypeCacheEntry *typcache,
 	 * meaning a full width bin, except for the first bin, which is only
 	 * counted up to the constant lower bound.
 	 */
-	prev_dist = get_distance(typcache, lower, upper);
+	prev_dist = get_distance(typcache, lower, upper, fcinfo);
 	sum_frac = 0.0;
 	bin_width = lower_bin_width;
 	for (i = lower_index; i >= 0; i--)
@@ -1317,7 +1334,7 @@ calc_hist_selectivity_contains(TypeCacheEntry *typcache,
 		 * of lower bound histogram or lower bound of query range (if we've
 		 * reach it).
 		 */
-		dist = get_distance(typcache, &hist_lower[i], upper);
+		dist = get_distance(typcache, &hist_lower[i], upper, fcinfo);
 
 		/*
 		 * Get average fraction of length histogram which covers intervals

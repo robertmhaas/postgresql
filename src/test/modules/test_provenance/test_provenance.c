@@ -35,7 +35,9 @@
 
 PG_MODULE_MAGIC;
 
+PG_FUNCTION_INFO_V1(prov_datum);
 PG_FUNCTION_INFO_V1(prov_int4);
+PG_FUNCTION_INFO_V1(prov_int4_diff);
 PG_FUNCTION_INFO_V1(prov_int4_eq);
 PG_FUNCTION_INFO_V1(prov_int4_ne);
 PG_FUNCTION_INFO_V1(prov_int4_lt);
@@ -62,6 +64,26 @@ prov_int4(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	PG_RETURN_INT32(PG_GETARG_INT32(0));
+}
+
+/*
+ * Return the argument, whatever its type.
+ */
+Datum
+prov_datum(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_DATUM(PG_GETARG_DATUM(0));
+}
+
+/*
+ * Difference, for use as a range type's subtype difference function.
+ */
+Datum
+prov_int4_diff(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	PG_RETURN_FLOAT8((float8) PG_GETARG_INT32(0) - PG_GETARG_INT32(1));
 }
 
 /*

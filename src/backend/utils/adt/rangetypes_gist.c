@@ -71,6 +71,7 @@ typedef enum
 typedef struct
 {
 	TypeCacheEntry *typcache;	/* typcache for range type */
+	FunctionCallInfo fcinfo;	/* function that is doing the split */
 	bool		has_subtype_diff;	/* does it have subtype_diff? */
 	int			entries_count;	/* total number of entries being split */
 
@@ -110,11 +111,15 @@ typedef struct
 } CommonEntry;
 
 /* Helper macros to place an entry in the left or right group during split */
-/* Note direct access to variables v, typcache, left_range, right_range */
+/*
+ * Note direct access to variables v, typcache, fcinfo, left_range,
+ * right_range
+ */
 #define PLACE_LEFT(range, off)					\
 	do {										\
 		if (v->spl_nleft > 0)					\
-			left_range = range_super_union(typcache, left_range, range); \
+			left_range = range_super_union(typcache, left_range, range, \
+										   fcinfo);	\
 		else									\
 			left_range = (range);				\
 		v->spl_left[v->spl_nleft++] = (off);	\
@@ -123,7 +128,8 @@ typedef struct
 #define PLACE_RIGHT(range, off)					\
 	do {										\
 		if (v->spl_nright > 0)					\
-			right_range = range_super_union(typcache, right_range, range); \
+			right_range = range_super_union(typcache, right_range, range, \
+										   fcinfo);	\
 		else									\
 			right_range = (range);				\
 		v->spl_right[v->spl_nright++] = (off);	\
@@ -135,15 +141,17 @@ typedef struct
 											 false, -1)))
 
 static RangeType *range_super_union(TypeCacheEntry *typcache, RangeType *r1,
-									RangeType *r2);
+									RangeType *r2, FunctionCallInfo fcinfo);
 static bool range_gist_consistent_int_range(TypeCacheEntry *typcache,
 											StrategyNumber strategy,
 											const RangeType *key,
-											const RangeType *query);
+											const RangeType *query,
+											FunctionCallInfo fcinfo);
 static bool range_gist_consistent_int_multirange(TypeCacheEntry *typcache,
 												 StrategyNumber strategy,
 												 const RangeType *key,
-												 const MultirangeType *query);
+												 const MultirangeType *query,
+												 FunctionCallInfo fcinfo);
 static bool range_gist_consistent_int_element(TypeCacheEntry *typcache,
 											  StrategyNumber strategy,
 											  const RangeType *key,
@@ -151,29 +159,35 @@ static bool range_gist_consistent_int_element(TypeCacheEntry *typcache,
 static bool range_gist_consistent_leaf_range(TypeCacheEntry *typcache,
 											 StrategyNumber strategy,
 											 const RangeType *key,
-											 const RangeType *query);
+											 const RangeType *query,
+											 FunctionCallInfo fcinfo);
 static bool range_gist_consistent_leaf_multirange(TypeCacheEntry *typcache,
 												  StrategyNumber strategy,
 												  const RangeType *key,
-												  const MultirangeType *query);
+												  const MultirangeType *query,
+												  FunctionCallInfo fcinfo);
 static bool range_gist_consistent_leaf_element(TypeCacheEntry *typcache,
 											   StrategyNumber strategy,
 											   const RangeType *key,
 											   Datum query);
 static void range_gist_fallback_split(TypeCacheEntry *typcache,
 									  GistEntryVector *entryvec,
-									  GIST_SPLITVEC *v);
+									  GIST_SPLITVEC *v,
+									  FunctionCallInfo fcinfo);
 static void range_gist_class_split(TypeCacheEntry *typcache,
 								   GistEntryVector *entryvec,
 								   GIST_SPLITVEC *v,
-								   SplitLR *classes_groups);
+								   SplitLR *classes_groups,
+								   FunctionCallInfo fcinfo);
 static void range_gist_single_sorting_split(TypeCacheEntry *typcache,
 											GistEntryVector *entryvec,
 											GIST_SPLITVEC *v,
-											bool use_upper_bound);
+											bool use_upper_bound,
+											FunctionCallInfo fcinfo);
 static void range_gist_double_sorting_split(TypeCacheEntry *typcache,
 											GistEntryVector *entryvec,
-											GIST_SPLITVEC *v);
+											GIST_SPLITVEC *v,
+											FunctionCallInfo fcinfo);
 static void range_gist_consider_split(ConsiderSplitContext *context,
 									  RangeBound *right_lower, int min_left_count,
 									  RangeBound *left_upper, int max_left_count);
@@ -183,7 +197,8 @@ static int	interval_cmp_lower(const void *a, const void *b, void *arg);
 static int	interval_cmp_upper(const void *a, const void *b, void *arg);
 static int	common_entry_cmp(const void *i1, const void *i2);
 static float8 call_subtype_diff(TypeCacheEntry *typcache,
-								Datum val1, Datum val2);
+								Datum val1, Datum val2,
+								FunctionCallInfo fcinfo);
 
 
 /* GiST query consistency check */
@@ -214,10 +229,12 @@ range_gist_consistent(PG_FUNCTION_ARGS)
 	{
 		if (!OidIsValid(subtype) || subtype == ANYRANGEOID)
 			result = range_gist_consistent_leaf_range(typcache, strategy, key,
-													  DatumGetRangeTypeP(query));
+													  DatumGetRangeTypeP(query),
+													  fcinfo);
 		else if (subtype == ANYMULTIRANGEOID)
 			result = range_gist_consistent_leaf_multirange(typcache, strategy, key,
-														   DatumGetMultirangeTypeP(query));
+														   DatumGetMultirangeTypeP(query),
+														   fcinfo);
 		else
 			result = range_gist_consistent_leaf_element(typcache, strategy,
 														key, query);
@@ -226,10 +243,12 @@ range_gist_consistent(PG_FUNCTION_ARGS)
 	{
 		if (!OidIsValid(subtype) || subtype == ANYRANGEOID)
 			result = range_gist_consistent_int_range(typcache, strategy, key,
-													 DatumGetRangeTypeP(query));
+													 DatumGetRangeTypeP(query),
+													 fcinfo);
 		else if (subtype == ANYMULTIRANGEOID)
 			result = range_gist_consistent_int_multirange(typcache, strategy, key,
-														  DatumGetMultirangeTypeP(query));
+														  DatumGetMultirangeTypeP(query),
+														  fcinfo);
 		else
 			result = range_gist_consistent_int_element(typcache, strategy,
 													   key, query);
@@ -254,7 +273,7 @@ multirange_gist_compress(PG_FUNCTION_ARGS)
 		GISTENTRY  *retval = palloc_object(GISTENTRY);
 
 		typcache = multirange_get_typcache(fcinfo, MultirangeTypeGetOid(mr));
-		r = multirange_get_union_range(typcache->rngtype, mr);
+		r = multirange_get_union_range(typcache->rngtype, mr, fcinfo);
 
 		gistentryinit(*retval, RangeTypePGetDatum(r),
 					  entry->rel, entry->page, entry->offset, false);
@@ -296,10 +315,12 @@ multirange_gist_consistent(PG_FUNCTION_ARGS)
 	{
 		if (!OidIsValid(subtype) || subtype == ANYMULTIRANGEOID)
 			result = range_gist_consistent_leaf_multirange(typcache, strategy, key,
-														   DatumGetMultirangeTypeP(query));
+														   DatumGetMultirangeTypeP(query),
+														   fcinfo);
 		else if (subtype == ANYRANGEOID)
 			result = range_gist_consistent_leaf_range(typcache, strategy, key,
-													  DatumGetRangeTypeP(query));
+													  DatumGetRangeTypeP(query),
+													  fcinfo);
 		else
 			result = range_gist_consistent_leaf_element(typcache, strategy,
 														key, query);
@@ -308,10 +329,12 @@ multirange_gist_consistent(PG_FUNCTION_ARGS)
 	{
 		if (!OidIsValid(subtype) || subtype == ANYMULTIRANGEOID)
 			result = range_gist_consistent_int_multirange(typcache, strategy, key,
-														  DatumGetMultirangeTypeP(query));
+														  DatumGetMultirangeTypeP(query),
+														  fcinfo);
 		else if (subtype == ANYRANGEOID)
 			result = range_gist_consistent_int_range(typcache, strategy, key,
-													 DatumGetRangeTypeP(query));
+													 DatumGetRangeTypeP(query),
+													 fcinfo);
 		else
 			result = range_gist_consistent_int_element(typcache, strategy,
 													   key, query);
@@ -336,7 +359,8 @@ range_gist_union(PG_FUNCTION_ARGS)
 	for (i = 1; i < entryvec->n; i++)
 	{
 		result_range = range_super_union(typcache, result_range,
-										 DatumGetRangeTypeP(ent[i].key));
+										 DatumGetRangeTypeP(ent[i].key),
+										 fcinfo);
 	}
 
 	PG_RETURN_RANGE_P(result_range);
@@ -499,7 +523,8 @@ range_gist_penalty(PG_FUNCTION_ARGS)
 					if (has_subtype_diff)
 						*penalty = call_subtype_diff(typcache,
 													 new_upper.val,
-													 orig_upper.val);
+													 orig_upper.val,
+													 fcinfo);
 					else
 						*penalty = DEFAULT_SUBTYPE_DIFF_PENALTY;
 				}
@@ -546,7 +571,8 @@ range_gist_penalty(PG_FUNCTION_ARGS)
 					if (has_subtype_diff)
 						*penalty = call_subtype_diff(typcache,
 													 orig_lower.val,
-													 new_lower.val);
+													 new_lower.val,
+													 fcinfo);
 					else
 						*penalty = DEFAULT_SUBTYPE_DIFF_PENALTY;
 				}
@@ -589,7 +615,7 @@ range_gist_penalty(PG_FUNCTION_ARGS)
 				if (has_subtype_diff)
 					diff += call_subtype_diff(typcache,
 											  orig_lower.val,
-											  new_lower.val);
+											  new_lower.val, fcinfo);
 				else
 					diff += DEFAULT_SUBTYPE_DIFF_PENALTY;
 			}
@@ -598,7 +624,7 @@ range_gist_penalty(PG_FUNCTION_ARGS)
 				if (has_subtype_diff)
 					diff += call_subtype_diff(typcache,
 											  new_upper.val,
-											  orig_upper.val);
+											  orig_upper.val, fcinfo);
 				else
 					diff += DEFAULT_SUBTYPE_DIFF_PENALTY;
 			}
@@ -677,22 +703,24 @@ range_gist_picksplit(PG_FUNCTION_ARGS)
 		if ((biggest_class & ~CLS_CONTAIN_EMPTY) == CLS_NORMAL)
 		{
 			/* double sorting split for normal ranges */
-			range_gist_double_sorting_split(typcache, entryvec, v);
+			range_gist_double_sorting_split(typcache, entryvec, v, fcinfo);
 		}
 		else if ((biggest_class & ~CLS_CONTAIN_EMPTY) == CLS_LOWER_INF)
 		{
 			/* upper bound sorting split for (-inf, x) ranges */
-			range_gist_single_sorting_split(typcache, entryvec, v, true);
+			range_gist_single_sorting_split(typcache, entryvec, v, true,
+											fcinfo);
 		}
 		else if ((biggest_class & ~CLS_CONTAIN_EMPTY) == CLS_UPPER_INF)
 		{
 			/* lower bound sorting split for (x, +inf) ranges */
-			range_gist_single_sorting_split(typcache, entryvec, v, false);
+			range_gist_single_sorting_split(typcache, entryvec, v, false,
+											fcinfo);
 		}
 		else
 		{
 			/* trivial split for all (-inf, +inf) or all empty ranges */
-			range_gist_fallback_split(typcache, entryvec, v);
+			range_gist_fallback_split(typcache, entryvec, v, fcinfo);
 		}
 	}
 	else
@@ -767,7 +795,7 @@ range_gist_picksplit(PG_FUNCTION_ARGS)
 			}
 		}
 
-		range_gist_class_split(typcache, entryvec, v, classes_groups);
+		range_gist_class_split(typcache, entryvec, v, classes_groups, fcinfo);
 	}
 
 	PG_RETURN_POINTER(v);
@@ -818,7 +846,8 @@ range_gist_same(PG_FUNCTION_ARGS)
  * that *all* unions formed within the GiST index must go through here.
  */
 static RangeType *
-range_super_union(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2)
+range_super_union(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2,
+				  FunctionCallInfo fcinfo)
 {
 	RangeType  *result;
 	RangeBound	lower1,
@@ -876,7 +905,8 @@ range_super_union(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2)
 		((flags2 & RANGE_CONTAIN_EMPTY) || !(flags1 & RANGE_CONTAIN_EMPTY)))
 		return r2;
 
-	result = make_range(typcache, result_lower, result_upper, false, NULL);
+	result = make_range(typcache, result_lower, result_upper, false, NULL,
+						fcinfo);
 
 	if ((flags1 & RANGE_CONTAIN_EMPTY) || (flags2 & RANGE_CONTAIN_EMPTY))
 		range_set_contain_empty(result);
@@ -915,7 +945,8 @@ static bool
 range_gist_consistent_int_range(TypeCacheEntry *typcache,
 								StrategyNumber strategy,
 								const RangeType *key,
-								const RangeType *query)
+								const RangeType *query,
+								FunctionCallInfo fcinfo)
 {
 	switch (strategy)
 	{
@@ -940,7 +971,7 @@ range_gist_consistent_int_range(TypeCacheEntry *typcache,
 		case RANGESTRAT_ADJACENT:
 			if (RangeIsEmpty(key) || RangeIsEmpty(query))
 				return false;
-			if (range_adjacent_internal(typcache, key, query))
+			if (range_adjacent_internal(typcache, key, query, fcinfo))
 				return true;
 			return range_overlaps_internal(typcache, key, query);
 		case RANGESTRAT_CONTAINS:
@@ -977,7 +1008,8 @@ static bool
 range_gist_consistent_int_multirange(TypeCacheEntry *typcache,
 									 StrategyNumber strategy,
 									 const RangeType *key,
-									 const MultirangeType *query)
+									 const MultirangeType *query,
+									 FunctionCallInfo fcinfo)
 {
 	switch (strategy)
 	{
@@ -1002,7 +1034,8 @@ range_gist_consistent_int_multirange(TypeCacheEntry *typcache,
 		case RANGESTRAT_ADJACENT:
 			if (RangeIsEmpty(key) || MultirangeIsEmpty(query))
 				return false;
-			if (range_adjacent_multirange_internal(typcache, key, query))
+			if (range_adjacent_multirange_internal(typcache, key, query,
+												   fcinfo))
 				return true;
 			return range_overlaps_multirange_internal(typcache, key, query);
 		case RANGESTRAT_CONTAINS:
@@ -1058,7 +1091,8 @@ static bool
 range_gist_consistent_leaf_range(TypeCacheEntry *typcache,
 								 StrategyNumber strategy,
 								 const RangeType *key,
-								 const RangeType *query)
+								 const RangeType *query,
+								 FunctionCallInfo fcinfo)
 {
 	switch (strategy)
 	{
@@ -1073,7 +1107,7 @@ range_gist_consistent_leaf_range(TypeCacheEntry *typcache,
 		case RANGESTRAT_AFTER:
 			return range_after_internal(typcache, key, query);
 		case RANGESTRAT_ADJACENT:
-			return range_adjacent_internal(typcache, key, query);
+			return range_adjacent_internal(typcache, key, query, fcinfo);
 		case RANGESTRAT_CONTAINS:
 			return range_contains_internal(typcache, key, query);
 		case RANGESTRAT_CONTAINED_BY:
@@ -1093,7 +1127,8 @@ static bool
 range_gist_consistent_leaf_multirange(TypeCacheEntry *typcache,
 									  StrategyNumber strategy,
 									  const RangeType *key,
-									  const MultirangeType *query)
+									  const MultirangeType *query,
+									  FunctionCallInfo fcinfo)
 {
 	switch (strategy)
 	{
@@ -1108,7 +1143,8 @@ range_gist_consistent_leaf_multirange(TypeCacheEntry *typcache,
 		case RANGESTRAT_AFTER:
 			return range_after_multirange_internal(typcache, key, query);
 		case RANGESTRAT_ADJACENT:
-			return range_adjacent_multirange_internal(typcache, key, query);
+			return range_adjacent_multirange_internal(typcache, key, query,
+													  fcinfo);
 		case RANGESTRAT_CONTAINS:
 			return range_contains_multirange_internal(typcache, key, query);
 		case RANGESTRAT_CONTAINED_BY:
@@ -1147,7 +1183,7 @@ range_gist_consistent_leaf_element(TypeCacheEntry *typcache,
 static void
 range_gist_fallback_split(TypeCacheEntry *typcache,
 						  GistEntryVector *entryvec,
-						  GIST_SPLITVEC *v)
+						  GIST_SPLITVEC *v, FunctionCallInfo fcinfo)
 {
 	RangeType  *left_range = NULL;
 	RangeType  *right_range = NULL;
@@ -1186,7 +1222,7 @@ static void
 range_gist_class_split(TypeCacheEntry *typcache,
 					   GistEntryVector *entryvec,
 					   GIST_SPLITVEC *v,
-					   SplitLR *classes_groups)
+					   SplitLR *classes_groups, FunctionCallInfo fcinfo)
 {
 	RangeType  *left_range = NULL;
 	RangeType  *right_range = NULL;
@@ -1229,7 +1265,7 @@ static void
 range_gist_single_sorting_split(TypeCacheEntry *typcache,
 								GistEntryVector *entryvec,
 								GIST_SPLITVEC *v,
-								bool use_upper_bound)
+								bool use_upper_bound, FunctionCallInfo fcinfo)
 {
 	SingleBoundSortItem *sortItems;
 	RangeType  *left_range = NULL;
@@ -1316,7 +1352,7 @@ range_gist_single_sorting_split(TypeCacheEntry *typcache,
 static void
 range_gist_double_sorting_split(TypeCacheEntry *typcache,
 								GistEntryVector *entryvec,
-								GIST_SPLITVEC *v)
+								GIST_SPLITVEC *v, FunctionCallInfo fcinfo)
 {
 	ConsiderSplitContext context;
 	OffsetNumber i,
@@ -1335,6 +1371,7 @@ range_gist_double_sorting_split(TypeCacheEntry *typcache,
 
 	memset(&context, 0, sizeof(ConsiderSplitContext));
 	context.typcache = typcache;
+	context.fcinfo = fcinfo;
 	context.has_subtype_diff = OidIsValid(typcache->rng_subdiff_finfo.fn_oid);
 
 	maxoff = entryvec->n - 1;
@@ -1487,7 +1524,7 @@ range_gist_double_sorting_split(TypeCacheEntry *typcache,
 	 */
 	if (context.first)
 	{
-		range_gist_fallback_split(typcache, entryvec, v);
+		range_gist_fallback_split(typcache, entryvec, v, fcinfo);
 		return;
 	}
 
@@ -1544,10 +1581,10 @@ range_gist_double_sorting_split(TypeCacheEntry *typcache,
 					common_entries[common_entries_count].delta =
 						call_subtype_diff(typcache,
 										  lower.val,
-										  context.right_lower->val) -
+										  context.right_lower->val, fcinfo) -
 						call_subtype_diff(typcache,
 										  context.left_upper->val,
-										  upper.val);
+										  upper.val, fcinfo);
 				}
 				else
 				{
@@ -1660,7 +1697,8 @@ range_gist_consider_split(ConsiderSplitContext *context,
 		if (context->has_subtype_diff)
 			overlap = call_subtype_diff(context->typcache,
 										left_upper->val,
-										right_lower->val);
+										right_lower->val,
+										context->fcinfo);
 		else
 			overlap = max_left_count - min_left_count;
 
@@ -1784,13 +1822,12 @@ common_entry_cmp(const void *i1, const void *i2)
  * Caller must have already checked that there is one for the range type.
  */
 static float8
-call_subtype_diff(TypeCacheEntry *typcache, Datum val1, Datum val2)
+call_subtype_diff(TypeCacheEntry *typcache, Datum val1, Datum val2,
+				  FunctionCallInfo fcinfo)
 {
 	float8		value;
 
-	value = DatumGetFloat8(FunctionCall2Coll(&typcache->rng_subdiff_finfo,
-											 typcache->rng_collation,
-											 val1, val2));
+	value = range_call_subtype_diff(typcache, val1, val2, fcinfo);
 	/* Cope with buggy subtype_diff function by returning zero */
 	if (value >= 0.0)
 		return value;

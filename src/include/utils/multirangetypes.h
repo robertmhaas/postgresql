@@ -109,7 +109,8 @@ extern bool range_after_multirange_internal(TypeCacheEntry *rangetyp,
 											const MultirangeType *mr);
 extern bool range_adjacent_multirange_internal(TypeCacheEntry *rangetyp,
 											   const RangeType *r,
-											   const MultirangeType *mr);
+											   const MultirangeType *mr,
+											   FunctionCallInfo fcinfo);
 extern bool multirange_before_multirange_internal(TypeCacheEntry *rangetyp,
 												  const MultirangeType *mr1,
 												  const MultirangeType *mr2);
@@ -118,13 +119,15 @@ extern MultirangeType *multirange_minus_internal(Oid mltrngtypoid,
 												 int32 range_count1,
 												 RangeType **ranges1,
 												 int32 range_count2,
-												 RangeType **ranges2);
+												 RangeType **ranges2,
+												 FunctionCallInfo fcinfo);
 extern MultirangeType *multirange_intersect_internal(Oid mltrngtypoid,
 													 TypeCacheEntry *rangetyp,
 													 int32 range_count1,
 													 RangeType **ranges1,
 													 int32 range_count2,
-													 RangeType **ranges2);
+													 RangeType **ranges2,
+													 FunctionCallInfo fcinfo);
 
 /* assorted support functions */
 extern TypeCacheEntry *multirange_get_typcache(FunctionCallInfo fcinfo,
@@ -135,7 +138,8 @@ extern void multirange_deserialize(TypeCacheEntry *rangetyp,
 								   RangeType ***ranges);
 extern MultirangeType *make_multirange(Oid mltrngtypoid,
 									   TypeCacheEntry *rangetyp,
-									   int32 range_count, RangeType **ranges);
+									   int32 range_count, RangeType **ranges,
+									   FunctionCallInfo fcinfo);
 extern MultirangeType *make_empty_multirange(Oid mltrngtypoid,
 											 TypeCacheEntry *rangetyp);
 extern void multirange_get_bounds(TypeCacheEntry *rangetyp,
@@ -145,6 +149,7 @@ extern void multirange_get_bounds(TypeCacheEntry *rangetyp,
 extern RangeType *multirange_get_range(TypeCacheEntry *rangetyp,
 									   const MultirangeType *multirange, int i);
 extern RangeType *multirange_get_union_range(TypeCacheEntry *rangetyp,
-											 const MultirangeType *mr);
+											 const MultirangeType *mr,
+											 FunctionCallInfo fcinfo);
 
 #endif							/* MULTIRANGETYPES_H */

@@ -908,6 +908,35 @@ SELECT v <@ '[1,3)'::evil_int_range FROM alice_values;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A range type names a canonical function and a subtype difference function.
+-- Their chain is the range type, on top of whichever function is using the
+-- range type and needed them, on top of whatever led to that function's call.
+--
+CREATE TYPE evil_range;
+CREATE FUNCTION evil_canonical(evil_range) RETURNS evil_range
+	AS 'test_provenance', 'prov_datum' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_subtype_diff(int4, int4) RETURNS float8
+	AS 'test_provenance', 'prov_int4_diff' LANGUAGE C STRICT IMMUTABLE;
+CREATE TYPE evil_range AS RANGE (subtype = int4,
+	canonical = evil_canonical, subtype_diff = evil_subtype_diff);
+ALTER TYPE evil_range OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_makes_range(int4, int4) RETURNS evil_range
+	LANGUAGE sql AS 'SELECT evil_range($1, $2)';
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT evil_range(a, b) FROM t;
+SELECT evil_range(a, b) + evil_range(a, b + 1) FROM t;
+SELECT wonderful_makes_range(a, b) FROM t;
+CREATE TABLE alice_ranges (r evil_range);
+INSERT INTO alice_ranges SELECT evil_range(g, g + 2) FROM generate_series(1, 1000) g;
+CREATE INDEX alice_ranges_r_idx ON alice_ranges USING gist (r);
+INSERT INTO alice_ranges VALUES ('[2000,2002)');
+ANALYZE alice_ranges;
+EXPLAIN (COSTS OFF) SELECT * FROM alice_ranges WHERE r << evil_range(3, 4);
+RESET SESSION AUTHORIZATION;
+
+--
 -- Turning a constant in an expression tree back into text calls the type's
 -- output function, on account of whatever asked for the text: the function
 -- that alice called, or the statement that she asked to have explained.

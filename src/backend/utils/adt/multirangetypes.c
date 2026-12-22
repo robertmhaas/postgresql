@@ -93,7 +93,8 @@ static MultirangeIOData *get_multirange_io_data(FunctionCallInfo fcinfo,
 												IOFuncSelector func);
 static int32 multirange_canonicalize(TypeCacheEntry *rangetyp,
 									 int32 input_range_count,
-									 RangeType **ranges);
+									 RangeType **ranges,
+									 FunctionCallInfo fcinfo);
 
 /*
  *----------------------------------------------------------
@@ -291,7 +292,8 @@ multirange_in(PG_FUNCTION_ARGS)
 						input_str),
 				 errdetail("Junk after closing right brace.")));
 
-	ret = make_multirange(mltrngtypoid, rangetyp, range_count, ranges);
+	ret = make_multirange(mltrngtypoid, rangetyp, range_count, ranges,
+						  fcinfo);
 	PG_RETURN_MULTIRANGE_P(ret);
 }
 
@@ -370,7 +372,7 @@ multirange_recv(PG_FUNCTION_ARGS)
 	pq_getmsgend(buf);
 
 	ret = make_multirange(mltrngtypoid, cache->typcache->rngtype,
-						  range_count, ranges);
+						  range_count, ranges, fcinfo);
 	PG_RETURN_MULTIRANGE_P(ret);
 }
 
@@ -479,7 +481,7 @@ get_multirange_io_data(FunctionCallInfo fcinfo, Oid mltrngtypid, IOFuncSelector 
  */
 static int32
 multirange_canonicalize(TypeCacheEntry *rangetyp, int32 input_range_count,
-						RangeType **ranges)
+						RangeType **ranges, FunctionCallInfo fcinfo)
 {
 	RangeType  *lastRange = NULL;
 	RangeType  *currentRange;
@@ -509,11 +511,13 @@ multirange_canonicalize(TypeCacheEntry *rangetyp, int32 input_range_count,
 		 * A, which is not quite want we want, but we rely on the sorting
 		 * above to rule out B meets A ever happening.
 		 */
-		if (range_adjacent_internal(rangetyp, lastRange, currentRange))
+		if (range_adjacent_internal(rangetyp, lastRange, currentRange,
+									fcinfo))
 		{
 			/* The two ranges touch (without overlap), so merge them: */
 			ranges[output_range_count - 1] = lastRange =
-				range_union_internal(rangetyp, lastRange, currentRange, false);
+				range_union_internal(rangetyp, lastRange, currentRange, false,
+									 fcinfo);
 		}
 		else if (range_before_internal(rangetyp, lastRange, currentRange))
 		{
@@ -525,7 +529,8 @@ multirange_canonicalize(TypeCacheEntry *rangetyp, int32 input_range_count,
 		{
 			/* They must overlap, so merge them: */
 			ranges[output_range_count - 1] = lastRange =
-				range_union_internal(rangetyp, lastRange, currentRange, true);
+				range_union_internal(rangetyp, lastRange, currentRange, true,
+									 fcinfo);
 		}
 	}
 
@@ -651,13 +656,14 @@ write_multirange_data(MultirangeType *multirange, TypeCacheEntry *rangetyp,
  */
 MultirangeType *
 make_multirange(Oid mltrngtypoid, TypeCacheEntry *rangetyp, int32 range_count,
-				RangeType **ranges)
+				RangeType **ranges, FunctionCallInfo fcinfo)
 {
 	MultirangeType *multirange;
 	Size		size;
 
 	/* Sort and merge input ranges. */
-	range_count = multirange_canonicalize(rangetyp, range_count, ranges);
+	range_count = multirange_canonicalize(rangetyp, range_count, ranges,
+										  fcinfo);
 
 	/* Note: zero-fill is required here, just as in heap tuples */
 	size = multirange_size_estimate(rangetyp, range_count, ranges);
@@ -807,7 +813,7 @@ multirange_get_bounds(TypeCacheEntry *rangetyp,
  */
 RangeType *
 multirange_get_union_range(TypeCacheEntry *rangetyp,
-						   const MultirangeType *mr)
+						   const MultirangeType *mr, FunctionCallInfo fcinfo)
 {
 	RangeBound	lower,
 				upper,
@@ -819,7 +825,7 @@ multirange_get_union_range(TypeCacheEntry *rangetyp,
 	multirange_get_bounds(rangetyp, mr, 0, &lower, &tmp);
 	multirange_get_bounds(rangetyp, mr, mr->rangeCount - 1, &tmp, &upper);
 
-	return make_range(rangetyp, &lower, &upper, false, NULL);
+	return make_range(rangetyp, &lower, &upper, false, NULL, fcinfo);
 }
 
 
@@ -854,7 +860,7 @@ multirange_deserialize(TypeCacheEntry *rangetyp,
 MultirangeType *
 make_empty_multirange(Oid mltrngtypoid, TypeCacheEntry *rangetyp)
 {
-	return make_multirange(mltrngtypoid, rangetyp, 0, NULL);
+	return make_multirange(mltrngtypoid, rangetyp, 0, NULL, NULL);
 }
 
 /*
@@ -968,7 +974,8 @@ multirange_constructor2(PG_FUNCTION_ARGS)
 	 */
 
 	if (PG_NARGS() == 0)
-		PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, 0, NULL));
+		PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, 0, NULL,
+											   fcinfo));
 
 	/*
 	 * This check should be guaranteed by our signature, but let's do it just
@@ -1018,7 +1025,8 @@ multirange_constructor2(PG_FUNCTION_ARGS)
 		}
 	}
 
-	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, range_count, ranges));
+	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, range_count, ranges,
+										   fcinfo));
 }
 
 /*
@@ -1054,7 +1062,8 @@ multirange_constructor1(PG_FUNCTION_ARGS)
 	if (rngtypid != rangetyp->type_id)
 		elog(ERROR, "type %u does not match constructor type", rngtypid);
 
-	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, 1, &range));
+	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, 1, &range,
+										   fcinfo));
 }
 
 /*
@@ -1078,7 +1087,8 @@ multirange_constructor0(PG_FUNCTION_ARGS)
 	typcache = multirange_get_typcache(fcinfo, mltrngtypid);
 	rangetyp = typcache->rngtype;
 
-	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, 0, NULL));
+	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypid, rangetyp, 0, NULL,
+										   fcinfo));
 }
 
 
@@ -1113,7 +1123,7 @@ multirange_union(PG_FUNCTION_ARGS)
 	memcpy(ranges3, ranges1, range_count1 * sizeof(RangeType *));
 	memcpy(ranges3 + range_count1, ranges2, range_count2 * sizeof(RangeType *));
 	PG_RETURN_MULTIRANGE_P(make_multirange(typcache->type_id, typcache->rngtype,
-										   range_count3, ranges3));
+										   range_count3, ranges3, fcinfo));
 }
 
 /* multirange minus */
@@ -1144,13 +1154,14 @@ multirange_minus(PG_FUNCTION_ARGS)
 													 range_count1,
 													 ranges1,
 													 range_count2,
-													 ranges2));
+													 ranges2, fcinfo));
 }
 
 MultirangeType *
 multirange_minus_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 						  int32 range_count1, RangeType **ranges1,
-						  int32 range_count2, RangeType **ranges2)
+						  int32 range_count2, RangeType **ranges2,
+						  FunctionCallInfo fcinfo)
 {
 	RangeType  *r1;
 	RangeType  *r2;
@@ -1185,7 +1196,8 @@ multirange_minus_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 
 		while (r2 != NULL)
 		{
-			if (range_split_internal(rangetyp, r1, r2, &ranges3[range_count3], &r1))
+			if (range_split_internal(rangetyp, r1, r2, &ranges3[range_count3], &r1,
+									 fcinfo))
 			{
 				/*
 				 * If r2 takes a bite out of the middle of r1, we need two
@@ -1199,7 +1211,7 @@ multirange_minus_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 				/*
 				 * If r2 overlaps r1, replace r1 with r1 - r2.
 				 */
-				r1 = range_minus_internal(rangetyp, r1, r2);
+				r1 = range_minus_internal(rangetyp, r1, r2, fcinfo);
 
 				/*
 				 * If r2 goes past r1, then we need to stay with it, in case
@@ -1229,7 +1241,8 @@ multirange_minus_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 		ranges3[range_count3++] = r1;
 	}
 
-	return make_multirange(mltrngtypoid, rangetyp, range_count3, ranges3);
+	return make_multirange(mltrngtypoid, rangetyp, range_count3, ranges3,
+						   fcinfo);
 }
 
 /*
@@ -1290,7 +1303,7 @@ multirange_minus_multi(PG_FUNCTION_ARGS)
 										   range_count1,
 										   ranges1,
 										   range_count2,
-										   ranges2);
+										   ranges2, fcinfo);
 		}
 
 		MemoryContextSwitchTo(oldcontext);
@@ -1331,13 +1344,14 @@ multirange_intersect(PG_FUNCTION_ARGS)
 														 range_count1,
 														 ranges1,
 														 range_count2,
-														 ranges2));
+														 ranges2, fcinfo));
 }
 
 MultirangeType *
 multirange_intersect_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 							  int32 range_count1, RangeType **ranges1,
-							  int32 range_count2, RangeType **ranges2)
+							  int32 range_count2, RangeType **ranges2,
+							  FunctionCallInfo fcinfo)
 {
 	RangeType  *r1;
 	RangeType  *r2;
@@ -1347,7 +1361,7 @@ multirange_intersect_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 	int32		i2;
 
 	if (range_count1 == 0 || range_count2 == 0)
-		return make_multirange(mltrngtypoid, rangetyp, 0, NULL);
+		return make_multirange(mltrngtypoid, rangetyp, 0, NULL, fcinfo);
 
 	/*-----------------------------------------------
 	 * Worst case is a stitching pattern like this:
@@ -1385,7 +1399,8 @@ multirange_intersect_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 			if (range_overlaps_internal(rangetyp, r1, r2))
 			{
 				/* Keep the overlapping part */
-				ranges3[range_count3++] = range_intersect_internal(rangetyp, r1, r2);
+				ranges3[range_count3++] = range_intersect_internal(rangetyp, r1, r2,
+																   fcinfo);
 
 				/* If we "used up" all of r2, go to the next one... */
 				if (range_overleft_internal(rangetyp, r2, r1))
@@ -1405,7 +1420,8 @@ multirange_intersect_internal(Oid mltrngtypoid, TypeCacheEntry *rangetyp,
 			break;
 	}
 
-	return make_multirange(mltrngtypoid, rangetyp, range_count3, ranges3);
+	return make_multirange(mltrngtypoid, rangetyp, range_count3, ranges3,
+						   fcinfo);
 }
 
 /*
@@ -1477,7 +1493,8 @@ range_agg_finalfn(PG_FUNCTION_ARGS)
 	for (i = 0; i < range_count; i++)
 		ranges[i] = DatumGetRangeTypeP(state->dvalues[i]);
 
-	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypoid, typcache->rngtype, range_count, ranges));
+	PG_RETURN_MULTIRANGE_P(make_multirange(mltrngtypoid, typcache->rngtype, range_count, ranges,
+										   fcinfo));
 }
 
 /*
@@ -1573,7 +1590,7 @@ multirange_intersect_agg_transfn(PG_FUNCTION_ARGS)
 										   range_count1,
 										   ranges1,
 										   range_count2,
-										   ranges2);
+										   ranges2, fcinfo);
 	PG_RETURN_MULTIRANGE_P(result);
 }
 
@@ -2547,7 +2564,8 @@ range_after_multirange_internal(TypeCacheEntry *rangetyp,
 bool
 range_adjacent_multirange_internal(TypeCacheEntry *rangetyp,
 								   const RangeType *r,
-								   const MultirangeType *mr)
+								   const MultirangeType *mr,
+								   FunctionCallInfo fcinfo)
 {
 	RangeBound	lower1,
 				upper1,
@@ -2566,14 +2584,14 @@ range_adjacent_multirange_internal(TypeCacheEntry *rangetyp,
 	multirange_get_bounds(rangetyp, mr, 0,
 						  &lower2, &upper2);
 
-	if (bounds_adjacent(rangetyp, upper1, lower2))
+	if (bounds_adjacent(rangetyp, upper1, lower2, fcinfo))
 		return true;
 
 	if (range_count > 1)
 		multirange_get_bounds(rangetyp, mr, range_count - 1,
 							  &lower2, &upper2);
 
-	if (bounds_adjacent(rangetyp, upper2, lower1))
+	if (bounds_adjacent(rangetyp, upper2, lower1, fcinfo))
 		return true;
 
 	return false;
@@ -2589,7 +2607,8 @@ range_adjacent_multirange(PG_FUNCTION_ARGS)
 
 	typcache = multirange_get_typcache(fcinfo, MultirangeTypeGetOid(mr));
 
-	PG_RETURN_BOOL(range_adjacent_multirange_internal(typcache->rngtype, r, mr));
+	PG_RETURN_BOOL(range_adjacent_multirange_internal(typcache->rngtype, r, mr,
+													  fcinfo));
 }
 
 Datum
@@ -2604,7 +2623,8 @@ multirange_adjacent_range(PG_FUNCTION_ARGS)
 
 	typcache = multirange_get_typcache(fcinfo, MultirangeTypeGetOid(mr));
 
-	PG_RETURN_BOOL(range_adjacent_multirange_internal(typcache->rngtype, r, mr));
+	PG_RETURN_BOOL(range_adjacent_multirange_internal(typcache->rngtype, r, mr,
+													  fcinfo));
 }
 
 Datum
@@ -2631,7 +2651,7 @@ multirange_adjacent_multirange(PG_FUNCTION_ARGS)
 						  &lower1, &upper1);
 	multirange_get_bounds(typcache->rngtype, mr2, 0,
 						  &lower2, &upper2);
-	if (bounds_adjacent(typcache->rngtype, upper1, lower2))
+	if (bounds_adjacent(typcache->rngtype, upper1, lower2, fcinfo))
 		PG_RETURN_BOOL(true);
 
 	if (range_count1 > 1)
@@ -2640,7 +2660,7 @@ multirange_adjacent_multirange(PG_FUNCTION_ARGS)
 	if (range_count2 > 1)
 		multirange_get_bounds(typcache->rngtype, mr2, range_count2 - 1,
 							  &lower2, &upper2);
-	if (bounds_adjacent(typcache->rngtype, upper2, lower1))
+	if (bounds_adjacent(typcache->rngtype, upper2, lower1, fcinfo))
 		PG_RETURN_BOOL(true);
 	PG_RETURN_BOOL(false);
 }
@@ -2779,7 +2799,7 @@ range_merge_from_multirange(PG_FUNCTION_ARGS)
 							  &lastLower, &lastUpper);
 
 		result = make_range(typcache->rngtype, &firstLower, &lastUpper,
-							false, NULL);
+							false, NULL, fcinfo);
 	}
 
 	PG_RETURN_RANGE_P(result);

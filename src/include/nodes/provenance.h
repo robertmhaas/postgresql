@@ -222,6 +222,16 @@ typedef struct Provenances
 } Provenances;
 
 /*
+ * What SetProvenancesCaller() replaced, for RestoreProvenancesCaller().
+ */
+typedef struct ProvenancesCaller
+{
+	ProvenanceEntry root;
+	Provenances *parent;
+	ProvenanceIndex parent_index;
+} ProvenancesCaller;
+
+/*
  * A shared Provenances object, as returned by GetSystemProvenances(), is
  * read-only. Use InitProvenances() to get a copy that can be extended.
  */
@@ -251,6 +261,17 @@ extern void ProvenanceParentForFunctionCall(Provenances *call_provenances,
 extern Provenances *InitProvenancesForSubscription(Oid suboid,
 												   Oid subowner);
 extern Provenances *InitProvenancesForSystem(ProvenanceKind kind);
+extern Provenances *InitProvenancesForCacheWithCaller(ProvenanceKind system_kind,
+													  ProvenanceKind kind,
+													  Oid object_id,
+													  Oid role_id,
+													  ProvenanceIndex *pidx);
+extern void SetProvenancesCaller(Provenances *provenances,
+								 FunctionCallInfo fcinfo,
+								 ProvenanceKind system_kind,
+								 ProvenancesCaller *save);
+extern void RestoreProvenancesCaller(Provenances *provenances,
+									 const ProvenancesCaller *save);
 extern Provenances *ProvenancesForSystemOperator(ProvenanceKind kind,
 												 Oid opno, Oid oprowner,
 												 ProvenanceIndex *pidx);

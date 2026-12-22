@@ -49,9 +49,11 @@ static int	bound_cmp(const void *a, const void *b, void *arg);
 
 static int	adjacent_inner_consistent(TypeCacheEntry *typcache,
 									  const RangeBound *arg, const RangeBound *centroid,
-									  const RangeBound *prev);
+									  const RangeBound *prev,
+									  FunctionCallInfo fcinfo);
 static int	adjacent_cmp_bounds(TypeCacheEntry *typcache, const RangeBound *arg,
-								const RangeBound *centroid);
+								const RangeBound *centroid,
+								FunctionCallInfo fcinfo);
 
 /*
  * SP-GiST 'config' interface function.
@@ -575,7 +577,8 @@ spg_range_quad_inner_consistent(PG_FUNCTION_ARGS)
 					 */
 					cmp = adjacent_inner_consistent(typcache, &lower,
 													&centroidUpper,
-													prevCentroid ? &prevUpper : NULL);
+													prevCentroid ? &prevUpper : NULL,
+													fcinfo);
 					if (cmp > 0)
 						which1 = (1 << 1) | (1 << 4);
 					else if (cmp < 0)
@@ -591,7 +594,8 @@ spg_range_quad_inner_consistent(PG_FUNCTION_ARGS)
 					 */
 					cmp = adjacent_inner_consistent(typcache, &upper,
 													&centroidLower,
-													prevCentroid ? &prevLower : NULL);
+													prevCentroid ? &prevLower : NULL,
+													fcinfo);
 					if (cmp > 0)
 						which2 = (1 << 1) | (1 << 2);
 					else if (cmp < 0)
@@ -785,7 +789,7 @@ spg_range_quad_inner_consistent(PG_FUNCTION_ARGS)
  */
 static int
 adjacent_cmp_bounds(TypeCacheEntry *typcache, const RangeBound *arg,
-					const RangeBound *centroid)
+					const RangeBound *centroid, FunctionCallInfo fcinfo)
 {
 	int			cmp;
 
@@ -818,7 +822,7 @@ adjacent_cmp_bounds(TypeCacheEntry *typcache, const RangeBound *arg,
 		 * adjacent, to the centroid. Otherwise search right.
 		 *------
 		 */
-		if (cmp < 0 && !bounds_adjacent(typcache, *arg, *centroid))
+		if (cmp < 0 && !bounds_adjacent(typcache, *arg, *centroid, fcinfo))
 			return -1;
 		else
 			return 1;
@@ -887,7 +891,8 @@ adjacent_cmp_bounds(TypeCacheEntry *typcache, const RangeBound *arg,
  */
 static int
 adjacent_inner_consistent(TypeCacheEntry *typcache, const RangeBound *arg,
-						  const RangeBound *centroid, const RangeBound *prev)
+						  const RangeBound *centroid, const RangeBound *prev,
+						  FunctionCallInfo fcinfo)
 {
 	if (prev)
 	{
@@ -898,7 +903,7 @@ adjacent_inner_consistent(TypeCacheEntry *typcache, const RangeBound *arg,
 		 * Which direction were we supposed to traverse at previous level,
 		 * left or right?
 		 */
-		prevcmp = adjacent_cmp_bounds(typcache, arg, prev);
+		prevcmp = adjacent_cmp_bounds(typcache, arg, prev, fcinfo);
 
 		/* and which direction did we actually go? */
 		cmp = range_cmp_bounds(typcache, centroid, prev);
@@ -908,7 +913,7 @@ adjacent_inner_consistent(TypeCacheEntry *typcache, const RangeBound *arg,
 			return 0;
 	}
 
-	return adjacent_cmp_bounds(typcache, arg, centroid);
+	return adjacent_cmp_bounds(typcache, arg, centroid, fcinfo);
 }
 
 /*
@@ -964,7 +969,8 @@ spg_range_quad_leaf_consistent(PG_FUNCTION_ARGS)
 				break;
 			case RANGESTRAT_ADJACENT:
 				res = range_adjacent_internal(typcache, leafRange,
-											  DatumGetRangeTypeP(keyDatum));
+											  DatumGetRangeTypeP(keyDatum),
+											  fcinfo);
 				break;
 			case RANGESTRAT_CONTAINS:
 				res = range_contains_internal(typcache, leafRange,

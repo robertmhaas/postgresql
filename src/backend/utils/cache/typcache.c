@@ -1013,8 +1013,8 @@ load_rangetype_info(TypeCacheEntry *typentry)
 	Oid			opcintype;
 	Oid			cmpFnOid;
 	ProvenanceKind kind = PROVENANCE_SYSTEM_TYPE_CACHE;
-	ProvenanceIndex pidx = 0;
-	static Provenances *provenances = NULL;
+	ProvenanceIndex pidx = 1;
+	Provenances *provenances;
 
 	/* get information from pg_range */
 	tup = SearchSysCache1(RANGETYPE, ObjectIdGetDatum(typentry->type_id));
@@ -1049,16 +1049,20 @@ load_rangetype_info(TypeCacheEntry *typentry)
 
 	/*
 	 * The range type names these two, and they need not belong to the trusted
-	 * computing base, so their provenance is the type.  They are kept here
-	 * for callers that have no chain to offer, so the chain goes no further
-	 * than the type cache.
+	 * computing base, so their provenance is the type.  They are called on
+	 * behalf of whichever function is using the range type at the time, which
+	 * says so when it calls them; see InitProvenancesForCacheWithCaller.
 	 */
-	if (OidIsValid(canonicalOid) || OidIsValid(subdiffOid))
+	provenances = typentry->rng_provenances;
+	if (provenances == NULL &&
+		(OidIsValid(canonicalOid) || OidIsValid(subdiffOid)))
 	{
-		if (provenances == NULL)
-			provenances = InitProvenancesForSystem(kind);
-		pidx = ProvenanceForType(provenances, typentry->type_id,
-								 get_typowner(typentry->type_id), 0);
+		Oid			typowner = get_typowner(typentry->type_id);
+
+		provenances = InitProvenancesForCacheWithCaller(kind, PROVENANCE_TYPE,
+														typentry->type_id,
+														typowner, &pidx);
+		typentry->rng_provenances = provenances;
 	}
 	if (OidIsValid(canonicalOid))
 		fmgr_info_cxt(canonicalOid, &typentry->rng_canonical_finfo,

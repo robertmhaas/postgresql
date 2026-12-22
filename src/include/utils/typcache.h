@@ -102,6 +102,7 @@ typedef struct TypeCacheEntry
 	FmgrInfo	rng_cmp_proc_finfo; /* comparison function */
 	FmgrInfo	rng_canonical_finfo;	/* canonicalization function, if any */
 	FmgrInfo	rng_subdiff_finfo;	/* difference function, if any */
+	struct Provenances *rng_provenances;	/* for those two, if any */
 
 	/*
 	 * Fields computed when TYPECACHE_MULTIRANGE_INFO is required.

@@ -77,6 +77,8 @@ static Size datum_compute_size(Size data_length, Datum val, bool typbyval,
 							   char typalign, int16 typlen, char typstorage);
 static char *datum_write(char *ptr, Datum datum, bool typbyval,
 						 char typalign, int16 typlen, char typstorage);
+static Datum range_invoke(TypeCacheEntry *typcache, FunctionCallInfo callee,
+						  FunctionCallInfo fcinfo);
 static Node *find_simplified_clause(SupportRequestSimplify *req,
 									Expr *rangeExpr, Expr *elemExpr);
 static Expr *build_bound_expr(Expr *elemExpr, Datum val,
@@ -136,7 +138,7 @@ range_in(PG_FUNCTION_ARGS)
 
 	/* serialize and canonicalize */
 	range = make_range(cache->typcache, &lower, &upper,
-					   flags & RANGE_EMPTY, escontext);
+					   flags & RANGE_EMPTY, escontext, fcinfo);
 
 	PG_RETURN_RANGE_P(range);
 }
@@ -260,7 +262,7 @@ range_recv(PG_FUNCTION_ARGS)
 
 	/* serialize and canonicalize */
 	range = make_range(cache->typcache, &lower, &upper,
-					   flags & RANGE_EMPTY, NULL);
+					   flags & RANGE_EMPTY, NULL, fcinfo);
 
 	PG_RETURN_RANGE_P(range);
 }
@@ -405,7 +407,7 @@ range_constructor2(PG_FUNCTION_ARGS)
 	upper.inclusive = false;
 	upper.lower = false;
 
-	range = make_range(typcache, &lower, &upper, false, NULL);
+	range = make_range(typcache, &lower, &upper, false, NULL, fcinfo);
 
 	PG_RETURN_RANGE_P(range);
 }
@@ -442,7 +444,7 @@ range_constructor3(PG_FUNCTION_ARGS)
 	upper.inclusive = (flags & RANGE_UB_INC) != 0;
 	upper.lower = false;
 
-	range = make_range(typcache, &lower, &upper, false, NULL);
+	range = make_range(typcache, &lower, &upper, false, NULL, fcinfo);
 
 	PG_RETURN_RANGE_P(range);
 }
@@ -763,7 +765,8 @@ range_after(PG_FUNCTION_ARGS)
  * And if A > B then the ranges are not adjacent in this order.
  */
 bool
-bounds_adjacent(TypeCacheEntry *typcache, RangeBound boundA, RangeBound boundB)
+bounds_adjacent(TypeCacheEntry *typcache, RangeBound boundA, RangeBound boundB,
+				FunctionCallInfo fcinfo)
 {
 	int			cmp;
 
@@ -793,7 +796,7 @@ bounds_adjacent(TypeCacheEntry *typcache, RangeBound boundA, RangeBound boundB)
 		/* change upper/lower labels to avoid Assert failures */
 		boundA.lower = true;
 		boundB.lower = false;
-		r = make_range(typcache, &boundA, &boundB, false, NULL);
+		r = make_range(typcache, &boundA, &boundB, false, NULL, fcinfo);
 		return RangeIsEmpty(r);
 	}
 	else if (cmp == 0)
@@ -804,7 +807,8 @@ bounds_adjacent(TypeCacheEntry *typcache, RangeBound boundA, RangeBound boundB)
 
 /* adjacent to (but not overlapping)? (internal version) */
 bool
-range_adjacent_internal(TypeCacheEntry *typcache, const RangeType *r1, const RangeType *r2)
+range_adjacent_internal(TypeCacheEntry *typcache, const RangeType *r1, const RangeType *r2,
+						FunctionCallInfo fcinfo)
 {
 	RangeBound	lower1,
 				lower2;
@@ -828,8 +832,8 @@ range_adjacent_internal(TypeCacheEntry *typcache, const RangeType *r1, const Ran
 	 * Given two ranges A..B and C..D, the ranges are adjacent if and only if
 	 * B is adjacent to C, or D is adjacent to A.
 	 */
-	return (bounds_adjacent(typcache, upper1, lower2) ||
-			bounds_adjacent(typcache, upper2, lower1));
+	return (bounds_adjacent(typcache, upper1, lower2, fcinfo) ||
+			bounds_adjacent(typcache, upper2, lower1, fcinfo));
 }
 
 /* adjacent to (but not overlapping)? */
@@ -842,7 +846,7 @@ range_adjacent(PG_FUNCTION_ARGS)
 
 	typcache = range_get_typcache(fcinfo, RangeTypeGetOid(r1));
 
-	PG_RETURN_BOOL(range_adjacent_internal(typcache, r1, r2));
+	PG_RETURN_BOOL(range_adjacent_internal(typcache, r1, r2, fcinfo));
 }
 
 /* overlaps? (internal version) */
@@ -991,7 +995,7 @@ range_minus(PG_FUNCTION_ARGS)
 
 	typcache = range_get_typcache(fcinfo, RangeTypeGetOid(r1));
 
-	ret = range_minus_internal(typcache, r1, r2);
+	ret = range_minus_internal(typcache, r1, r2, fcinfo);
 	if (ret)
 		PG_RETURN_RANGE_P(ret);
 	else
@@ -999,7 +1003,8 @@ range_minus(PG_FUNCTION_ARGS)
 }
 
 RangeType *
-range_minus_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2)
+range_minus_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2,
+					 FunctionCallInfo fcinfo)
 {
 	RangeBound	lower1,
 				lower2;
@@ -1039,14 +1044,14 @@ range_minus_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2)
 	{
 		lower2.inclusive = !lower2.inclusive;
 		lower2.lower = false;	/* it will become the upper bound */
-		return make_range(typcache, &lower1, &lower2, false, NULL);
+		return make_range(typcache, &lower1, &lower2, false, NULL, fcinfo);
 	}
 
 	if (cmp_l1l2 >= 0 && cmp_u1u2 >= 0 && cmp_l1u2 <= 0)
 	{
 		upper2.inclusive = !upper2.inclusive;
 		upper2.lower = true;	/* it will become the lower bound */
-		return make_range(typcache, &upper2, &upper1, false, NULL);
+		return make_range(typcache, &upper2, &upper1, false, NULL, fcinfo);
 	}
 
 	elog(ERROR, "unexpected case in range_minus");
@@ -1059,7 +1064,7 @@ range_minus_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2)
  */
 RangeType *
 range_union_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2,
-					 bool strict)
+					 bool strict, FunctionCallInfo fcinfo)
 {
 	RangeBound	lower1,
 				lower2;
@@ -1085,7 +1090,7 @@ range_union_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2,
 
 	if (strict &&
 		!range_overlaps_internal(typcache, r1, r2) &&
-		!range_adjacent_internal(typcache, r1, r2))
+		!range_adjacent_internal(typcache, r1, r2, fcinfo))
 		ereport(ERROR,
 				(errcode(ERRCODE_DATA_EXCEPTION),
 				 errmsg("result of range union would not be contiguous")));
@@ -1100,7 +1105,8 @@ range_union_internal(TypeCacheEntry *typcache, RangeType *r1, RangeType *r2,
 	else
 		result_upper = &upper2;
 
-	return make_range(typcache, result_lower, result_upper, false, NULL);
+	return make_range(typcache, result_lower, result_upper, false, NULL,
+					  fcinfo);
 }
 
 Datum
@@ -1112,7 +1118,7 @@ range_union(PG_FUNCTION_ARGS)
 
 	typcache = range_get_typcache(fcinfo, RangeTypeGetOid(r1));
 
-	PG_RETURN_RANGE_P(range_union_internal(typcache, r1, r2, true));
+	PG_RETURN_RANGE_P(range_union_internal(typcache, r1, r2, true, fcinfo));
 }
 
 /*
@@ -1128,7 +1134,7 @@ range_merge(PG_FUNCTION_ARGS)
 
 	typcache = range_get_typcache(fcinfo, RangeTypeGetOid(r1));
 
-	PG_RETURN_RANGE_P(range_union_internal(typcache, r1, r2, false));
+	PG_RETURN_RANGE_P(range_union_internal(typcache, r1, r2, false, fcinfo));
 }
 
 /* set intersection */
@@ -1145,11 +1151,12 @@ range_intersect(PG_FUNCTION_ARGS)
 
 	typcache = range_get_typcache(fcinfo, RangeTypeGetOid(r1));
 
-	PG_RETURN_RANGE_P(range_intersect_internal(typcache, r1, r2));
+	PG_RETURN_RANGE_P(range_intersect_internal(typcache, r1, r2, fcinfo));
 }
 
 RangeType *
-range_intersect_internal(TypeCacheEntry *typcache, const RangeType *r1, const RangeType *r2)
+range_intersect_internal(TypeCacheEntry *typcache, const RangeType *r1, const RangeType *r2,
+						 FunctionCallInfo fcinfo)
 {
 	RangeBound	lower1,
 				lower2;
@@ -1176,7 +1183,8 @@ range_intersect_internal(TypeCacheEntry *typcache, const RangeType *r1, const Ra
 	else
 		result_upper = &upper2;
 
-	return make_range(typcache, result_lower, result_upper, false, NULL);
+	return make_range(typcache, result_lower, result_upper, false, NULL,
+					  fcinfo);
 }
 
 /* range, range -> range, range functions */
@@ -1189,7 +1197,8 @@ range_intersect_internal(TypeCacheEntry *typcache, const RangeType *r1, const Ra
  */
 bool
 range_split_internal(TypeCacheEntry *typcache, const RangeType *r1, const RangeType *r2,
-					 RangeType **output1, RangeType **output2)
+					 RangeType **output1, RangeType **output2,
+					 FunctionCallInfo fcinfo)
 {
 	RangeBound	lower1,
 				lower2;
@@ -1214,8 +1223,10 @@ range_split_internal(TypeCacheEntry *typcache, const RangeType *r1, const RangeT
 		upper2.inclusive = !upper2.inclusive;
 		upper2.lower = true;
 
-		*output1 = make_range(typcache, &lower1, &lower2, false, NULL);
-		*output2 = make_range(typcache, &upper2, &upper1, false, NULL);
+		*output1 = make_range(typcache, &lower1, &lower2, false, NULL,
+							  fcinfo);
+		*output2 = make_range(typcache, &upper2, &upper1, false, NULL,
+							  fcinfo);
 		return true;
 	}
 
@@ -1273,7 +1284,8 @@ range_minus_multi(PG_FUNCTION_ARGS)
 		typcache = lookup_type_cache(rngtypid, TYPECACHE_RANGE_INFO);
 		if (typcache->rngelemtype == NULL)
 			elog(ERROR, "type %u is not a range type", rngtypid);
-		range_minus_multi_internal(typcache, r1, r2, fctx->rs, &fctx->n);
+		range_minus_multi_internal(typcache, r1, r2, fctx->rs, &fctx->n,
+								   fcinfo);
 
 		funcctx->user_fctx = fctx;
 		MemoryContextSwitchTo(oldcontext);
@@ -1309,7 +1321,8 @@ range_minus_multi(PG_FUNCTION_ARGS)
  */
 void
 range_minus_multi_internal(TypeCacheEntry *typcache, RangeType *r1,
-						   RangeType *r2, RangeType **outputs, int *outputn)
+						   RangeType *r2, RangeType **outputs, int *outputn,
+						   FunctionCallInfo fcinfo)
 {
 	int			cmp_l1l2,
 				cmp_l1u2,
@@ -1351,11 +1364,13 @@ range_minus_multi_internal(TypeCacheEntry *typcache, RangeType *r1,
 	{
 		lower2.inclusive = !lower2.inclusive;
 		lower2.lower = false;	/* it will become the upper bound */
-		outputs[0] = make_range(typcache, &lower1, &lower2, false, NULL);
+		outputs[0] = make_range(typcache, &lower1, &lower2, false, NULL,
+								fcinfo);
 
 		upper2.inclusive = !upper2.inclusive;
 		upper2.lower = true;	/* it will become the lower bound */
-		outputs[1] = make_range(typcache, &upper2, &upper1, false, NULL);
+		outputs[1] = make_range(typcache, &upper2, &upper1, false, NULL,
+								fcinfo);
 
 		*outputn = 2;
 	}
@@ -1372,14 +1387,16 @@ range_minus_multi_internal(TypeCacheEntry *typcache, RangeType *r1,
 	{
 		lower2.inclusive = !lower2.inclusive;
 		lower2.lower = false;	/* it will become the upper bound */
-		outputs[0] = make_range(typcache, &lower1, &lower2, false, NULL);
+		outputs[0] = make_range(typcache, &lower1, &lower2, false, NULL,
+								fcinfo);
 		*outputn = 1;
 	}
 	else if (cmp_l1l2 >= 0 && cmp_u1u2 >= 0 && cmp_l1u2 <= 0)
 	{
 		upper2.inclusive = !upper2.inclusive;
 		upper2.lower = true;	/* it will become the lower bound */
-		outputs[0] = make_range(typcache, &upper2, &upper1, false, NULL);
+		outputs[0] = make_range(typcache, &upper2, &upper1, false, NULL,
+								fcinfo);
 		*outputn = 1;
 	}
 	else
@@ -1412,7 +1429,7 @@ range_intersect_agg_transfn(PG_FUNCTION_ARGS)
 	result = PG_GETARG_RANGE_P(0);
 	current = PG_GETARG_RANGE_P(1);
 
-	result = range_intersect_internal(typcache, result, current);
+	result = range_intersect_internal(typcache, result, current, fcinfo);
 	PG_RETURN_RANGE_P(result);
 }
 
@@ -2184,10 +2201,13 @@ range_set_contain_empty(RangeType *range)
 /*
  * This both serializes and canonicalizes (if applicable) the range.
  * This should be used by most callers.
+ *
+ * 'fcinfo' describes the function that is making the range, on whose behalf
+ * the canonical function is called.  See range_invoke().
  */
 RangeType *
 make_range(TypeCacheEntry *typcache, RangeBound *lower, RangeBound *upper,
-		   bool empty, struct Node *escontext)
+		   bool empty, struct Node *escontext, FunctionCallInfo fcinfo)
 {
 	RangeType  *range;
 
@@ -2201,22 +2221,23 @@ make_range(TypeCacheEntry *typcache, RangeBound *lower, RangeBound *upper,
 		!RangeIsEmpty(range))
 	{
 		/* Do this the hard way so that we can pass escontext */
-		LOCAL_FCINFO(fcinfo, 1);
+		LOCAL_FCINFO(canonical_fcinfo, 1);
 		Datum		result;
 
-		InitFunctionCallInfoData(*fcinfo, &typcache->rng_canonical_finfo, 1,
+		InitFunctionCallInfoData(*canonical_fcinfo,
+								 &typcache->rng_canonical_finfo, 1,
 								 InvalidOid, escontext, NULL);
 
-		fcinfo->args[0].value = RangeTypePGetDatum(range);
-		fcinfo->args[0].isnull = false;
+		canonical_fcinfo->args[0].value = RangeTypePGetDatum(range);
+		canonical_fcinfo->args[0].isnull = false;
 
-		result = FunctionCallInvoke(fcinfo);
+		result = range_invoke(typcache, canonical_fcinfo, fcinfo);
 
 		if (SOFT_ERROR_OCCURRED(escontext))
 			return NULL;
 
 		/* Should not get a null result if there was no error */
-		if (fcinfo->isnull)
+		if (canonical_fcinfo->isnull)
 			elog(ERROR, "function %u returned NULL",
 				 typcache->rng_canonical_finfo.fn_oid);
 
@@ -2224,6 +2245,72 @@ make_range(TypeCacheEntry *typcache, RangeBound *lower, RangeBound *upper,
 	}
 
 	return range;
+}
+
+/*
+ * Call the range type's subtype difference function, which the caller must
+ * have checked that it has, on behalf of the function that 'fcinfo'
+ * describes.
+ */
+float8
+range_call_subtype_diff(TypeCacheEntry *typcache, Datum val1, Datum val2,
+						FunctionCallInfo fcinfo)
+{
+	LOCAL_FCINFO(subdiff_fcinfo, 2);
+	Datum		result;
+
+	InitFunctionCallInfoData(*subdiff_fcinfo, &typcache->rng_subdiff_finfo, 2,
+							 typcache->rng_collation, NULL, NULL);
+
+	subdiff_fcinfo->args[0].value = val1;
+	subdiff_fcinfo->args[0].isnull = false;
+	subdiff_fcinfo->args[1].value = val2;
+	subdiff_fcinfo->args[1].isnull = false;
+
+	result = range_invoke(typcache, subdiff_fcinfo, fcinfo);
+
+	if (subdiff_fcinfo->isnull)
+		elog(ERROR, "function %u returned NULL",
+			 typcache->rng_subdiff_finfo.fn_oid);
+
+	return DatumGetFloat8(result);
+}
+
+/*
+ * Call the range type's canonical or subtype difference function, as set up
+ * in 'callee', on behalf of the function that 'fcinfo' describes.
+ *
+ * The type cache keeps the lookup data for those two, with a provenance chain
+ * that goes no further than the type cache.  For as long as this call lasts,
+ * the chain goes instead to the function we are in and then to whatever led
+ * to its call.  'fcinfo' can be NULL if we are not in a function.
+ */
+static Datum
+range_invoke(TypeCacheEntry *typcache, FunctionCallInfo callee,
+			 FunctionCallInfo fcinfo)
+{
+	Provenances *provenances = typcache->rng_provenances;
+	ProvenancesCaller save;
+	Datum		result;
+
+	if (fcinfo == NULL)
+		return FunctionCallInvoke(callee);
+
+	SetProvenancesCaller(provenances, fcinfo, PROVENANCE_SYSTEM_TYPE_CACHE,
+						 &save);
+
+	/* The function may run code that gets back here, so always restore. */
+	PG_TRY();
+	{
+		result = FunctionCallInvoke(callee);
+	}
+	PG_FINALLY();
+	{
+		RestoreProvenancesCaller(provenances, &save);
+	}
+	PG_END_TRY();
+
+	return result;
 }
 
 /*
@@ -2414,7 +2501,7 @@ make_empty_range(TypeCacheEntry *typcache)
 	upper.inclusive = false;
 	upper.lower = false;
 
-	return make_range(typcache, &lower, &upper, true, NULL);
+	return make_range(typcache, &lower, &upper, true, NULL, NULL);
 }
 
 /*

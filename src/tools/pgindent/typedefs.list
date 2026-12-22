@@ -2458,6 +2458,7 @@ ProvenanceIndex
 ProvenanceOwner
 ProvenanceKind
 Provenances
+ProvenancesCaller
 PrsStorage
 PruneFreezeParams
 PruneFreezeResult
