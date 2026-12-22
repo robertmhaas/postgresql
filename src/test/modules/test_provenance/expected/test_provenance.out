@@ -475,7 +475,7 @@ NOTICE:  evil_f: default value for column b of table fantastic_default (role: re
 INSERT INTO fantastic_check VALUES (1);
 NOTICE:  evil_f: constraint fantastic_check_a_check on table fantastic_check (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_index VALUES (1);
-NOTICE:  evil_immutable: index expressions on fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on fantastic_index_evil_immutable_a_idx (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- fantastic's table with a stored generated column.  (A virtual one cannot
@@ -1883,15 +1883,15 @@ RESET SESSION AUTHORIZATION;
 -- on top of the command.
 --
 REINDEX TABLE fantastic_index;
-NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
 SET enable_indexscan = off;
-CLUSTER fantastic_index USING fantastic_index_evil_immutable_idx;
-NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+CLUSTER fantastic_index USING fantastic_index_evil_immutable_a_idx;
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
 RESET enable_indexscan;
 VACUUM FULL fantastic_index;
-NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
 ANALYZE fantastic_index;
-NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
 CREATE INDEX CONCURRENTLY fantastic_index_concurrently
 	ON fantastic_index (evil_immutable(a + 1));
 NOTICE:  evil_immutable: index expressions on prov.fantastic_index_concurrently (role: regress_fantastic) <- session (bootstrap superuser)
@@ -1917,22 +1917,22 @@ NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantas
 NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_fantastic)
 CREATE TABLE fantastic_index_like (LIKE fantastic_index INCLUDING INDEXES);
 INSERT INTO fantastic_index_like VALUES (1);
-NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_idx (role: regress_fantastic) <- session (role: regress_fantastic)
-NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_idx1 (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_a_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_a_1_idx (role: regress_fantastic) <- session (role: regress_fantastic)
 GRANT SELECT ON fantastic_index TO regress_alice;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 CREATE TABLE alice_index_like (LIKE fantastic_index INCLUDING INDEXES);
 INSERT INTO alice_index_like VALUES (1);
-NOTICE:  evil_immutable: index expressions on alice_index_like_evil_immutable_idx (role: regress_alice) <- session (role: regress_alice)
-NOTICE:  evil_immutable: index expressions on alice_index_like_evil_immutable_idx1 (role: regress_alice) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on alice_index_like_evil_immutable_a_idx (role: regress_alice) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on alice_index_like_evil_immutable_a_1_idx (role: regress_alice) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- ALTER TABLE ... ALTER COLUMN ... TYPE builds the table's indexes again,
 -- and evaluates their expressions as it does.
 --
 ALTER TABLE fantastic_index ALTER a TYPE int4 USING a + 0;
-NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_index_evil_immutable_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_immutable: index expressions on prov.fantastic_index_concurrently (role: regress_fantastic) <- session (bootstrap superuser)
 --
 -- An exclusion constraint looks for conflicting rows with an operator from
@@ -3640,6 +3640,7 @@ CREATE UNIQUE INDEX fantastic_unique_key_idx
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 2:  ON fantastic_unique_key ((evil_int_cmp(v, '2'::evil_int)));
                                                    ^
+NOTICE:  evil_int_out: type prov.evil_int (role: regress_evil) <- session (role: regress_fantastic)
 GRANT ALL ON fantastic_unique_key TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_wonderful;
@@ -3854,13 +3855,13 @@ SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO evil_copy VALUES (1, 1);
 NOTICE:  evil_trigger: trigger fantastic_copied_trigger on table evil_copy (role: regress_evil) <- trigger fantastic_copied_trigger on table wonderful_copy (role: regress_wonderful) <- trigger fantastic_copied_trigger on table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_copied_check on table evil_copy (role: regress_evil) <- constraint fantastic_copied_check on table wonderful_copy (role: regress_wonderful) <- constraint fantastic_copied_check on table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_idx (role: regress_evil) <- index predicate of wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index predicate of fantastic_copied_idx (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_a_idx (role: regress_evil) <- index predicate of wonderful_copy_evil_immutable_a_idx (role: regress_wonderful) <- index predicate of fantastic_copied_idx (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_a_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_a_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_copied VALUES (2, 1);
 NOTICE:  evil_trigger: trigger fantastic_copied_trigger on table evil_copy (role: regress_evil) <- trigger fantastic_copied_trigger on table wonderful_copy (role: regress_wonderful) <- trigger fantastic_copied_trigger on table fantastic_copied (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_copied_check on table evil_copy (role: regress_evil) <- constraint fantastic_copied_check on table wonderful_copy (role: regress_wonderful) <- constraint fantastic_copied_check on table fantastic_copied (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_idx (role: regress_evil) <- index predicate of wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index predicate of fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_a_idx (role: regress_evil) <- index predicate of wonderful_copy_evil_immutable_a_idx (role: regress_wonderful) <- index predicate of fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_a_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_a_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- A language names its validator and its inline handler, and a type names its
@@ -4131,15 +4132,15 @@ NOTICE:  evil_immutable: session (role: regress_fantastic)
 CREATE TABLE fantastic_part_folded1 PARTITION OF fantastic_part_folded DEFAULT;
 NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
 NOTICE:  evil_immutable: index expressions on prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
-NOTICE:  evil_immutable: index expressions on prov.fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index expressions on prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
-NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_part_folded1_a_evil_immutable_1_idx (role: regress_fantastic) <- index expressions on prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded1_a_evil_immutable_1_idx (role: regress_fantastic) <- index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
 NOTICE:  evil_immutable: index predicate of prov.fantastic_part_folded_idx (role: regress_fantastic) <- session (role: regress_fantastic)
 GRANT ALL ON fantastic_part_folded TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_part_folded VALUES (1, 1);
-NOTICE:  evil_immutable: index expressions on fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index expressions on fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
-NOTICE:  evil_immutable: index predicate of fantastic_part_folded1_expr_idx (role: regress_fantastic) <- index predicate of fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on fantastic_part_folded1_a_evil_immutable_1_idx (role: regress_fantastic) <- index expressions on fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of fantastic_part_folded1_a_evil_immutable_1_idx (role: regress_fantastic) <- index predicate of fantastic_part_folded_idx (role: regress_fantastic) <- parent table fantastic_part_folded (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- An operator that the executor, or a function, finds in an operator class

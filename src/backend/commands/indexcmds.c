@@ -79,6 +79,8 @@ typedef struct CIEN_context
 {
 	Relation	rel;			/* index's parent relation */
 	StringInfo	buf;			/* output string */
+	Provenances *provenances;	/* for calls to type output functions */
+	ProvenanceIndex pidx;
 } CIEN_context;
 
 /* non-export function prototypes */
@@ -108,8 +110,12 @@ static char *ChooseIndexName(const char *tabname, Oid namespaceId,
 							 const List *colnames, const List *exclusionOpNames,
 							 bool primary, bool isconstraint);
 static char *ChooseIndexNameAddition(const List *colnames);
-static List *ChooseIndexColumnNames(Relation rel, const List *indexElems);
-static char *ChooseIndexExpressionName(Relation rel, Node *indexExpr);
+static List *ChooseIndexColumnNames(Relation rel, const List *indexElems,
+									Provenances *provenances,
+									ProvenanceIndex pidx);
+static char *ChooseIndexExpressionName(Relation rel, Node *indexExpr,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 static bool ChooseIndexExpressionName_walker(Node *node,
 											 CIEN_context *context);
 static void ReindexIndex(const ReindexStmt *stmt, const ReindexParams *params,
@@ -850,7 +856,9 @@ DefineIndex(ParseState *pstate,
 	/*
 	 * Choose the index column names.
 	 */
-	indexColNames = ChooseIndexColumnNames(rel, allIndexParams);
+	indexColNames = ChooseIndexColumnNames(rel, allIndexParams,
+										   pstate->p_provenances,
+										   pstate->p_pidx);
 
 	/*
 	 * Select name for index if caller didn't specify
@@ -2848,9 +2856,12 @@ ChooseIndexNameAddition(const List *colnames)
  * get a conflicting-attribute-names error.
  *
  * Returns a List of plain strings (char *, not String nodes).
+ *
+ * provenances and pidx say what led to the index's creation.
  */
 static List *
-ChooseIndexColumnNames(Relation rel, const List *indexElems)
+ChooseIndexColumnNames(Relation rel, const List *indexElems,
+					   Provenances *provenances, ProvenanceIndex pidx)
 {
 	List	   *result = NIL;
 	ListCell   *lc;
@@ -2869,7 +2880,8 @@ ChooseIndexColumnNames(Relation rel, const List *indexElems)
 		else if (ielem->name)
 			origname = ielem->name; /* simple column reference */
 		else
-			origname = ChooseIndexExpressionName(rel, ielem->expr);
+			origname = ChooseIndexExpressionName(rel, ielem->expr,
+												 provenances, pidx);
 
 		/* If it conflicts with any previous column, tweak it */
 		curname = origname;
@@ -2913,7 +2925,8 @@ ChooseIndexColumnNames(Relation rel, const List *indexElems)
  * from other index expressions.
  */
 static char *
-ChooseIndexExpressionName(Relation rel, Node *indexExpr)
+ChooseIndexExpressionName(Relation rel, Node *indexExpr,
+						  Provenances *provenances, ProvenanceIndex pidx)
 {
 	StringInfoData buf;
 	CIEN_context context;
@@ -2923,6 +2936,8 @@ ChooseIndexExpressionName(Relation rel, Node *indexExpr)
 	initStringInfo(&buf);
 	context.rel = rel;
 	context.buf = &buf;
+	context.provenances = provenances;
+	context.pidx = pidx;
 	/* Walk the tree, stopping when we have enough text */
 	(void) ChooseIndexExpressionName_walker(indexExpr, &context);
 	/* Ensure generated names are shorter than NAMEDATALEN */
@@ -2975,7 +2990,11 @@ ChooseIndexExpressionName_walker(Node *node,
 
 			getTypeOutputInfo(constval->consttype,
 							  &typoutput, &typIsVarlena);
-			extval = OidOutputFunctionCall(typoutput, constval->constvalue);
+			extval = OidTypeOutputFunctionCall(typoutput,
+											   constval->consttype,
+											   constval->constvalue,
+											   context->provenances,
+											   context->pidx);
 
 			/*
 			 * We sanitize constant values by dropping non-alphanumeric ASCII

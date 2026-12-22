@@ -1194,7 +1194,7 @@ RESET SESSION AUTHORIZATION;
 --
 REINDEX TABLE fantastic_index;
 SET enable_indexscan = off;
-CLUSTER fantastic_index USING fantastic_index_evil_immutable_idx;
+CLUSTER fantastic_index USING fantastic_index_evil_immutable_a_idx;
 RESET enable_indexscan;
 VACUUM FULL fantastic_index;
 ANALYZE fantastic_index;
