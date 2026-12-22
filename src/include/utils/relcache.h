@@ -59,6 +59,7 @@ extern List *RelationGetStatExtList(Relation relation);
 extern Oid	RelationGetPrimaryKeyIndex(Relation relation, bool deferrable_ok);
 extern Oid	RelationGetReplicaIndex(Relation relation);
 extern bool RelationHasIndexExpressions(Relation relation);
+extern Oid	RelationGetToastChunkIdType(Relation relation);
 extern List *RelationGetIndexExpressions(Relation relation,
 										 Provenances *provenances,
 										 ProvenanceIndex pidx);
