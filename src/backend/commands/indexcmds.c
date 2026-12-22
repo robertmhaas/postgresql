@@ -528,6 +528,20 @@ WaitForOlderSnapshots(TransactionId limitXmin, bool progress)
 		if (progress)
 			pgstat_progress_update_param(PROGRESS_WAITFOR_DONE, i + 1);
 	}
+
+	if (progress)
+	{
+		const int	index[] = {
+			PROGRESS_WAITFOR_TOTAL,
+			PROGRESS_WAITFOR_DONE,
+			PROGRESS_WAITFOR_CURRENT_PID
+		};
+		const int64 values[] = {
+			0, 0, 0
+		};
+
+		pgstat_progress_update_multi_param(3, index, values);
+	}
 }
 
 
@@ -3878,6 +3892,7 @@ ReindexRelationConcurrently(const ReindexStmt *stmt, Oid relationOid,
 	List	   *indexIds = NIL;
 	List	   *newIndexIds = NIL;
 	List	   *relationLocks = NIL;
+	List	   *phase1Rels = NIL;
 	List	   *lockTags = NIL;
 	ListCell   *lc,
 			   *lc2;
@@ -4003,6 +4018,10 @@ ReindexRelationConcurrently(const ReindexStmt *stmt, Oid relationOid,
 						indexIds = lappend(indexIds, idx);
 
 						MemoryContextSwitchTo(oldcontext);
+
+						/* Keep it opened until session locks are taken */
+						phase1Rels = lappend(phase1Rels, indexRelation);
+						continue;
 					}
 
 					index_close(indexRelation, NoLock);
@@ -4052,6 +4071,10 @@ ReindexRelationConcurrently(const ReindexStmt *stmt, Oid relationOid,
 							/* other fields set later */
 
 							MemoryContextSwitchTo(oldcontext);
+
+							/* Keep it opened until session locks are taken */
+							phase1Rels = lappend(phase1Rels, indexRelation);
+							continue;
 						}
 
 						index_close(indexRelation, NoLock);
@@ -4290,10 +4313,10 @@ ReindexRelationConcurrently(const ReindexStmt *stmt, Oid relationOid,
 		newIndexIds = lappend(newIndexIds, newidx);
 
 		/*
-		 * Save lockrelid to protect each relation from drop then close
-		 * relations. The lockrelid on parent relation is not taken here to
-		 * avoid multiple locks taken on the same relation, instead we rely on
-		 * parentRelationIds built earlier.
+		 * Save lockrelid to protect each relation from drop.  The lockrelid
+		 * on parent relation is not taken here to avoid multiple locks taken
+		 * on the same relation, instead we rely on parentRelationIds built
+		 * earlier.
 		 */
 		lockrelid = palloc_object(LockRelId);
 		*lockrelid = indexRel->rd_lockInfo.lockRelId;
@@ -4304,8 +4327,13 @@ ReindexRelationConcurrently(const ReindexStmt *stmt, Oid relationOid,
 
 		MemoryContextSwitchTo(oldcontext);
 
+		/*
+		 * Index expressions and predicates of the indexes processed in the
+		 * next iterations are evaluated in this loop, so keep the new index
+		 * opened until the session locks are taken.
+		 */
 		index_close(indexRel, NoLock);
-		index_close(newIndexRel, NoLock);
+		phase1Rels = lappend(phase1Rels, newIndexRel);
 
 		/* Roll back any GUC changes executed by index functions */
 		AtEOXact_GUC(false, save_nestlevel);
@@ -4367,6 +4395,10 @@ ReindexRelationConcurrently(const ReindexStmt *stmt, Oid relationOid,
 
 		LockRelationIdForSession(lockrelid, ShareUpdateExclusiveLock);
 	}
+
+	/* Session locks are taken, release the relations opened in phase 1 */
+	ReindexUnpinRelations(phase1Rels);
+	phase1Rels = NIL;
 
 	PopActiveSnapshot();
 	CommitTransactionCommand();

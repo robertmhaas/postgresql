@@ -4166,6 +4166,18 @@ create_grouping_paths(PlannerInfo *root,
 			flags |= GROUPING_CAN_USE_HASH;
 
 		/*
+		 * Check that the operators support sorting or hashing.  The parser
+		 * would have checked that individual grouping columns support at
+		 * least one, but it doesn't verify that they all support the same
+		 * method.
+		 */
+		if ((flags & (GROUPING_CAN_USE_SORT | GROUPING_CAN_USE_HASH)) == 0)
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("could not implement GROUP BY"),
+					 errdetail("Some of the datatypes only support hashing, while others only support sorting.")));
+
+		/*
 		 * Determine whether partial aggregation is possible.
 		 */
 		if (can_partial_agg(root))
@@ -5518,6 +5530,8 @@ create_final_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel,
 								 NULL,
 								 numDistinctRows));
 	}
+
+	/* Caller will complain if we made no paths */
 
 	return distinct_rel;
 }
@@ -7169,6 +7183,14 @@ plan_cluster_use_sort(Oid tableOid, Oid indexOid, Provenances *provenances)
 	glob = makeNode(PlannerGlobal);
 	glob->provenances = InitProvenances(provenances, 0);
 
+	/*
+	 * Initialize the strategies needed for the two non-partial scan paths we
+	 * compare below.  Index scans are enabled, as checked above.
+	 */
+	glob->default_pgs_mask = PGS_CONSIDER_NONPARTIAL | PGS_INDEXSCAN;
+	if (enable_seqscan)
+		glob->default_pgs_mask |= PGS_SEQSCAN;
+
 	root = makeNode(PlannerInfo);
 	root->parse = query;
 	root->glob = glob;
@@ -7247,7 +7269,9 @@ plan_cluster_use_sort(Oid tableOid, Oid indexOid, Provenances *provenances)
 									  ForwardScanDirection, false,
 									  NULL, 1.0, false);
 
-	return (seqScanAndSortPath.total_cost < indexScanPath->path.total_cost);
+	/* Compare disabled nodes first, so that enable_sort etc. are honored */
+	return compare_path_costs(&seqScanAndSortPath, &indexScanPath->path,
+							  TOTAL_COST) < 0;
 }
 
 /*
