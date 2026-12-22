@@ -2059,6 +2059,30 @@ CLOSE alice_held;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A parallel worker runs its part of a plan with the chain that the leader
+-- has: for a query on wonderful's view, and for a query that a function of
+-- wonderful's runs.
+--
+CREATE FUNCTION evil_parallel(int4) RETURNS int4
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT PARALLEL SAFE;
+ALTER FUNCTION evil_parallel(int4) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_parallel_view AS SELECT evil_parallel(a) AS a FROM t;
+CREATE FUNCTION wonderful_parallel() RETURNS SETOF int4 LANGUAGE plpgsql
+	AS 'BEGIN RETURN QUERY SELECT evil_parallel(a) FROM t; END';
+GRANT SELECT ON wonderful_parallel_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SET debug_parallel_query = on;
+EXPLAIN (COSTS OFF) SELECT * FROM wonderful_parallel_view;
+\set SHOW_CONTEXT always
+SELECT * FROM wonderful_parallel_view;
+SELECT wonderful_parallel();
+\set SHOW_CONTEXT errors
+RESET debug_parallel_query;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
