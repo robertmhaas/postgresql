@@ -77,6 +77,8 @@
 /* non-export function prototypes */
 static bool CompareOpclassOptions(const Datum *opts1, const Datum *opts2, int natts);
 static void CheckPredicate(Expr *predicate, Provenances *provenances);
+static Provenances *predicate_check_provenances(const IndexStmt *stmt,
+												Provenances *provenances);
 static void ComputeIndexAttrs(ParseState *pstate,
 							  IndexInfo *indexInfo,
 							  Oid *typeOids,
@@ -921,7 +923,8 @@ DefineIndex(ParseState *pstate,
 	 */
 	if (stmt->whereClause)
 		CheckPredicate((Expr *) stmt->whereClause,
-					   pstate->p_provenances);
+					   predicate_check_provenances(stmt,
+												   pstate->p_provenances));
 
 	/*
 	 * Parse AM-specific options, convert to text array form, validate.
@@ -1885,6 +1888,28 @@ CheckPredicate(Expr *predicate, Provenances *provenances)
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 				 errmsg("functions in index predicate must be marked IMMUTABLE")));
+}
+
+/*
+ * Get the provenances to check an index statement's predicate with.
+ *
+ * The predicate's provenance indexes refer to the statement's
+ * whereProvenances.  When the predicate was copied from another index, those
+ * are rooted at that index, so we continue the chain with 'provenances',
+ * which say what led to this statement.
+ */
+static Provenances *
+predicate_check_provenances(const IndexStmt *stmt, Provenances *provenances)
+{
+	Provenances *kept = stmt->whereProvenances;
+
+	if (kept == NULL)
+		return provenances;
+	if (kept->parent != NULL ||
+		ProvenanceKindCanEndChain(kept->entries[0].prov_kind))
+		return kept;
+
+	return InitProvenancesFromCache(kept, provenances, 0);
 }
 
 /*

@@ -3171,6 +3171,20 @@ pg_get_expr_ext(PG_FUNCTION_ARGS)
 		PG_RETURN_NULL();
 }
 
+/*
+ * Internal version of pg_get_expr, for C callers that can say what led to
+ * the call.  Returns NULL if the relation no longer exists.
+ */
+char *
+pg_get_expr_string(text *expr, Oid relid, Provenances *provenances)
+{
+	text	   *result;
+
+	result = pg_get_expr_worker(expr, relid, PRETTYFLAG_INDENT, provenances);
+
+	return result ? text_to_cstring(result) : NULL;
+}
+
 static text *
 pg_get_expr_worker(text *expr, Oid relid, int prettyFlags,
 				   Provenances *provenances)

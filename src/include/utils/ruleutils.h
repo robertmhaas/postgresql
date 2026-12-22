@@ -32,6 +32,8 @@ extern char *pg_get_indexdef_columns_extended(Oid indexrelid,
 											  Provenances *provenances);
 extern char *pg_get_querydef(Query *query, bool pretty,
 							 Provenances *provenances);
+extern char *pg_get_expr_string(text *expr, Oid relid,
+								Provenances *provenances);
 
 extern char *pg_get_partkeydef_columns(Oid relid, bool pretty,
 									   Provenances *provenances);

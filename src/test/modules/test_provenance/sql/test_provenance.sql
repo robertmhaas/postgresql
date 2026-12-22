@@ -2363,6 +2363,27 @@ RESET enable_partitionwise_aggregate;
 RESET SESSION AUTHORIZATION;
 
 --
+-- Attaching a partition makes the parent's indexes on the new partition and
+-- compares the two tables' CHECK constraints as text.  A constant call in
+-- fantastic's index predicate is evaluated, and a constant of evil's type in
+-- fantastic's constraints written out, on account of the predicate and the
+-- constraints, not as though the superuser who attaches the partition had
+-- written them.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_attached (a int4, v evil_int,
+	CONSTRAINT fantastic_attached_check CHECK (v <> '7'::evil_int))
+	PARTITION BY LIST (a);
+CREATE INDEX fantastic_attached_idx ON fantastic_attached (a)
+	WHERE a < evil_immutable(5);
+CREATE TABLE fantastic_attached1 (a int4, v evil_int,
+	CONSTRAINT fantastic_attached_check CHECK (v <> '7'::evil_int));
+RESET SESSION AUTHORIZATION;
+
+ALTER TABLE fantastic_attached ATTACH PARTITION fantastic_attached1
+	FOR VALUES IN (1);
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

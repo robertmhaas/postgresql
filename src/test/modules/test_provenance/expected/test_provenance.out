@@ -3717,6 +3717,38 @@ NOTICE:  evil_transition: function wonderful_two_step_sum(integer) (role: regres
 RESET enable_partitionwise_aggregate;
 RESET SESSION AUTHORIZATION;
 --
+-- Attaching a partition makes the parent's indexes on the new partition and
+-- compares the two tables' CHECK constraints as text.  A constant call in
+-- fantastic's index predicate is evaluated, and a constant of evil's type in
+-- fantastic's constraints written out, on account of the predicate and the
+-- constraints, not as though the superuser who attaches the partition had
+-- written them.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_attached (a int4, v evil_int,
+	CONSTRAINT fantastic_attached_check CHECK (v <> '7'::evil_int))
+	PARTITION BY LIST (a);
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  CONSTRAINT fantastic_attached_check CHECK (v <> '7'::evil_i...
+                                                         ^
+CREATE INDEX fantastic_attached_idx ON fantastic_attached (a)
+	WHERE a < evil_immutable(5);
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+CREATE TABLE fantastic_attached1 (a int4, v evil_int,
+	CONSTRAINT fantastic_attached_check CHECK (v <> '7'::evil_int));
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 2:  CONSTRAINT fantastic_attached_check CHECK (v <> '7'::evil_i...
+                                                         ^
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_attached ATTACH PARTITION fantastic_attached1
+	FOR VALUES IN (1);
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_attached_check on table fantastic_attached (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- constraint fantastic_attached_check on table fantastic_attached1 (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index predicate of fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_attached1_a_idx (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index predicate of prov.fantastic_attached_idx (role: regress_fantastic) <- session (bootstrap superuser)
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3854,7 +3886,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 272 other objects
+NOTICE:  drop cascades to 273 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3955,6 +3987,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 172 other objects (see server log for list)
+and 173 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

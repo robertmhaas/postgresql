@@ -409,7 +409,9 @@ static List *MergeCheckConstraint(List *constraints, const char *name, Node *exp
 static void MergeChildAttribute(List *inh_columns, int exist_attno, int newcol_attno, const ColumnDef *newdef);
 static ColumnDef *MergeInheritedAttribute(List *inh_columns, int exist_attno, const ColumnDef *newdef);
 static void MergeAttributesIntoExisting(Relation child_rel, Relation parent_rel, bool ispartition);
-static void MergeConstraintsIntoExisting(Relation child_rel, Relation parent_rel);
+static void MergeConstraintsIntoExisting(Relation child_rel,
+										 Relation parent_rel,
+										 Provenances *provenances);
 static void StoreCatalogInheritance(Oid relationId, List *supers,
 									bool child_is_partition);
 static void StoreCatalogInheritance1(Oid relationId, Oid parentOid,
@@ -772,7 +774,9 @@ static void ATExecEnableDisableTrigger(Relation rel, const char *trigname,
 static void ATExecEnableDisableRule(Relation rel, const char *rulename,
 									char fires_when, LOCKMODE lockmode);
 static void ATPrepChangeInherit(Relation child_rel);
-static ObjectAddress ATExecAddInherit(Relation child_rel, RangeVar *parent, LOCKMODE lockmode);
+static ObjectAddress ATExecAddInherit(Relation child_rel, RangeVar *parent,
+									  LOCKMODE lockmode,
+									  Provenances *provenances);
 static ObjectAddress ATExecDropInherit(Relation rel, RangeVar *parent, LOCKMODE lockmode);
 static void drop_parent_dependency(Oid relid, Oid refclassid, Oid refobjid,
 								   DependencyType deptype);
@@ -798,7 +802,8 @@ static PartitionSpec *transformPartitionSpec(Relation rel,
 static void ComputePartitionAttrs(ParseState *pstate, Relation rel, List *partParams, AttrNumber *partattrs,
 								  List **partexprs, Oid *partopclass, Oid *partcollation,
 								  PartitionStrategy strategy);
-static void CreateInheritance(Relation child_rel, Relation parent_rel, bool ispartition);
+static void CreateInheritance(Relation child_rel, Relation parent_rel,
+							  bool ispartition, Provenances *provenances);
 static void RemoveInheritance(Relation child_rel, Relation parent_rel,
 							  bool expect_detached);
 static ObjectAddress ATExecAttachPartition(List **wqueue, Relation rel,
@@ -5816,7 +5821,8 @@ ATExecCmd(List **wqueue, AlteredTableInfo *tab,
 			break;
 
 		case AT_AddInherit:
-			address = ATExecAddInherit(rel, (RangeVar *) cmd->def, lockmode);
+			address = ATExecAddInherit(rel, (RangeVar *) cmd->def, lockmode,
+									   provenances);
 			break;
 		case AT_DropInherit:
 			address = ATExecDropInherit(rel, (RangeVar *) cmd->def, lockmode);
@@ -17881,7 +17887,8 @@ ATPrepChangeInherit(Relation child_rel)
  * Return the address of the new parent relation.
  */
 static ObjectAddress
-ATExecAddInherit(Relation child_rel, RangeVar *parent, LOCKMODE lockmode)
+ATExecAddInherit(Relation child_rel, RangeVar *parent, LOCKMODE lockmode,
+				 Provenances *provenances)
 {
 	Relation	parent_rel;
 	List	   *children;
@@ -17973,7 +17980,7 @@ ATExecAddInherit(Relation child_rel, RangeVar *parent, LOCKMODE lockmode)
 				 errdetail("ROW triggers with transition tables are not supported in inheritance hierarchies.")));
 
 	/* OK to create inheritance */
-	CreateInheritance(child_rel, parent_rel, false);
+	CreateInheritance(child_rel, parent_rel, false, provenances);
 
 	ObjectAddressSet(address, RelationRelationId,
 					 RelationGetRelid(parent_rel));
@@ -17995,7 +18002,8 @@ ATExecAddInherit(Relation child_rel, RangeVar *parent, LOCKMODE lockmode)
  * Common to ATExecAddInherit() and ATExecAttachPartition().
  */
 static void
-CreateInheritance(Relation child_rel, Relation parent_rel, bool ispartition)
+CreateInheritance(Relation child_rel, Relation parent_rel, bool ispartition,
+				  Provenances *provenances)
 {
 	Relation	catalogRelation;
 	SysScanDesc scan;
@@ -18043,7 +18051,7 @@ CreateInheritance(Relation child_rel, Relation parent_rel, bool ispartition)
 	MergeAttributesIntoExisting(child_rel, parent_rel, ispartition);
 
 	/* Match up the constraints and bump coninhcount as needed */
-	MergeConstraintsIntoExisting(child_rel, parent_rel);
+	MergeConstraintsIntoExisting(child_rel, parent_rel, provenances);
 
 	/*
 	 * OK, it looks valid.  Make the catalog entries that show inheritance.
@@ -18062,23 +18070,32 @@ CreateInheritance(Relation child_rel, Relation parent_rel, bool ispartition)
 /*
  * Obtain the source-text form of the constraint expression for a check
  * constraint, given its pg_constraint tuple
+ *
+ * A constant in the expression is converted to text on account of the
+ * constraint, which we add to what 'provenances' says led here.
  */
 static char *
-decompile_conbin(HeapTuple contup, TupleDesc tupdesc)
+decompile_conbin(HeapTuple contup, TupleDesc tupdesc, Provenances *provenances)
 {
 	Form_pg_constraint con;
 	bool		isnull;
 	Datum		attr;
-	Datum		expr;
+	char	   *expr;
+	ProvenanceIndex pidx;
 
 	con = (Form_pg_constraint) GETSTRUCT(contup);
 	attr = heap_getattr(contup, Anum_pg_constraint_conbin, tupdesc, &isnull);
 	if (isnull)
 		elog(ERROR, "null conbin for constraint %u", con->oid);
 
-	expr = DirectFunctionCall2(pg_get_expr, attr,
-							   ObjectIdGetDatum(con->conrelid));
-	return TextDatumGetCString(expr);
+	pidx = ProvenanceForConstraint(provenances, con->oid,
+								   get_rel_owner(con->conrelid), 0);
+	expr = pg_get_expr_string(DatumGetTextPP(attr), con->conrelid,
+							  InitProvenances(provenances, pidx));
+	if (expr == NULL)
+		elog(ERROR, "could not deparse constraint %u", con->oid);
+
+	return expr;
 }
 
 /*
@@ -18092,15 +18109,16 @@ decompile_conbin(HeapTuple contup, TupleDesc tupdesc)
  * with differing enforceability are allowed.
  */
 static bool
-constraints_equivalent(HeapTuple a, HeapTuple b, TupleDesc tupleDesc)
+constraints_equivalent(HeapTuple a, HeapTuple b, TupleDesc tupleDesc,
+					   Provenances *provenances)
 {
 	Form_pg_constraint acon = (Form_pg_constraint) GETSTRUCT(a);
 	Form_pg_constraint bcon = (Form_pg_constraint) GETSTRUCT(b);
 
 	if (acon->condeferrable != bcon->condeferrable ||
 		acon->condeferred != bcon->condeferred ||
-		strcmp(decompile_conbin(a, tupleDesc),
-			   decompile_conbin(b, tupleDesc)) != 0)
+		strcmp(decompile_conbin(a, tupleDesc, provenances),
+			   decompile_conbin(b, tupleDesc, provenances)) != 0)
 		return false;
 	else
 		return true;
@@ -18259,7 +18277,8 @@ MergeAttributesIntoExisting(Relation child_rel, Relation parent_rel, bool ispart
  * XXX See MergeWithExistingConstraint too if you change this code.
  */
 static void
-MergeConstraintsIntoExisting(Relation child_rel, Relation parent_rel)
+MergeConstraintsIntoExisting(Relation child_rel, Relation parent_rel,
+							 Provenances *provenances)
 {
 	Relation	constraintrel;
 	SysScanDesc parent_scan;
@@ -18348,7 +18367,9 @@ MergeConstraintsIntoExisting(Relation child_rel, Relation parent_rel)
 			}
 
 			if (child_con->contype == CONSTRAINT_CHECK &&
-				!constraints_equivalent(parent_tuple, child_tuple, RelationGetDescr(constraintrel)))
+				!constraints_equivalent(parent_tuple, child_tuple,
+										RelationGetDescr(constraintrel),
+										provenances))
 				ereport(ERROR,
 						(errcode(ERRCODE_DATATYPE_MISMATCH),
 						 errmsg("child table \"%s\" has different definition for check constraint \"%s\"",
@@ -20917,7 +20938,7 @@ attachPartitionTable(List **wqueue, Relation rel, Relation attachrel,
 	 * Create an inheritance; the relevant checks are performed inside the
 	 * function.
 	 */
-	CreateInheritance(attachrel, rel, true);
+	CreateInheritance(attachrel, rel, true, provenances);
 
 	/* Update the pg_class entry. */
 	StorePartitionBound(attachrel, rel, bound);
