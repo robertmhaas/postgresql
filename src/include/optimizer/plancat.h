@@ -86,6 +86,10 @@ extern Selectivity function_selectivity(PlannerInfo *root,
 										SpecialJoinInfo *sjinfo,
 										ProvenanceIndex pidx);
 
+extern void add_function_cost_extended(PlannerInfo *root,
+									   Provenances *provenances,
+									   Oid funcid, Node *node,
+									   QualCost *cost);
 extern void add_function_cost(PlannerInfo *root, Oid funcid, Node *node,
 							  QualCost *cost);
 

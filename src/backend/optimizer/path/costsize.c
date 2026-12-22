@@ -170,6 +170,7 @@ bool		enable_async_merge_append = true;
 typedef struct
 {
 	PlannerInfo *root;
+	Provenances *provenances;	/* what the nodes' indexes refer to */
 	QualCost	total;
 } cost_qual_eval_context;
 
@@ -4792,9 +4793,9 @@ cost_subplan(PlannerInfo *root, SubPlan *subplan, Plan *plan)
 	 * Besides, an initplan will by definition not consult anything from the
 	 * parent plan.
 	 */
-	cost_qual_eval(&sp_cost,
-				   make_ands_implicit((Expr *) subplan->testexpr),
-				   NULL);
+	cost_qual_eval_extended(&sp_cost,
+							make_ands_implicit((Expr *) subplan->testexpr),
+							NULL, root->glob->provenances);
 
 	if (subplan->useHashTable)
 	{
@@ -4998,10 +4999,24 @@ cost_rescan(PlannerInfo *root, Path *path,
 void
 cost_qual_eval(QualCost *cost, List *quals, PlannerInfo *root)
 {
+	cost_qual_eval_extended(cost, quals, root,
+							root ? root->glob->provenances : NULL);
+}
+
+/*
+ * cost_qual_eval_extended
+ *		As above, for a caller that passes no root but still has the
+ *		provenances that the quals refer to.
+ */
+void
+cost_qual_eval_extended(QualCost *cost, List *quals, PlannerInfo *root,
+						Provenances *provenances)
+{
 	cost_qual_eval_context context;
 	ListCell   *l;
 
 	context.root = root;
+	context.provenances = provenances;
 	context.total.startup = 0;
 	context.total.per_tuple = 0;
 
@@ -5027,6 +5042,7 @@ cost_qual_eval_node(QualCost *cost, Node *qual, PlannerInfo *root)
 	cost_qual_eval_context context;
 
 	context.root = root;
+	context.provenances = root ? root->glob->provenances : NULL;
 	context.total.startup = 0;
 	context.total.per_tuple = 0;
 
@@ -5056,6 +5072,7 @@ cost_qual_eval_walker(Node *node, cost_qual_eval_context *context)
 			cost_qual_eval_context locContext;
 
 			locContext.root = context->root;
+			locContext.provenances = context->provenances;
 			locContext.total.startup = 0;
 			locContext.total.per_tuple = 0;
 
@@ -5110,8 +5127,9 @@ cost_qual_eval_walker(Node *node, cost_qual_eval_context *context)
 	 */
 	if (IsA(node, FuncExpr))
 	{
-		add_function_cost(context->root, ((FuncExpr *) node)->funcid, node,
-						  &context->total);
+		add_function_cost_extended(context->root, context->provenances,
+								   ((FuncExpr *) node)->funcid, node,
+								   &context->total);
 	}
 	else if (IsA(node, OpExpr) ||
 			 IsA(node, DistinctExpr) ||
@@ -5119,8 +5137,9 @@ cost_qual_eval_walker(Node *node, cost_qual_eval_context *context)
 	{
 		/* rely on struct equivalence to treat these all alike */
 		set_opfuncid((OpExpr *) node);
-		add_function_cost(context->root, ((OpExpr *) node)->opfuncid, node,
-						  &context->total);
+		add_function_cost_extended(context->root, context->provenances,
+								   ((OpExpr *) node)->opfuncid, node,
+								   &context->total);
 	}
 	else if (IsA(node, ScalarArrayOpExpr))
 	{
@@ -5132,15 +5151,16 @@ cost_qual_eval_walker(Node *node, cost_qual_eval_context *context)
 
 		set_sa_opfuncid(saop);
 		sacosts.startup = sacosts.per_tuple = 0;
-		add_function_cost(context->root, saop->opfuncid, NULL,
-						  &sacosts);
+		add_function_cost_extended(context->root, context->provenances,
+								   saop->opfuncid, NULL, &sacosts);
 
 		if (OidIsValid(saop->hashfuncid))
 		{
 			/* Handle costs for hashed ScalarArrayOpExpr */
 			hcosts.startup = hcosts.per_tuple = 0;
 
-			add_function_cost(context->root, saop->hashfuncid, NULL, &hcosts);
+			add_function_cost_extended(context->root, context->provenances,
+									   saop->hashfuncid, NULL, &hcosts);
 			context->total.startup += sacosts.startup + hcosts.startup;
 
 			/* Estimate the cost of building the hashtable. */
@@ -5221,24 +5241,27 @@ cost_qual_eval_walker(Node *node, cost_qual_eval_context *context)
 		/* check the result type's input function */
 		getTypeInputInfo(iocoerce->resulttype,
 						 &iofunc, &typioparam);
-		add_function_cost(context->root, iofunc, NULL,
-						  &context->total);
+		add_function_cost_extended(context->root, context->provenances,
+								   iofunc, NULL, &context->total);
 		/* check the input type's output function */
 		getTypeOutputInfo(exprType((Node *) iocoerce->arg),
 						  &iofunc, &typisvarlena);
-		add_function_cost(context->root, iofunc, NULL,
-						  &context->total);
+		add_function_cost_extended(context->root, context->provenances,
+								   iofunc, NULL, &context->total);
 	}
 	else if (IsA(node, ArrayCoerceExpr))
 	{
 		ArrayCoerceExpr *acoerce = (ArrayCoerceExpr *) node;
-		QualCost	perelemcost;
+		cost_qual_eval_context elemContext;
 
-		cost_qual_eval_node(&perelemcost, (Node *) acoerce->elemexpr,
-							context->root);
-		context->total.startup += perelemcost.startup;
-		if (perelemcost.per_tuple > 0)
-			context->total.per_tuple += perelemcost.per_tuple *
+		elemContext.root = context->root;
+		elemContext.provenances = context->provenances;
+		elemContext.total.startup = 0;
+		elemContext.total.per_tuple = 0;
+		cost_qual_eval_walker((Node *) acoerce->elemexpr, &elemContext);
+		context->total.startup += elemContext.total.startup;
+		if (elemContext.total.per_tuple > 0)
+			context->total.per_tuple += elemContext.total.per_tuple *
 				estimate_array_length(context->root, (Node *) acoerce->arg);
 	}
 	else if (IsA(node, RowCompareExpr))
@@ -5251,8 +5274,9 @@ cost_qual_eval_walker(Node *node, cost_qual_eval_context *context)
 		{
 			Oid			opid = lfirst_oid(lc);
 
-			add_function_cost(context->root, get_opcode(opid), NULL,
-							  &context->total);
+			add_function_cost_extended(context->root, context->provenances,
+									   get_opcode(opid), NULL,
+									   &context->total);
 		}
 	}
 	else if (IsA(node, MinMaxExpr) ||

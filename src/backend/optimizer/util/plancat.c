@@ -2713,6 +2713,21 @@ void
 add_function_cost(PlannerInfo *root, Oid funcid, Node *node,
 				  QualCost *cost)
 {
+	add_function_cost_extended(root,
+							   root ? root->glob->provenances : NULL,
+							   funcid, node, cost);
+}
+
+/*
+ * add_function_cost_extended
+ *
+ * As add_function_cost, for a caller that may have no root to pass but still
+ * has the provenances that 'node' refers to.
+ */
+void
+add_function_cost_extended(PlannerInfo *root, Provenances *provenances,
+						   Oid funcid, Node *node, QualCost *cost)
+{
 	HeapTuple	proctup;
 	Form_pg_proc procform;
 
@@ -2725,11 +2740,7 @@ add_function_cost(PlannerInfo *root, Oid funcid, Node *node,
 	{
 		SupportRequestCost req;
 		SupportRequestCost *sresult;
-		Provenances *provenances = NULL;
 		ProvenanceIndex pidx;
-
-		if (root != NULL)
-			provenances = root->glob->provenances;
 
 		req.type = T_SupportRequestCost;
 		req.root = root;
