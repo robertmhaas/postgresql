@@ -1921,8 +1921,12 @@ ExecPartitionCheck(ResultRelInfo *resultRelInfo, TupleTableSlot *slot,
 		 * query-lifespan context.
 		 */
 		MemoryContext oldcxt = MemoryContextSwitchTo(estate->es_query_cxt);
-		List	   *qual = RelationGetPartitionQual(resultRelInfo->ri_RelationDesc,
-													estate->es_provenances);
+		Relation	rel = resultRelInfo->ri_RelationDesc;
+		ProvenanceIndex pidx;
+		List	   *qual;
+
+		pidx = ExecGetResultRelProvenance(resultRelInfo, estate);
+		qual = RelationGetPartitionQual(rel, estate->es_provenances, pidx);
 
 		resultRelInfo->ri_PartitionCheckExpr = ExecPrepareCheck(qual, estate);
 		MemoryContextSwitchTo(oldcxt);

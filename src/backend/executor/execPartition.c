@@ -174,6 +174,7 @@ static PartitionDispatch ExecInitPartitionDispatchInfo(EState *estate,
 static void FormPartitionKeyDatum(PartitionDispatch pd,
 								  TupleTableSlot *slot,
 								  EState *estate,
+								  ResultRelInfo *rootResultRelInfo,
 								  Datum *values,
 								  bool *isnull);
 static int	get_partition_for_tuple(PartitionDispatch pd, const Datum *values,
@@ -316,7 +317,8 @@ ExecFindPartition(ModifyTableState *mtstate,
 		 * So update ecxt_scantuple accordingly.
 		 */
 		ecxt->ecxt_scantuple = slot;
-		FormPartitionKeyDatum(dispatch, slot, estate, values, isnull);
+		FormPartitionKeyDatum(dispatch, slot, estate, rootResultRelInfo,
+							  values, isnull);
 
 		/*
 		 * If this partitioned table has no partitions or no partition for
@@ -1475,6 +1477,8 @@ ExecCleanupTupleRouting(ModifyTableState *mtstate,
  *	slot			Heap tuple from which to extract partition key
  *	estate			executor state for evaluating any partition key
  *					expressions (must be non-NULL)
+ *	rootResultRelInfo	the table that the tuple is being routed from, as
+ *					the query named it
  *	values			Array of partition key Datums (output area)
  *	isnull			Array of is-null indicators (output area)
  *
@@ -1486,6 +1490,7 @@ static void
 FormPartitionKeyDatum(PartitionDispatch pd,
 					  TupleTableSlot *slot,
 					  EState *estate,
+					  ResultRelInfo *rootResultRelInfo,
 					  Datum *values,
 					  bool *isnull)
 {
@@ -1494,23 +1499,35 @@ FormPartitionKeyDatum(PartitionDispatch pd,
 
 	if (pd->key->partexprs != NIL && pd->keystate == NIL)
 	{
+		Provenances *kept = pd->key->partexprs_provenances;
+		Provenances *provenances = estate->es_provenances;
+
 		/* Check caller has set up context correctly */
 		Assert(estate != NULL &&
 			   GetPerTupleExprContext(estate)->ecxt_scantuple == slot);
 
 		/*
-		 * PROVENANCE-TODO: Once we have provenance indexes, we will need to
-		 * make a copy of pd->key->partexprs_provenances here with the indexes
-		 * offset by the return value of AppendProvenances.  (Be careful about
-		 * which memory context to use. Alternatively, should we have a
-		 * version of ExecPrepareExprList that can handle this for us?)
+		 * First time through, set up expression evaluation state.
+		 *
+		 * The expressions' provenance indexes refer to the partition key's
+		 * own provenances, whose chains end at the partition key.  For this
+		 * use, make provenances with the same entries at the same indexes,
+		 * and continue the chains with what brought the table into the query.
 		 */
-		if (pd->key->partexprs_provenances != NULL)
-			AppendProvenances(estate->es_provenances,
-							  pd->key->partexprs_provenances, 0);
+		if (kept != NULL)
+		{
+			MemoryContext oldcxt = MemoryContextSwitchTo(estate->es_query_cxt);
+			ProvenanceIndex pidx;
 
-		/* First time through, set up expression evaluation state */
-		pd->keystate = ExecPrepareExprList(pd->key->partexprs, estate);
+			pidx = ExecGetResultRelProvenance(rootResultRelInfo, estate);
+			provenances = InitProvenancesFromCache(kept,
+												   estate->es_provenances,
+												   pidx);
+			MemoryContextSwitchTo(oldcxt);
+		}
+		pd->keystate = ExecPrepareExprListWithProvenances(pd->key->partexprs,
+														  estate,
+														  provenances);
 	}
 
 	partexpr_item = list_head(pd->keystate);

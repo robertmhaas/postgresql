@@ -982,6 +982,36 @@ DEALLOCATE wonderful_stmt;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A function in a partition key expression is called to route a row, to
+-- check a row put directly into a partition, and to plan a scan.  Its chain
+-- is the partition key, on top of what brought the table into the query.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_parted (a int4, b int4)
+	PARTITION BY RANGE (evil_immutable(a));
+CREATE TABLE fantastic_part1 PARTITION OF fantastic_parted
+	FOR VALUES FROM (0) TO (10);
+CREATE TABLE fantastic_part2 PARTITION OF fantastic_parted
+	FOR VALUES FROM (10) TO (20);
+GRANT ALL ON fantastic_parted, fantastic_part1 TO regress_alice;
+GRANT ALL ON fantastic_parted, fantastic_part1 TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_parted_view AS SELECT a, b FROM fantastic_parted;
+CREATE VIEW wonderful_part1_view AS SELECT a, b FROM fantastic_part1;
+GRANT ALL ON wonderful_parted_view, wonderful_part1_view TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_parted VALUES (1, 1);
+INSERT INTO wonderful_parted_view VALUES (3, 3);
+INSERT INTO fantastic_part1 VALUES (2, 2);
+INSERT INTO wonderful_part1_view VALUES (4, 4);
+SELECT a FROM wonderful_part1_view WHERE b = 4;
+UPDATE fantastic_parted SET a = a + 10 WHERE b = 1;
+SELECT * FROM fantastic_parted WHERE evil_immutable(a) = 2;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

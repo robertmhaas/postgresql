@@ -21102,7 +21102,7 @@ ATExecAttachPartition(List **wqueue, Relation rel, PartitionCmd *cmd,
 
 	partConstraint =
 		list_concat_copy(partBoundConstraint,
-						 RelationGetPartitionQual(rel, provenances));
+						 RelationGetPartitionQual(rel, provenances, 0));
 
 	/* Skip validation if there are no constraints to validate. */
 	if (partConstraint)

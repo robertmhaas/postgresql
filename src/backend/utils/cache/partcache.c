@@ -36,7 +36,8 @@
 
 
 static void RelationBuildPartitionKey(Relation relation);
-static List *generate_partition_qual(Relation rel, Provenances *provenances);
+static List *generate_partition_qual(Relation rel, Provenances *provenances,
+									 ProvenanceIndex pidx);
 
 /*
  * RelationGetPartitionKey -- get partition key, if relation is partitioned
@@ -279,16 +280,19 @@ RelationBuildPartitionKey(Relation relation)
  * Returns a list of partition quals
  *
  * Any provenances needed for the generated qual will be added to the given
- * provenances object.
+ * provenances object.  Their chains end at the partition key that gives rise
+ * to the qual, and continue at "pidx" in that object, which says what led to
+ * this use of the qual.
  */
 List *
-RelationGetPartitionQual(Relation rel, Provenances *provenances)
+RelationGetPartitionQual(Relation rel, Provenances *provenances,
+						 ProvenanceIndex pidx)
 {
 	/* Quick exit */
 	if (!rel->rd_rel->relispartition)
 		return NIL;
 
-	return generate_partition_qual(rel, provenances);
+	return generate_partition_qual(rel, provenances, pidx);
 }
 
 /*
@@ -315,7 +319,7 @@ get_partition_qual_relid(Oid relid)
 		List	   *and_args;
 		Provenances *provenances = InitProvenancesForPartitionKeyCache(rel);
 
-		and_args = generate_partition_qual(rel, provenances);
+		and_args = generate_partition_qual(rel, provenances, 0);
 
 		/* Convert implicit-AND list format to boolean expression */
 		if (and_args == NIL)
@@ -343,10 +347,11 @@ get_partition_qual_relid(Oid relid)
  * into long-lived cache contexts, especially if we fail partway through.
  *
  * Any provenances needed for the generated qual will be added to the given
- * provenances object.
+ * provenances object, as for RelationGetPartitionQual.
  */
 static List *
-generate_partition_qual(Relation rel, Provenances *provenances)
+generate_partition_qual(Relation rel, Provenances *provenances,
+						ProvenanceIndex pidx)
 {
 	HeapTuple	tuple;
 	MemoryContext oldcxt;
@@ -370,7 +375,7 @@ generate_partition_qual(Relation rel, Provenances *provenances)
 		if (rel->rd_partcheck_provenances != NULL)
 		{
 			poffset = AppendProvenances(provenances,
-										rel->rd_partcheck_provenances, 0);
+										rel->rd_partcheck_provenances, pidx);
 			OffsetProvenances((Node *) partcheck, poffset);
 		}
 
@@ -417,7 +422,7 @@ generate_partition_qual(Relation rel, Provenances *provenances)
 	/* Add the parent's quals and provenances to the list (if any) */
 	if (parent->rd_rel->relispartition)
 	{
-		result = list_concat(generate_partition_qual(parent, my_provenances),
+		result = list_concat(generate_partition_qual(parent, my_provenances, 0),
 							 my_qual);
 	}
 	else
@@ -466,7 +471,7 @@ generate_partition_qual(Relation rel, Provenances *provenances)
 	relation_close(parent, NoLock);
 
 	/* Adjust for caller's provenances in the returned copy. */
-	poffset = AppendProvenances(provenances, my_provenances, 0);
+	poffset = AppendProvenances(provenances, my_provenances, pidx);
 	OffsetProvenances((Node *) result, poffset);
 
 	/* Return the working copy to the caller */

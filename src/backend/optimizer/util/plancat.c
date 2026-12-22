@@ -3181,8 +3181,8 @@ set_baserel_partition_constraint(PlannerInfo *root, Relation relation,
 	 * implicit-AND format, we'd have to explicitly convert it to explicit-AND
 	 * format and back again.
 	 */
-	partconstr = RelationGetPartitionQual(relation,
-										  root->glob->provenances);
+	partconstr = RelationGetPartitionQual(relation, root->glob->provenances,
+										  planner_rt_fetch(rel->relid, root)->pidx);
 	if (partconstr)
 	{
 		partconstr = (List *)
