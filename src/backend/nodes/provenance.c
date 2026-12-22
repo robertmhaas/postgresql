@@ -1087,6 +1087,28 @@ ProvenanceForTransformFunction(Provenances *provenances, Oid typid,
 }
 
 /*
+ * Get the provenance index for values read from a relation's column.
+ *
+ * Such a value has its type because the relation declares it.  With no
+ * relation, the result is 'pidx'.
+ */
+ProvenanceIndex
+ProvenanceForRelationColumn(Provenances *provenances, Oid relid,
+							ProvenanceIndex pidx)
+{
+	Oid			owner;
+
+	if (provenances == NULL || !OidIsValid(relid))
+		return pidx;
+
+	owner = get_rel_owner(relid);
+	if (!OidIsValid(owner))
+		return pidx;
+
+	return ProvenanceForColumn(provenances, relid, owner, pidx);
+}
+
+/*
  * Get the provenance index for a call to a type's output function.
  *
  * 'pidx' says why the value is being converted.  The function is called

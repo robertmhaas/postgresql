@@ -561,7 +561,8 @@ ExplainOnePlan(PlannedStmt *plannedstmt, IntoClause *into, ExplainState *es,
 										 plannedstmt->provenances);
 	else if (es->serialize != EXPLAIN_SERIALIZE_NONE)
 		dest = CreateExplainSerializeDestReceiver(es,
-												  plannedstmt->provenances);
+												  plannedstmt->provenances,
+												  plannedstmt->planTree->targetlist);
 	else
 		dest = None_Receiver;
 

@@ -510,9 +510,7 @@ RESET SESSION AUTHORIZATION;
 --
 -- The last three statements call the output function to send a value to the
 -- client: as a query result, for COPY, and for EXPLAIN's SERIALIZE option.
---
--- PROVENANCE-TODO: those chains say that the statement asked for output, but
--- not how the column came to have that type.
+-- Those chains name the table too, since the result column is its column.
 --
 CREATE TYPE evil_int;
 CREATE FUNCTION evil_int_in(cstring) RETURNS evil_int
@@ -2547,6 +2545,7 @@ REVOKE pg_create_subscription FROM regress_fantastic;
 -- the value is named for an array's elements too, and comes after the table
 -- whose column the value is assigned to.  Once the conversion is stored in a
 -- view, the rule is the reason for the call, and the table is not named.
+-- A result column that is a view's column names the view.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_source (v evil_int, a evil_int[]);
@@ -2558,12 +2557,15 @@ CREATE TABLE wonderful_texts (t text);
 GRANT ALL ON wonderful_texts TO PUBLIC;
 CREATE VIEW wonderful_converted AS SELECT v::text FROM fantastic_source;
 GRANT SELECT ON wonderful_converted TO PUBLIC;
+CREATE VIEW wonderful_passed AS SELECT v FROM fantastic_source;
+GRANT SELECT ON wonderful_passed TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT v::text FROM fantastic_source;
 SELECT a::text[] FROM fantastic_source;
 INSERT INTO wonderful_texts SELECT v FROM fantastic_source;
 SELECT * FROM wonderful_converted;
+SELECT v FROM wonderful_passed;
 RESET SESSION AUTHORIZATION;
 
 --

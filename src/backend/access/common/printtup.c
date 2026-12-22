@@ -18,6 +18,8 @@
 #include "access/printtup.h"
 #include "libpq/pqformat.h"
 #include "libpq/protocol.h"
+#include "nodes/provenance.h"
+#include "parser/parsetree.h"
 #include "tcop/pquery.h"
 #include "utils/lsyscache.h"
 #include "utils/memdebug.h"
@@ -119,8 +121,7 @@ SetRemoteDestReceiverParams(DestReceiver *self, Portal portal)
 	 * something to send: a procedure that ends the transaction takes the
 	 * portal's plan away.
 	 *
-	 * PROVENANCE-TODO: That says nothing of how a column came to have its
-	 * type.  And with no portal, we have nothing to start from.
+	 * PROVENANCE-TODO: With no portal, we have nothing to start from.
 	 */
 	foreach_node(PlannedStmt, stmt, portal->stmts)
 	{
@@ -268,12 +269,32 @@ SendRowDescriptionMessage(StringInfo buf, TupleDesc typeinfo,
 }
 
 /*
+ * Get the provenance index for sending one of a statement's result columns.
+ *
+ * 'targetlist' is the statement's target list, if it has one, and 'resno'
+ * the column's number in it.  The parser has recorded there which relation's
+ * column a result column is, if it is one.
+ */
+ProvenanceIndex
+ProvenanceForResultColumn(Provenances *provenances, List *targetlist,
+						  AttrNumber resno, ProvenanceIndex pidx)
+{
+	TargetEntry *tle = get_tle_by_resno(targetlist, resno);
+
+	if (tle == NULL || tle->resjunk)
+		return pidx;
+
+	return ProvenanceForRelationColumn(provenances, tle->resorigtbl, pidx);
+}
+
+/*
  * Get the lookup info that printtup() needs
  */
 static void
 printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs)
 {
 	int16	   *formats = myState->portal->formats;
+	List	   *targetlist = FetchPortalTargetList(myState->portal);
 	int			i;
 
 	/* get rid of any old data */
@@ -298,6 +319,9 @@ printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs)
 		Oid			typowner;
 		ProvenanceIndex pidx;
 
+		/* A relation's column has the type the relation declares. */
+		pidx = ProvenanceForResultColumn(provenances, targetlist, i + 1, 0);
+
 		thisState->format = format;
 		if (format == 0)
 		{
@@ -306,7 +330,7 @@ printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs)
 									  &thisState->typisvarlena,
 									  &typowner);
 			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
-											   typowner, 0);
+											   typowner, pidx);
 			fmgr_info(thisState->typoutput, &thisState->finfo,
 					  provenances, pidx);
 		}
@@ -317,7 +341,7 @@ printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int numAttrs)
 											&thisState->typisvarlena,
 											&typowner);
 			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
-											   typowner, 0);
+											   typowner, pidx);
 			fmgr_info(thisState->typsend, &thisState->finfo,
 					  provenances, pidx);
 		}

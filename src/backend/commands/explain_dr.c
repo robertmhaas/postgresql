@@ -13,6 +13,7 @@
  */
 #include "postgres.h"
 
+#include "access/printtup.h"
 #include "commands/explain.h"
 #include "commands/explain_dr.h"
 #include "commands/explain_state.h"
@@ -35,6 +36,7 @@ typedef struct SerializeDestReceiver
 	DestReceiver pub;
 	ExplainState *es;			/* this EXPLAIN statement's ExplainState */
 	Provenances *provenances;	/* provenances for output functions */
+	List	   *targetlist;		/* the statement's target list */
 	int8		format;			/* text or binary, like pq wire protocol */
 	TupleDesc	attrinfo;		/* the output tuple desc */
 	int			nattrs;			/* current number of columns */
@@ -77,6 +79,10 @@ serialize_prepare_info(SerializeDestReceiver *receiver,
 		Oid			typowner;
 		ProvenanceIndex pidx;
 
+		/* As in printtup_prepare_info. */
+		pidx = ProvenanceForResultColumn(provenances, receiver->targetlist,
+										 i + 1, 0);
+
 		if (receiver->format == 0)
 		{
 			/* wire protocol format text */
@@ -85,7 +91,7 @@ serialize_prepare_info(SerializeDestReceiver *receiver,
 									  &typisvarlena,
 									  &typowner);
 			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
-											   typowner, 0);
+											   typowner, pidx);
 			fmgr_info(typoutput, finfo, provenances, pidx);
 		}
 		else if (receiver->format == 1)
@@ -96,7 +102,7 @@ serialize_prepare_info(SerializeDestReceiver *receiver,
 											&typisvarlena,
 											&typowner);
 			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
-											   typowner, 0);
+											   typowner, pidx);
 			fmgr_info(typsend, finfo, provenances, pidx);
 		}
 		else
@@ -282,7 +288,8 @@ serializeAnalyzeDestroy(DestReceiver *self)
  * Build a DestReceiver for EXPLAIN (SERIALIZE) instrumentation.
  */
 DestReceiver *
-CreateExplainSerializeDestReceiver(ExplainState *es, Provenances *provenances)
+CreateExplainSerializeDestReceiver(ExplainState *es, Provenances *provenances,
+								   List *targetlist)
 {
 	SerializeDestReceiver *self;
 
@@ -295,6 +302,7 @@ CreateExplainSerializeDestReceiver(ExplainState *es, Provenances *provenances)
 	self->pub.mydest = DestExplainSerialize;
 
 	self->es = es;
+	self->targetlist = targetlist;
 
 	/* As in printtup_startup, and don't scribble on the caller's object. */
 	if (provenances != NULL)

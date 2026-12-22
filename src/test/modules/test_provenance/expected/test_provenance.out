@@ -712,9 +712,7 @@ RESET SESSION AUTHORIZATION;
 --
 -- The last three statements call the output function to send a value to the
 -- client: as a query result, for COPY, and for EXPLAIN's SERIALIZE option.
---
--- PROVENANCE-TODO: those chains say that the statement asked for output, but
--- not how the column came to have that type.
+-- Those chains name the table too, since the result column is its column.
 --
 CREATE TYPE evil_int;
 CREATE FUNCTION evil_int_in(cstring) RETURNS evil_int
@@ -776,18 +774,18 @@ NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- column property of a
 (1 row)
 
 SELECT v FROM alice_values;
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of alice_values (role: regress_alice) <- session (role: regress_alice)
  v 
 ---
  5
 (1 row)
 
 COPY alice_values (v) TO STDOUT;
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of alice_values (role: regress_alice) <- session (role: regress_alice)
 5
 EXPLAIN (ANALYZE, SERIALIZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF)
 	SELECT v FROM alice_values;
-NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of alice_values (role: regress_alice) <- session (role: regress_alice)
                      QUERY PLAN                      
 -----------------------------------------------------
  Seq Scan on alice_values (actual rows=1.00 loops=1)
@@ -831,9 +829,9 @@ NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- function record_in(c
 LINE 1: INSERT INTO binary_values VALUES ('5', '{6}', '(7)');
                                                       ^
 COPY binary_values TO :'filename' (FORMAT binary);
-NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- session (bootstrap superuser)
-NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function array_send(anyarray) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- session (bootstrap superuser)
-NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function record_send(record) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- session (bootstrap superuser)
+NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
+NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function array_send(anyarray) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
+NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function record_send(record) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
 COPY binary_values FROM :'filename' (FORMAT binary);
 NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- session (bootstrap superuser)
 NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function array_recv(internal,oid,integer) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- session (bootstrap superuser)
@@ -3975,6 +3973,7 @@ REVOKE pg_create_subscription FROM regress_fantastic;
 -- the value is named for an array's elements too, and comes after the table
 -- whose column the value is assigned to.  Once the conversion is stored in a
 -- view, the rule is the reason for the call, and the table is not named.
+-- A result column that is a view's column names the view.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_source (v evil_int, a evil_int[]);
@@ -3992,6 +3991,8 @@ CREATE TABLE wonderful_texts (t text);
 GRANT ALL ON wonderful_texts TO PUBLIC;
 CREATE VIEW wonderful_converted AS SELECT v::text FROM fantastic_source;
 GRANT SELECT ON wonderful_converted TO PUBLIC;
+CREATE VIEW wonderful_passed AS SELECT v FROM fantastic_source;
+GRANT SELECT ON wonderful_passed TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT v::text FROM fantastic_source;
@@ -4012,6 +4013,13 @@ INSERT INTO wonderful_texts SELECT v FROM fantastic_source;
 NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of fantastic_source (role: regress_fantastic) <- column property of wonderful_texts (role: regress_wonderful) <- session (role: regress_alice)
 SELECT * FROM wonderful_converted;
 NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- rule _RETURN on view wonderful_converted (role: regress_wonderful) <- session (role: regress_alice)
+ v 
+---
+ 5
+(1 row)
+
+SELECT v FROM wonderful_passed;
+NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- column property of wonderful_passed (role: regress_wonderful) <- session (role: regress_alice)
  v 
 ---
  5
@@ -4161,7 +4169,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 297 other objects
+NOTICE:  drop cascades to 298 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4262,6 +4270,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 197 other objects (see server log for list)
+and 198 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

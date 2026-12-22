@@ -28,7 +28,8 @@ typedef struct SerializeMetrics
 } SerializeMetrics;
 
 extern DestReceiver *CreateExplainSerializeDestReceiver(ExplainState *es,
-														Provenances *provenances);
+														Provenances *provenances,
+														List *targetlist);
 extern SerializeMetrics GetSerializationMetrics(DestReceiver *dest);
 
 #endif

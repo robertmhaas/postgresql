@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 
+#include "access/printtup.h"
 #include "access/table.h"
 #include "access/tableam.h"
 #include "access/tupconvert.h"
@@ -74,6 +75,7 @@ typedef struct CopyToStateData
 
 	/* low-level state data */
 	Provenances *provenances;	/* provenances for output functions */
+	ProvenanceIndex source_pidx;	/* what the column being set up is from */
 	CopyDest	copy_dest;		/* type of copy source/destination */
 	FILE	   *copy_file;		/* used if copy_dest == COPY_FILE */
 	StringInfo	fe_msgbuf;		/* used for all dests during COPY TO */
@@ -277,7 +279,7 @@ CopyToTextLikeOutFunc(CopyToState cstate, Oid atttypid, FmgrInfo *finfo)
 	/* Set output function for an attribute */
 	getTypeOutputInfoAndOwner(atttypid, &func_oid, &is_varlena, &typowner);
 	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
-									   typowner, 0);
+									   typowner, cstate->source_pidx);
 	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
@@ -489,7 +491,7 @@ CopyToBinaryOutFunc(CopyToState cstate, Oid atttypid, FmgrInfo *finfo)
 	getTypeBinaryOutputInfoAndOwner(atttypid, &func_oid, &is_varlena,
 									&typowner);
 	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
-									   typowner, 0);
+									   typowner, cstate->source_pidx);
 	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
@@ -1303,6 +1305,22 @@ DoCopyTo(CopyToState cstate)
 	{
 		int			attnum = lfirst_int(cur);
 		Form_pg_attribute attr = TupleDescAttr(tupDesc, attnum - 1);
+		Provenances *provenances = cstate->provenances;
+
+		/* A relation's column has the type the relation declares. */
+		if (cstate->rel != NULL)
+			cstate->source_pidx =
+				ProvenanceForRelationColumn(provenances,
+											RelationGetRelid(cstate->rel), 0);
+		else
+		{
+			PlannedStmt *plannedstmt = cstate->queryDesc->plannedstmt;
+
+			cstate->source_pidx =
+				ProvenanceForResultColumn(provenances,
+										  plannedstmt->planTree->targetlist,
+										  attnum, 0);
+		}
 
 		cstate->routine->CopyToOutFunc(cstate, attr->atttypid,
 									   &cstate->out_functions[attnum - 1]);

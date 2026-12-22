@@ -20,6 +20,11 @@ extern DestReceiver *printtup_create_DR(CommandDest dest);
 
 extern void SetRemoteDestReceiverParams(DestReceiver *self, Portal portal);
 
+extern ProvenanceIndex ProvenanceForResultColumn(Provenances *provenances,
+												 List *targetlist,
+												 AttrNumber resno,
+												 ProvenanceIndex pidx);
+
 extern void SendRowDescriptionMessage(StringInfo buf,
 									  TupleDesc typeinfo, List *targetlist, int16 *formats);
 

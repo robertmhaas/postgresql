@@ -302,6 +302,9 @@ extern ProvenanceIndex ProvenanceForOperatorFunction(Provenances *provenances,
 extern ProvenanceIndex ProvenanceForTransformFunction(Provenances *provenances,
 													  Oid typid, Oid langid,
 													  ProvenanceIndex pidx);
+extern ProvenanceIndex ProvenanceForRelationColumn(Provenances *provenances,
+												   Oid relid,
+												   ProvenanceIndex pidx);
 extern ProvenanceIndex ProvenanceForTypeIOFunction(Provenances *provenances,
 												   Oid typid, Oid typowner,
 												   ProvenanceIndex pidx);
