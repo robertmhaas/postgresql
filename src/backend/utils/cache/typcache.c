@@ -312,6 +312,7 @@ static uint64 tupledesc_id_counter = INVALID_TUPLEDESC_IDENTIFIER;
 
 static void load_typcache_tupdesc(TypeCacheEntry *typentry);
 static void load_rangetype_info(TypeCacheEntry *typentry);
+static void update_rangetype_provenance(TypeCacheEntry *typentry);
 static void load_multirangetype_info(TypeCacheEntry *typentry);
 static void load_domaintype_info(TypeCacheEntry *typentry,
 								 Provenances *provenances,
@@ -490,6 +491,7 @@ lookup_type_cache(Oid type_id, int flags)
 		typentry->typelem = typtup->typelem;
 		typentry->typarray = typtup->typarray;
 		typentry->typcollation = typtup->typcollation;
+		typentry->typowner = typtup->typowner;
 
 		/*
 		 * Add an entry to RelIdToTypeIdCacheHash, if needed, before setting
@@ -543,6 +545,11 @@ lookup_type_cache(Oid type_id, int flags)
 		typentry->typelem = typtup->typelem;
 		typentry->typarray = typtup->typarray;
 		typentry->typcollation = typtup->typcollation;
+		typentry->typowner = typtup->typowner;
+
+		/* A range type's functions are on account of the type's owner. */
+		if (typentry->rng_provenances != NULL)
+			update_rangetype_provenance(typentry);
 
 		/*
 		 * Add an entry to RelIdToTypeIdCacheHash, if needed, before setting
@@ -1003,7 +1010,7 @@ load_rangetype_info(TypeCacheEntry *typentry)
 	Oid			opcintype;
 	Oid			cmpFnOid;
 	ProvenanceKind kind = PROVENANCE_SYSTEM_TYPE_CACHE;
-	ProvenanceIndex pidx = 1;
+	ProvenanceIndex pidx = 0;
 	Provenances *provenances;
 
 	/* get information from pg_range */
@@ -1042,17 +1049,20 @@ load_rangetype_info(TypeCacheEntry *typentry)
 	 * computing base, so their provenance is the type.  They are called on
 	 * behalf of whichever function is using the range type at the time, which
 	 * says so when it calls them; see InitProvenancesForCacheWithCaller.
+	 * update_rangetype_provenance keeps the type's owner up to date.
 	 */
 	provenances = typentry->rng_provenances;
-	if (provenances == NULL &&
-		(OidIsValid(canonicalOid) || OidIsValid(subdiffOid)))
+	if (provenances != NULL)
+		pidx = ProvenanceForType(provenances, typentry->type_id,
+								 typentry->typowner, 0);
+	else if (OidIsValid(canonicalOid) || OidIsValid(subdiffOid))
 	{
-		Oid			typowner = get_typowner(typentry->type_id);
 		MemoryContext oldcontext = MemoryContextSwitchTo(CacheMemoryContext);
 
 		provenances = InitProvenancesForCacheWithCaller(kind, PROVENANCE_TYPE,
 														typentry->type_id,
-														typowner, &pidx);
+														typentry->typowner,
+														&pidx);
 		MemoryContextSwitchTo(oldcontext);
 		typentry->rng_provenances = provenances;
 	}
@@ -1065,6 +1075,27 @@ load_rangetype_info(TypeCacheEntry *typentry)
 
 	/* Lastly, set up link to the element type --- this marks data valid */
 	typentry->rngelemtype = lookup_type_cache(subtypeOid, 0);
+}
+
+/*
+ * update_rangetype_provenance --- name the range type's owner as it is now
+ *
+ * The range information is loaded once, but the type's owner can change, and
+ * the canonical and subtype difference functions are called on account of
+ * the type as it stands.  We are called whenever the pg_type row is read
+ * again, and point their lookup data at an entry for the current owner.
+ */
+static void
+update_rangetype_provenance(TypeCacheEntry *typentry)
+{
+	ProvenanceIndex pidx;
+
+	pidx = ProvenanceForType(typentry->rng_provenances, typentry->type_id,
+							 typentry->typowner, 0);
+	if (OidIsValid(typentry->rng_canonical_finfo.fn_oid))
+		typentry->rng_canonical_finfo.fn_pidx = pidx;
+	if (OidIsValid(typentry->rng_subdiff_finfo.fn_oid))
+		typentry->rng_subdiff_finfo.fn_pidx = pidx;
 }
 
 /*

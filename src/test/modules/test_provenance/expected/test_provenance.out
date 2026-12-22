@@ -1600,6 +1600,42 @@ NOTICE:  evil_subtype_diff: type evil_range (role: regress_evil) <- function ran
 
 RESET SESSION AUTHORIZATION;
 --
+-- The type cache sets up a range type's canonical function once, but the
+-- entry for the type names its owner as it is now.  carol owns the range type
+-- int_span at first and bob afterward; alice makes a range before and after.
+--
+CREATE ROLE regress_bob;
+CREATE ROLE regress_carol;
+CREATE TYPE int_span;
+CREATE FUNCTION int_span_canonical(int_span) RETURNS int_span
+	AS 'test_provenance', 'prov_datum' LANGUAGE C STRICT IMMUTABLE;
+NOTICE:  argument type int_span is only a shell
+LINE 1: CREATE FUNCTION int_span_canonical(int_span) RETURNS int_spa...
+                                           ^
+NOTICE:  return type int_span is only a shell
+CREATE TYPE int_span AS RANGE (subtype = int4,
+	canonical = int_span_canonical);
+ALTER TYPE int_span OWNER TO regress_carol;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT int_span(a, b) FROM t;
+NOTICE:  int_span_canonical: type int_span (role: regress_carol) <- function int_span(integer,integer) (bootstrap superuser) <- session (role: regress_alice)
+ int_span 
+----------
+ [1,2)
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+ALTER TYPE int_span OWNER TO regress_bob;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT int_span(a, b) FROM t;
+NOTICE:  int_span_canonical: type int_span (role: regress_bob) <- function int_span(integer,integer) (bootstrap superuser) <- session (role: regress_alice)
+ int_span 
+----------
+ [1,2)
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- Turning a constant in an expression tree back into text calls the type's
 -- output function, on account of whatever asked for the text: the function
 -- that alice called, or the statement that she asked to have explained.
@@ -4605,7 +4641,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 332 other objects
+NOTICE:  drop cascades to 334 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4706,6 +4742,7 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 232 other objects (see server log for list)
+and 234 other objects (see server log for list)
 DROP EXTENSION plsample;
-DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
+DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil,
+	regress_bob, regress_carol;

@@ -1039,6 +1039,27 @@ EXPLAIN (COSTS OFF) SELECT * FROM alice_ranges WHERE r << evil_range(3, 4);
 RESET SESSION AUTHORIZATION;
 
 --
+-- The type cache sets up a range type's canonical function once, but the
+-- entry for the type names its owner as it is now.  carol owns the range type
+-- int_span at first and bob afterward; alice makes a range before and after.
+--
+CREATE ROLE regress_bob;
+CREATE ROLE regress_carol;
+CREATE TYPE int_span;
+CREATE FUNCTION int_span_canonical(int_span) RETURNS int_span
+	AS 'test_provenance', 'prov_datum' LANGUAGE C STRICT IMMUTABLE;
+CREATE TYPE int_span AS RANGE (subtype = int4,
+	canonical = int_span_canonical);
+ALTER TYPE int_span OWNER TO regress_carol;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT int_span(a, b) FROM t;
+RESET SESSION AUTHORIZATION;
+ALTER TYPE int_span OWNER TO regress_bob;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT int_span(a, b) FROM t;
+RESET SESSION AUTHORIZATION;
+
+--
 -- Turning a constant in an expression tree back into text calls the type's
 -- output function, on account of whatever asked for the text: the function
 -- that alice called, or the statement that she asked to have explained.
@@ -2884,4 +2905,5 @@ SELECT describe_kinds();
 
 DROP SCHEMA prov CASCADE;
 DROP EXTENSION plsample;
-DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
+DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil,
+	regress_bob, regress_carol;
