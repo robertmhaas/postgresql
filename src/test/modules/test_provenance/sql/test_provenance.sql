@@ -471,6 +471,21 @@ SELECT wonderful_plpgsql_record(5);
 RESET SESSION AUTHORIZATION;
 
 --
+-- A DO block that one of wonderful's functions executes.  The block has
+-- provenances of its own, which go on into the function's.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_do() RETURNS void LANGUAGE plpgsql
+	AS $$BEGIN DO 'BEGIN PERFORM evil_f(1); END'; END$$;
+CREATE FUNCTION wonderful_sql_do() RETURNS void LANGUAGE sql
+	AS $$DO 'BEGIN PERFORM evil_f(1); END'$$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_do();
+SELECT wonderful_sql_do();
+RESET SESSION AUTHORIZATION;
+
+--
 -- evil's base type, converted to and from text for want of a cast.  The
 -- output function's chain names the type, and the input function is called
 -- as a type input function.  For each direction, the first statement makes

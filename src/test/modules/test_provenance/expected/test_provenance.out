@@ -658,6 +658,32 @@ NOTICE:  evil_f: constraint evil_composite_domain_check (role: regress_evil) <- 
 
 RESET SESSION AUTHORIZATION;
 --
+-- A DO block that one of wonderful's functions executes.  The block has
+-- provenances of its own, which go on into the function's.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_do() RETURNS void LANGUAGE plpgsql
+	AS $$BEGIN DO 'BEGIN PERFORM evil_f(1); END'; END$$;
+CREATE FUNCTION wonderful_sql_do() RETURNS void LANGUAGE sql
+	AS $$DO 'BEGIN PERFORM evil_f(1); END'$$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_do();
+NOTICE:  evil_f: function wonderful_plpgsql_do() (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql_do 
+----------------------
+ 
+(1 row)
+
+SELECT wonderful_sql_do();
+NOTICE:  evil_f: function wonderful_sql_do() (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_sql_do 
+------------------
+ 
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- evil's base type, converted to and from text for want of a cast.  The
 -- output function's chain names the type, and the input function is called
 -- as a type input function.  For each direction, the first statement makes
@@ -2585,7 +2611,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 176 other objects
+NOTICE:  drop cascades to 178 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2639,6 +2665,8 @@ drop cascades to function wonderful_plpgsql_domain(integer)
 drop cascades to view fantastic_domain_view
 drop cascades to view fantastic_coerce_view
 drop cascades to function wonderful_plpgsql_record(integer)
+drop cascades to function wonderful_plpgsql_do()
+drop cascades to function wonderful_sql_do()
 drop cascades to function evil_int_out(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
@@ -2684,8 +2712,6 @@ drop cascades to view fantastic_pk_view
 drop cascades to table wonderful_checked
 drop cascades to view fantastic_checked_view
 drop cascades to function evil_int4_cast(integer)
-drop cascades to operator =?=(integer,integer)
-drop cascades to operator <?<(integer,integer)
-and 76 other objects (see server log for list)
+and 78 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

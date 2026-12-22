@@ -349,6 +349,17 @@ plpgsql_inline_handler(PG_FUNCTION_ARGS)
 	flinfo.fn_mcxt = CurrentMemoryContext;
 
 	/*
+	 * A block that some function executed has provenances whose chain
+	 * continues into that function's.  Pass that along as what led to this
+	 * call, since the compiled block keeps only its own entries.
+	 */
+	if (codeblock->provenances != NULL)
+	{
+		flinfo.fn_provenances = codeblock->provenances->parent;
+		flinfo.fn_pidx = codeblock->provenances->parent_index;
+	}
+
+	/*
 	 * Create a private EState and resowner for simple-expression execution.
 	 * Notice that these are NOT tied to transaction-level resources; they
 	 * must survive any COMMIT/ROLLBACK the DO block executes, since we will
