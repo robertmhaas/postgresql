@@ -2262,7 +2262,8 @@ ExecCrossPartitionUpdate(ModifyTableContext *context,
 		oldcxt = MemoryContextSwitchTo(estate->es_query_cxt);
 
 		mtstate->mt_partition_tuple_routing =
-			ExecSetupPartitionTupleRouting(estate, rootRel);
+			ExecSetupPartitionTupleRouting(estate, rootRel,
+										   mtstate->rootResultRelInfo);
 
 		/*
 		 * Before a partition's tuple can be re-routed, it must first be
@@ -4247,7 +4248,8 @@ ExecInitMerge(ModifyTableState *mtstate, EState *estate)
 												  NULL);
 							mtstate->mt_partition_tuple_routing =
 								ExecSetupPartitionTupleRouting(estate,
-															   rootRelInfo->ri_RelationDesc);
+															   rootRelInfo->ri_RelationDesc,
+															   rootRelInfo);
 						}
 						tgtslot = mtstate->mt_root_tuple_slot;
 						tgtdesc = RelationGetDescr(rootRelInfo->ri_RelationDesc);
@@ -5422,7 +5424,8 @@ ExecInitModifyTable(ModifyTable *node, EState *estate, int eflags)
 	if (rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE &&
 		operation == CMD_INSERT)
 		mtstate->mt_partition_tuple_routing =
-			ExecSetupPartitionTupleRouting(estate, rel);
+			ExecSetupPartitionTupleRouting(estate, rel,
+										   mtstate->rootResultRelInfo);
 
 	/*
 	 * Initialize any WITH CHECK OPTION constraints if needed.
@@ -5656,7 +5659,8 @@ ExecInitModifyTable(ModifyTable *node, EState *estate, int eflags)
 			oldcxt = MemoryContextSwitchTo(estate->es_query_cxt);
 
 			mtstate->mt_partition_tuple_routing =
-				ExecSetupPartitionTupleRouting(estate, rootRel);
+				ExecSetupPartitionTupleRouting(estate, rootRel,
+											   mtstate->rootResultRelInfo);
 
 			/*
 			 * Before a partition's tuple can be re-routed, it must first be

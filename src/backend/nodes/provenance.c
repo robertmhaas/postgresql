@@ -298,10 +298,10 @@ InitProvenancesNoCopy(Provenances *parent, ProvenanceIndex parent_index)
  * that gives rise to the cache becomes the root element of the corresponding
  * Provenances object.
  *
- * PROVENANCE-TODO: A function that is called while the cache entry is being
- * built, as when eval_const_expressions simplifies an index expression, gets
- * a chain that ends at this root.  What it should continue with is not
- * settled.
+ * A function that is called while the cache entry is being built, as when
+ * eval_const_expressions simplifies an index expression, is called because of
+ * whatever led to the build.  The code that builds the entry sets the parent
+ * link to that for the duration, and clears it before the entry is stored.
  */
 Provenances *
 InitProvenancesForCache(ProvenanceKind kind, Oid object_id, Oid role_id)

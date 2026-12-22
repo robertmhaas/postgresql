@@ -1256,6 +1256,9 @@ DefineRelation(ParseState *pstate, CreateStmt *stmt, char relkind, Oid ownerId,
 					 errmsg("\"%s\" is not partitioned",
 							RelationGetRelationName(parent))));
 
+		/* If the key has to be built, that is because of this command. */
+		(void) RelationGetPartitionKeyExtended(parent, provenances, 0);
+
 		/*
 		 * The partition constraint of the default partition depends on the
 		 * partition bounds of every other partition. It is possible that

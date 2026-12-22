@@ -51,6 +51,9 @@ typedef struct PartitionKeyData
 
 
 extern PartitionKey RelationGetPartitionKey(Relation rel);
+extern PartitionKey RelationGetPartitionKeyExtended(Relation rel,
+													Provenances *provenances,
+													ProvenanceIndex pidx);
 extern List *RelationGetPartitionQual(Relation rel, Provenances *provenances,
 									  ProvenanceIndex pidx);
 extern Expr *get_partition_qual_relid(Oid relid);

@@ -3620,7 +3620,8 @@ transformPartitionCmdForSplit(CreateStmtContext *cxt, PartitionCmd *partcmd)
 	List	   *splitlist;
 
 	splitlist = partcmd->partlist;
-	key = RelationGetPartitionKey(parent);
+	key = RelationGetPartitionKeyExtended(parent, cxt->pstate->p_provenances,
+										  cxt->pstate->p_pidx);
 	strategy = get_partition_strategy(key);
 	defaultPartOid = get_default_oid_from_partdesc(RelationGetPartitionDesc(parent, true));
 
@@ -3762,7 +3763,8 @@ transformPartitionCmdForMerge(CreateStmtContext *cxt, PartitionCmd *partcmd)
 	bool		isDefaultPart = false;
 	List	   *partOids = NIL;
 
-	key = RelationGetPartitionKey(parent);
+	key = RelationGetPartitionKeyExtended(parent, cxt->pstate->p_provenances,
+										  cxt->pstate->p_pidx);
 	strategy = get_partition_strategy(key);
 
 	if (strategy == PARTITION_STRATEGY_HASH)
@@ -4837,7 +4839,6 @@ transformPartitionCmd(CreateStmtContext *cxt, PartitionBoundSpec *bound)
 	{
 		case RELKIND_PARTITIONED_TABLE:
 			/* transform the partition bound, if any */
-			Assert(RelationGetPartitionKey(parentRel) != NULL);
 			if (bound != NULL)
 				cxt->partbound = transformPartitionBound(cxt->pstate, parentRel,
 														 bound);
@@ -4886,7 +4887,9 @@ transformPartitionBound(ParseState *pstate, Relation parent,
 						PartitionBoundSpec *spec)
 {
 	PartitionBoundSpec *result_spec;
-	PartitionKey key = RelationGetPartitionKey(parent);
+	PartitionKey key = RelationGetPartitionKeyExtended(parent,
+													   pstate->p_provenances,
+													   pstate->p_pidx);
 	char		strategy = get_partition_strategy(key);
 	int			partnatts = get_partition_natts(key);
 	List	   *partexprs = get_partition_exprs(key);

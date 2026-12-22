@@ -3409,7 +3409,8 @@ apply_handle_tuple_routing(ApplyExecutionData *edata,
 	mtstate->resultRelInfo = relinfo;
 
 	/* ... as is PartitionTupleRouting. */
-	edata->proute = proute = ExecSetupPartitionTupleRouting(estate, parentrel);
+	edata->proute = proute =
+		ExecSetupPartitionTupleRouting(estate, parentrel, relinfo);
 
 	/*
 	 * Find the partition to which the "search tuple" belongs.

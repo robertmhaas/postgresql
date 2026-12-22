@@ -2692,6 +2692,28 @@ DROP TEXT SEARCH DICTIONARY alice_dictionary;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A partition key expression with a part that can be computed in advance.
+-- That is done when the key is first loaded, because of whatever asked for
+-- it: here the command that creates a partition, then alice's INSERT, then
+-- the planner for her query.  Granting a privilege makes the key be loaded
+-- again.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_keyfold (a int4)
+	PARTITION BY RANGE ((a + evil_immutable(3)));
+CREATE TABLE fantastic_keyfold1 PARTITION OF fantastic_keyfold
+	FOR VALUES FROM (0) TO (100);
+GRANT ALL ON fantastic_keyfold TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_keyfold VALUES (1);
+RESET SESSION AUTHORIZATION;
+GRANT SELECT ON fantastic_keyfold TO regress_wonderful;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM fantastic_keyfold;
+RESET SESSION AUTHORIZATION;
+
+--
 -- format_type calls a type modifier output function for the type.
 --
 CREATE FUNCTION evil_typmodout(int4) RETURNS cstring

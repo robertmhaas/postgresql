@@ -3064,6 +3064,7 @@ set_relation_partition_info(PlannerInfo *root, RelOptInfo *rel,
 							Relation relation)
 {
 	PartitionDesc partdesc;
+	ProvenanceIndex pidx;
 
 	/*
 	 * Create the PartitionDirectory infrastructure if we didn't already.
@@ -3073,6 +3074,11 @@ set_relation_partition_info(PlannerInfo *root, RelOptInfo *rel,
 		root->glob->partition_directory =
 			CreatePartitionDirectory(CurrentMemoryContext, true);
 	}
+
+	/* If the partition key has to be built, that is because of this query. */
+	pidx = planner_rt_fetch(rel->relid, root)->pidx;
+	(void) RelationGetPartitionKeyExtended(relation, root->glob->provenances,
+										   pidx);
 
 	partdesc = PartitionDirectoryLookup(root->glob->partition_directory,
 										relation);

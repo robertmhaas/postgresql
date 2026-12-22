@@ -221,9 +221,15 @@ static void find_matching_subplans_recurse(PartitionPruningData *prunedata,
  * it should be estate->es_query_cxt.
  */
 PartitionTupleRouting *
-ExecSetupPartitionTupleRouting(EState *estate, Relation rel)
+ExecSetupPartitionTupleRouting(EState *estate, Relation rel,
+							   ResultRelInfo *rootResultRelInfo)
 {
 	PartitionTupleRouting *proute;
+	ProvenanceIndex pidx;
+
+	/* If the partition key has to be built, that is because of this query. */
+	pidx = ExecGetResultRelProvenance(rootResultRelInfo, estate);
+	(void) RelationGetPartitionKeyExtended(rel, estate->es_provenances, pidx);
 
 	/*
 	 * Here we attempt to expend as little effort as possible in setting up
@@ -1301,6 +1307,7 @@ ExecInitPartitionDispatchInfo(EState *estate,
 	PartitionDispatch pd;
 	int			dispatchidx;
 	MemoryContext oldcxt;
+	ProvenanceIndex pidx = 0;
 
 	/*
 	 * For data modification, it is better that executor does not include
@@ -1326,6 +1333,16 @@ ExecInitPartitionDispatchInfo(EState *estate,
 		rel = table_open(partoid, RowExclusiveLock);
 	else
 		rel = proute->partition_root;
+
+	/* A sub-partitioned table is in the query because of its parent. */
+	if (parent_pd != NULL)
+	{
+		pidx = ProvenanceForInheritanceParent(estate->es_provenances,
+											  parent_pd->reldesc,
+											  parent_pd->pidx);
+		(void) RelationGetPartitionKeyExtended(rel, estate->es_provenances,
+											   pidx);
+	}
 	partdesc = PartitionDirectoryLookup(estate->es_partition_directory, rel);
 
 	pd = (PartitionDispatch) palloc(offsetof(PartitionDispatchData, indexes) +
@@ -1353,10 +1370,7 @@ ExecInitPartitionDispatchInfo(EState *estate,
 		pd->tupslot = pd->tupmap ?
 			MakeSingleTupleTableSlot(tupdesc, &TTSOpsVirtual) : NULL;
 
-		/* This table is in the query because of its parent. */
-		pd->pidx = ProvenanceForInheritanceParent(estate->es_provenances,
-												  parent_pd->reldesc,
-												  parent_pd->pidx);
+		pd->pidx = pidx;
 	}
 	else
 	{

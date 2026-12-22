@@ -62,7 +62,9 @@ typedef struct PartitionObjectEntry
 
 static HTAB *PartitionObjectHash = NULL;
 
-static void RelationBuildPartitionKey(Relation relation);
+static void RelationBuildPartitionKey(Relation relation,
+									  Provenances *provenances,
+									  ProvenanceIndex pidx);
 static List *generate_partition_qual(Relation rel, Provenances *provenances,
 									 ProvenanceIndex pidx);
 static ProvenanceIndex partition_object_provenance(Provenances *provenances,
@@ -89,11 +91,25 @@ static void PartitionObjectCallback(Datum arg, Oid relid);
 PartitionKey
 RelationGetPartitionKey(Relation rel)
 {
+	return RelationGetPartitionKeyExtended(rel, NULL, 0);
+}
+
+/*
+ * RelationGetPartitionKeyExtended -- as above, but say what led to 'rel'
+ *
+ * Building the key simplifies its expressions, which can call functions, and
+ * those calls are made because of whoever asks for the key first.  A caller
+ * that may be the first, and knows what led to the relation, should use this.
+ */
+PartitionKey
+RelationGetPartitionKeyExtended(Relation rel, Provenances *provenances,
+								ProvenanceIndex pidx)
+{
 	if (rel->rd_rel->relkind != RELKIND_PARTITIONED_TABLE)
 		return NULL;
 
 	if (unlikely(rel->rd_partkey == NULL))
-		RelationBuildPartitionKey(rel);
+		RelationBuildPartitionKey(rel, provenances, pidx);
 
 	return rel->rd_partkey;
 }
@@ -114,7 +130,8 @@ RelationGetPartitionKey(Relation rel)
  * permanently.
  */
 static void
-RelationBuildPartitionKey(Relation relation)
+RelationBuildPartitionKey(Relation relation, Provenances *provenances,
+						  ProvenanceIndex pidx)
 {
 	Form_pg_partitioned_table form;
 	HeapTuple	tuple;
@@ -182,9 +199,12 @@ RelationBuildPartitionKey(Relation relation)
 	{
 		char	   *exprString;
 		Node	   *expr;
-		Provenances *provenances;
+		Provenances *local_provenances;
 
-		provenances = InitProvenancesForPartitionKeyCache(relation);
+		/* While we build the key, its chains continue with our caller's. */
+		local_provenances = InitProvenancesForPartitionKeyCache(relation);
+		local_provenances->parent = provenances;
+		local_provenances->parent_index = pidx;
 		exprString = TextDatumGetCString(datum);
 		expr = stringToNode(exprString, 0);
 		pfree(exprString);
@@ -198,12 +218,14 @@ RelationBuildPartitionKey(Relation relation)
 		 * in canonical form already (ie, no need for OR-merging or constant
 		 * elimination).
 		 */
-		expr = eval_const_expressions(NULL, expr, provenances);
+		expr = eval_const_expressions(NULL, expr, local_provenances);
 		fix_opfuncids(expr);
 
+		local_provenances->parent = NULL;
+		local_provenances->parent_index = 0;
 		oldcxt = MemoryContextSwitchTo(partkeycxt);
 		key->partexprs = (List *) copyObject(expr);
-		key->partexprs_provenances = copyObject(provenances);
+		key->partexprs_provenances = copyObject(local_provenances);
 		MemoryContextSwitchTo(oldcxt);
 	}
 
@@ -487,6 +509,14 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	 */
 	parentrelid = get_partition_parent(RelationGetRelid(rel), true);
 	parent = relation_open(parentrelid, AccessShareLock);
+
+	/* If the parent's key has to be built, that is because of our bound. */
+	if (provenances != NULL && parent->rd_partkey == NULL)
+	{
+		bound_pidx = ProvenanceForPartitionBound(provenances, rel, pidx);
+		(void) RelationGetPartitionKeyExtended(parent, provenances,
+											   bound_pidx);
+	}
 
 	/* Get pg_class.relpartbound */
 	tuple = SearchSysCache1(RELOID,
