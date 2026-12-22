@@ -3209,7 +3209,9 @@ deparseVar(Var *node, deparse_expr_cxt *context)
 }
 
 /*
- * Get the provenance index for a foreign table in the relation being scanned.
+ * Get the provenance index for the relation being scanned: a foreign table
+ * in it, or else, for a function pushed down into a foreign join, whatever
+ * brought the function into the query.
  *
  * A constant is converted to text because the remote query for that relation
  * needs it.
@@ -3217,6 +3219,7 @@ deparseVar(Var *node, deparse_expr_cxt *context)
 static ProvenanceIndex
 deparse_scanrel_pidx(deparse_expr_cxt *context)
 {
+	RangeTblEntry *function_rte = NULL;
 	int			rti = -1;
 
 	while ((rti = bms_next_member(context->scanrel->relids, rti)) >= 0)
@@ -3225,7 +3228,12 @@ deparse_scanrel_pidx(deparse_expr_cxt *context)
 
 		if (rte->rtekind == RTE_RELATION)
 			return foreign_table_pidx(context->root->glob->provenances, rte);
+		if (rte->rtekind == RTE_FUNCTION && function_rte == NULL)
+			function_rte = rte;
 	}
+
+	if (function_rte != NULL)
+		return function_rte->pidx;
 
 	elog(ERROR, "no foreign table found in the relation being deparsed");
 	return 0;					/* keep compiler quiet */

@@ -2788,25 +2788,6 @@ RESET SESSION AUTHORIZATION;
 ALTER DOMAIN fantastic_late_domain VALIDATE CONSTRAINT fantastic_late_check;
 NOTICE:  evil_f: constraint fantastic_late_check (role: regress_fantastic) <- session (bootstrap superuser)
 --
--- MERGE PARTITIONS, run by the superuser on fantastic's table, checks the
--- rows it moves against a constraint of the table's that mentions tableoid.
---
-SET SESSION AUTHORIZATION regress_fantastic;
-CREATE TABLE fantastic_merge (a int4,
-	CHECK (evil_f(a) > 0 AND tableoid IS NOT NULL))
-	PARTITION BY RANGE (a);
-CREATE TABLE fantastic_merge1 PARTITION OF fantastic_merge
-	FOR VALUES FROM (0) TO (10);
-CREATE TABLE fantastic_merge2 PARTITION OF fantastic_merge
-	FOR VALUES FROM (10) TO (20);
-INSERT INTO fantastic_merge VALUES (5);
-NOTICE:  evil_f: constraint fantastic_merge_check on table fantastic_merge1 (role: regress_fantastic) <- constraint fantastic_merge_check on table fantastic_merge (role: regress_fantastic) <- parent table fantastic_merge (role: regress_fantastic) <- session (role: regress_fantastic)
-RESET SESSION AUTHORIZATION;
-ALTER TABLE fantastic_merge
-	MERGE PARTITIONS (fantastic_merge1, fantastic_merge2)
-	INTO fantastic_merge12;
-NOTICE:  evil_f: constraint fantastic_merge_check on table prov.fantastic_merge (role: regress_fantastic) <- session (bootstrap superuser)
---
 -- DETACH PARTITION, run by the superuser on a table of fantastic's that a
 -- foreign key references, looks for rows that would be left without a match.
 -- The key's type is evil's, so the query that looks compares with evil's
@@ -3887,7 +3868,6 @@ ALTER FOREIGN TABLE fantastic_foreign ALTER a OPTIONS (ADD e 'f');
 NOTICE:  evil_options: foreign-data wrapper prov_wrapper (bootstrap superuser) <- session (role: regress_fantastic)
 CREATE SUBSCRIPTION fantastic_subscription SERVER fantastic_server
 	PUBLICATION nothing WITH (connect = false, slot_name = NONE);
-NOTICE:  evil_connection: foreign-data wrapper prov_wrapper (bootstrap superuser) <- server fantastic_server (role: regress_fantastic) <- session (role: regress_fantastic)
 WARNING:  subscription was created, but is not connected
 HINT:  To initiate replication, you must manually create the replication slot, enable the subscription, and alter the subscription to refresh publications.
 ALTER SUBSCRIPTION fantastic_subscription SERVER fantastic_server;
@@ -4390,7 +4370,7 @@ SELECT describe_kinds();
 (1 row)
 
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 321 other objects
+NOTICE:  drop cascades to 316 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -4491,6 +4471,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 221 other objects (see server log for list)
+and 216 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

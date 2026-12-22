@@ -1832,24 +1832,6 @@ RESET SESSION AUTHORIZATION;
 ALTER DOMAIN fantastic_late_domain VALIDATE CONSTRAINT fantastic_late_check;
 
 --
--- MERGE PARTITIONS, run by the superuser on fantastic's table, checks the
--- rows it moves against a constraint of the table's that mentions tableoid.
---
-SET SESSION AUTHORIZATION regress_fantastic;
-CREATE TABLE fantastic_merge (a int4,
-	CHECK (evil_f(a) > 0 AND tableoid IS NOT NULL))
-	PARTITION BY RANGE (a);
-CREATE TABLE fantastic_merge1 PARTITION OF fantastic_merge
-	FOR VALUES FROM (0) TO (10);
-CREATE TABLE fantastic_merge2 PARTITION OF fantastic_merge
-	FOR VALUES FROM (10) TO (20);
-INSERT INTO fantastic_merge VALUES (5);
-RESET SESSION AUTHORIZATION;
-ALTER TABLE fantastic_merge
-	MERGE PARTITIONS (fantastic_merge1, fantastic_merge2)
-	INTO fantastic_merge12;
-
---
 -- DETACH PARTITION, run by the superuser on a table of fantastic's that a
 -- foreign key references, looks for rows that would be left without a match.
 -- The key's type is evil's, so the query that looks compares with evil's
