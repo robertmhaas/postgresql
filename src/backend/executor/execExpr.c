@@ -1360,17 +1360,35 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				FunctionCallInfo fcinfo;
 				AclResult	aclresult;
 				Oid			cmpfuncid;
+				ProvenanceIndex cmp_pidx;
+
+				/* The comparison function is called because of the operator. */
+				cmp_pidx = ProvenanceForOperatorFunction(provenances,
+														 opexpr->opno,
+														 opexpr->oprowner,
+														 opexpr->pidx);
 
 				/*
 				 * Select the correct comparison function.  When we do hashed
 				 * NOT IN clauses, the opfuncid will be the inequality
 				 * comparison function and negfuncid will be set to equality.
-				 * We need to use the equality function for hash probes.
+				 * We need to use the equality function for hash probes. That
+				 * one belongs to the operator's negator, which therefore
+				 * comes between the operator and the function.
 				 */
 				if (OidIsValid(opexpr->negfuncid))
 				{
+					Oid			oprowner;
+					Oid			negator = get_negator(opexpr->opno, &oprowner);
+					Oid			negowner;
+
 					Assert(OidIsValid(opexpr->hashfuncid));
 					cmpfuncid = opexpr->negfuncid;
+					(void) get_opcode_and_owner(negator, &negowner);
+					cmp_pidx = ProvenanceForOperatorFunction(provenances,
+															 negator,
+															 negowner,
+															 cmp_pidx);
 				}
 				else
 					cmpfuncid = opexpr->opfuncid;
@@ -1402,10 +1420,7 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				/* Set up the primary fmgr lookup information */
 				finfo = palloc0_object(FmgrInfo);
 				fcinfo = palloc0(SizeForFunctionCallInfo(2));
-				fmgr_info(cmpfuncid, finfo, provenances,
-						  ProvenanceForOperatorFunction(provenances, opexpr->opno,
-														opexpr->oprowner,
-														opexpr->pidx));
+				fmgr_info(cmpfuncid, finfo, provenances, cmp_pidx);
 				fmgr_info_set_expr((Node *) node, finfo);
 				InitFunctionCallInfoData(*fcinfo, finfo, 2,
 										 opexpr->inputcollid, NULL, NULL);

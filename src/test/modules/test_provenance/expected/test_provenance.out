@@ -1040,6 +1040,31 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- sess
 
 RESET SESSION AUTHORIZATION;
 --
+-- A hashed <> ALL probes its hash table with the function of the operator's
+-- negator, so the negator comes between alice's operator and that function.
+--
+CREATE FUNCTION evil_int_ne(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_ne' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int_ne(evil_int, evil_int) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR <> (leftarg = evil_int, rightarg = evil_int,
+					function = evil_int_ne, negator = =);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM alice_values
+	WHERE v <> ALL ('{1,2,3,4,5,6,7,8,9}');
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- function array_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
+LINE 2:  WHERE v <> ALL ('{1,2,3,4,5,6,7,8,9}');
+                         ^
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator <>(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator <>(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+ count 
+-------
+     0
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- The same for a btree operator class: GREATEST finds the comparison
 -- function for the type, a row comparison finds it for each column's
 -- operator, and a sort finds it with nothing to say why.
@@ -2499,7 +2524,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 169 other objects
+NOTICE:  drop cascades to 171 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2579,6 +2604,8 @@ drop cascades to operator =(evil_int,evil_int)
 drop cascades to operator family evil_int_ops for access method hash
 drop cascades to operator family prov_cmp_ops for access method btree
 drop cascades to table alice_sorted
+drop cascades to function evil_int_ne(evil_int,evil_int)
+drop cascades to operator <>(evil_int,evil_int)
 drop cascades to function evil_int_lt(evil_int,evil_int)
 drop cascades to function evil_int_le(evil_int,evil_int)
 drop cascades to function evil_int_ge(evil_int,evil_int)
@@ -2598,8 +2625,6 @@ drop cascades to function evil_int4_cast(integer)
 drop cascades to operator =?=(integer,integer)
 drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
-drop cascades to function evil_support(internal)
-drop cascades to function evil_supported(integer,integer)
-and 69 other objects (see server log for list)
+and 71 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

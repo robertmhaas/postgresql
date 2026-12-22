@@ -705,6 +705,22 @@ SELECT count(*) FROM alice_values
 RESET SESSION AUTHORIZATION;
 
 --
+-- A hashed <> ALL probes its hash table with the function of the operator's
+-- negator, so the negator comes between alice's operator and that function.
+--
+CREATE FUNCTION evil_int_ne(evil_int, evil_int) RETURNS bool
+	AS 'test_provenance', 'prov_int4_ne' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int_ne(evil_int, evil_int) OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_evil;
+CREATE OPERATOR <> (leftarg = evil_int, rightarg = evil_int,
+					function = evil_int_ne, negator = =);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM alice_values
+	WHERE v <> ALL ('{1,2,3,4,5,6,7,8,9}');
+RESET SESSION AUTHORIZATION;
+
+--
 -- The same for a btree operator class: GREATEST finds the comparison
 -- function for the type, a row comparison finds it for each column's
 -- operator, and a sort finds it with nothing to say why.
