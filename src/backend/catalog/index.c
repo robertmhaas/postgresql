@@ -2770,7 +2770,8 @@ BuildSpeculativeIndexInfo(Relation index, IndexInfo *ii)
  *
  * If the tree came from the relcache, its provenance chains end at the index,
  * and we continue them with what led to this use.  If it came from the
- * command that is creating the index, they reach the session already.
+ * command that is creating the index, they reach the session already, or
+ * continue with a parent of their own.
  *
  * PROVENANCE-TODO: What led to this use is taken to be the root of the
  * EState's provenances.  A caller that knows which range table entry the
@@ -2780,17 +2781,23 @@ static Provenances *
 index_use_provenances(Provenances *kept, EState *estate)
 {
 	Provenances *parent = estate->es_provenances;
+	ProvenanceIndex parent_index = 0;
 	Provenances *provenances;
 	MemoryContext oldcontext;
 
 	if (kept == NULL)
 		return parent;
 
-	if (ProvenanceKindCanEndChain(kept->entries[0].prov_kind))
+	if (kept->parent != NULL)
+	{
+		parent = kept->parent;
+		parent_index = kept->parent_index;
+	}
+	else if (ProvenanceKindCanEndChain(kept->entries[0].prov_kind))
 		parent = NULL;
 
 	oldcontext = MemoryContextSwitchTo(estate->es_query_cxt);
-	provenances = InitProvenancesFromCache(kept, parent, 0);
+	provenances = InitProvenancesFromCache(kept, parent, parent_index);
 	MemoryContextSwitchTo(oldcontext);
 
 	return provenances;

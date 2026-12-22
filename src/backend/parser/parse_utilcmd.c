@@ -3116,8 +3116,12 @@ transformIndexStmt(Oid relid, IndexStmt *stmt, const char *queryString,
 												 "WHERE");
 		/* we have to fix its collations too */
 		assign_expr_collations(pstate, stmt->whereClause);
-		/* also set the provenance for the WHERE clause */
-		stmt->whereProvenances = InitProvenances(provenances, 0);
+
+		/*
+		 * Also set the provenances for the WHERE clause.  Its indexes refer
+		 * to the ones we were given, so it needs every entry of those.
+		 */
+		stmt->whereProvenances = copyObject(provenances);
 	}
 
 	/* take care of any index expressions */
