@@ -3208,6 +3208,155 @@ NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_eq: operator prov.=(prov.evil_int,prov.evil_int) (role: regress_evil) <- materialized view prov.fantastic_concurrent (role: regress_fantastic) <- session (bootstrap superuser)
 --
+-- Things that are kept for the session have to say what led to each use of
+-- them, not what led to the first.  alice reaches evil's tables first
+-- through wonderful's views and then through fantastic's; after that the
+-- superuser reaches them with no view at all.  Nothing in a later chain
+-- should mention an earlier way in.
+--
+-- The first table has a default, a CHECK constraint, a column of a domain
+-- with a constraint, an index on an expression and a foreign key.  Deleting
+-- from the table it references runs a query that the foreign key keeps.
+-- The second table is partitioned on an expression.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_kept_domain AS int4 CHECK (evil_eq(VALUE, VALUE));
+CREATE TABLE evil_kept_pk (k evil_int PRIMARY KEY);
+CREATE TABLE evil_kept (a int4 DEFAULT evil_pl(1, 1) CHECK (evil_f(a) > 0),
+						d evil_kept_domain,
+						k evil_int REFERENCES evil_kept_pk);
+CREATE INDEX evil_kept_idx ON evil_kept (evil_immutable(a));
+CREATE TABLE evil_kept_parted (a int4) PARTITION BY LIST (evil_immutable(a));
+CREATE TABLE evil_kept_part PARTITION OF evil_kept_parted DEFAULT;
+CREATE FUNCTION evil_kept_plpgsql() RETURNS int4 LANGUAGE plpgsql
+	AS 'DECLARE r int4; BEGIN SELECT evil_f(a) INTO r FROM t; RETURN r; END';
+GRANT ALL ON evil_kept_pk, evil_kept, evil_kept_parted TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_kept AS SELECT d, k FROM evil_kept;
+CREATE VIEW wonderful_kept_pk AS SELECT k FROM evil_kept_pk;
+CREATE VIEW wonderful_kept_parted AS SELECT a FROM evil_kept_parted;
+CREATE VIEW wonderful_kept_call AS SELECT evil_kept_plpgsql() AS r;
+GRANT ALL ON wonderful_kept, wonderful_kept_pk, wonderful_kept_parted,
+	wonderful_kept_call TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_kept AS SELECT d, k FROM evil_kept;
+CREATE VIEW fantastic_kept_pk AS SELECT k FROM evil_kept_pk;
+CREATE VIEW fantastic_kept_parted AS SELECT a FROM evil_kept_parted;
+CREATE VIEW fantastic_kept_call AS SELECT evil_kept_plpgsql() AS r;
+GRANT ALL ON fantastic_kept, fantastic_kept_pk, fantastic_kept_parted,
+	fantastic_kept_call TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+INSERT INTO evil_kept_pk VALUES ('1'), ('2'), ('3'), ('4');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO evil_kept_pk VALUES ('1'), ('2'), ('3'), ('4');
+                                         ^
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO evil_kept_pk VALUES ('1'), ('2'), ('3'), ('4');
+                                                ^
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO evil_kept_pk VALUES ('1'), ('2'), ('3'), ('4');
+                                                       ^
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO evil_kept_pk VALUES ('1'), ('2'), ('3'), ('4');
+                                                              ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_kept VALUES (1, '1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO wonderful_kept VALUES (1, '1');
+                                              ^
+NOTICE:  evil_pl: default value for column a of table evil_kept (role: regress_evil) <- rule _RETURN on view wonderful_kept (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_eq: constraint evil_kept_domain_check (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint evil_kept_a_check on table evil_kept (role: regress_evil) <- rule _RETURN on view wonderful_kept (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on evil_kept_idx (role: regress_evil) <- rule _RETURN on view wonderful_kept (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+INSERT INTO fantastic_kept VALUES (1, '1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO fantastic_kept VALUES (1, '1');
+                                              ^
+NOTICE:  evil_pl: default value for column a of table evil_kept (role: regress_evil) <- rule _RETURN on view fantastic_kept (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_eq: constraint evil_kept_domain_check (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint evil_kept_a_check on table evil_kept (role: regress_evil) <- rule _RETURN on view fantastic_kept (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on evil_kept_idx (role: regress_evil) <- rule _RETURN on view fantastic_kept (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+RESET SESSION AUTHORIZATION;
+INSERT INTO evil_kept (d, k) VALUES (1, '1');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO evil_kept (d, k) VALUES (1, '1');
+                                                ^
+NOTICE:  evil_pl: default value for column a of table evil_kept (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_eq: constraint evil_kept_domain_check (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_f: constraint evil_kept_a_check on table evil_kept (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_immutable: index expressions on evil_kept_idx (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+SET SESSION AUTHORIZATION regress_alice;
+DELETE FROM wonderful_kept_pk WHERE k = '2';
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: DELETE FROM wonderful_kept_pk WHERE k = '2';
+                                                ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint evil_kept_k_fkey on table evil_kept (role: regress_evil) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table evil_kept_pk (role: regress_evil) <- rule _RETURN on view wonderful_kept_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint evil_kept_k_fkey on table evil_kept (role: regress_evil) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table evil_kept_pk (role: regress_evil) <- rule _RETURN on view wonderful_kept_pk (role: regress_wonderful) <- session (role: regress_alice)
+DELETE FROM fantastic_kept_pk WHERE k = '3';
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: DELETE FROM fantastic_kept_pk WHERE k = '3';
+                                                ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint evil_kept_k_fkey on table evil_kept (role: regress_evil) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table evil_kept_pk (role: regress_evil) <- rule _RETURN on view fantastic_kept_pk (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint evil_kept_k_fkey on table evil_kept (role: regress_evil) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table evil_kept_pk (role: regress_evil) <- rule _RETURN on view fantastic_kept_pk (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+DELETE FROM evil_kept_pk WHERE k = '4';
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: DELETE FROM evil_kept_pk WHERE k = '4';
+                                           ^
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint evil_kept_k_fkey on table evil_kept (role: regress_evil) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table evil_kept_pk (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint evil_kept_k_fkey on table evil_kept (role: regress_evil) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table evil_kept_pk (role: regress_evil) <- session (bootstrap superuser)
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_kept_parted VALUES (1);
+NOTICE:  evil_immutable: partition key of evil_kept_parted (role: regress_evil) <- rule _RETURN on view wonderful_kept_parted (role: regress_wonderful) <- session (role: regress_alice)
+INSERT INTO fantastic_kept_parted VALUES (1);
+NOTICE:  evil_immutable: partition key of evil_kept_parted (role: regress_evil) <- rule _RETURN on view fantastic_kept_parted (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+INSERT INTO evil_kept_parted VALUES (1);
+NOTICE:  evil_immutable: partition key of evil_kept_parted (role: regress_evil) <- session (bootstrap superuser)
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_kept_call;
+NOTICE:  evil_f: function evil_kept_plpgsql() (role: regress_evil) <- rule _RETURN on view wonderful_kept_call (role: regress_wonderful) <- session (role: regress_alice)
+ r 
+---
+ 1
+(1 row)
+
+SELECT * FROM fantastic_kept_call;
+NOTICE:  evil_f: function evil_kept_plpgsql() (role: regress_evil) <- rule _RETURN on view fantastic_kept_call (role: regress_fantastic) <- session (role: regress_alice)
+ r 
+---
+ 1
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+SELECT evil_kept_plpgsql();
+NOTICE:  evil_f: function evil_kept_plpgsql() (role: regress_evil) <- session (bootstrap superuser)
+ evil_kept_plpgsql 
+-------------------
+                 1
+(1 row)
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3294,7 +3443,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 227 other objects
+NOTICE:  drop cascades to 240 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3395,6 +3544,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 127 other objects (see server log for list)
+and 140 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

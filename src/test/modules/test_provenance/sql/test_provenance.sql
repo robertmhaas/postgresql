@@ -2097,6 +2097,73 @@ RESET SESSION AUTHORIZATION;
 REFRESH MATERIALIZED VIEW CONCURRENTLY fantastic_concurrent;
 
 --
+-- Things that are kept for the session have to say what led to each use of
+-- them, not what led to the first.  alice reaches evil's tables first
+-- through wonderful's views and then through fantastic's; after that the
+-- superuser reaches them with no view at all.  Nothing in a later chain
+-- should mention an earlier way in.
+--
+-- The first table has a default, a CHECK constraint, a column of a domain
+-- with a constraint, an index on an expression and a foreign key.  Deleting
+-- from the table it references runs a query that the foreign key keeps.
+-- The second table is partitioned on an expression.
+--
+SET SESSION AUTHORIZATION regress_evil;
+CREATE DOMAIN evil_kept_domain AS int4 CHECK (evil_eq(VALUE, VALUE));
+CREATE TABLE evil_kept_pk (k evil_int PRIMARY KEY);
+CREATE TABLE evil_kept (a int4 DEFAULT evil_pl(1, 1) CHECK (evil_f(a) > 0),
+						d evil_kept_domain,
+						k evil_int REFERENCES evil_kept_pk);
+CREATE INDEX evil_kept_idx ON evil_kept (evil_immutable(a));
+CREATE TABLE evil_kept_parted (a int4) PARTITION BY LIST (evil_immutable(a));
+CREATE TABLE evil_kept_part PARTITION OF evil_kept_parted DEFAULT;
+CREATE FUNCTION evil_kept_plpgsql() RETURNS int4 LANGUAGE plpgsql
+	AS 'DECLARE r int4; BEGIN SELECT evil_f(a) INTO r FROM t; RETURN r; END';
+GRANT ALL ON evil_kept_pk, evil_kept, evil_kept_parted TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_kept AS SELECT d, k FROM evil_kept;
+CREATE VIEW wonderful_kept_pk AS SELECT k FROM evil_kept_pk;
+CREATE VIEW wonderful_kept_parted AS SELECT a FROM evil_kept_parted;
+CREATE VIEW wonderful_kept_call AS SELECT evil_kept_plpgsql() AS r;
+GRANT ALL ON wonderful_kept, wonderful_kept_pk, wonderful_kept_parted,
+	wonderful_kept_call TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_kept AS SELECT d, k FROM evil_kept;
+CREATE VIEW fantastic_kept_pk AS SELECT k FROM evil_kept_pk;
+CREATE VIEW fantastic_kept_parted AS SELECT a FROM evil_kept_parted;
+CREATE VIEW fantastic_kept_call AS SELECT evil_kept_plpgsql() AS r;
+GRANT ALL ON fantastic_kept, fantastic_kept_pk, fantastic_kept_parted,
+	fantastic_kept_call TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+INSERT INTO evil_kept_pk VALUES ('1'), ('2'), ('3'), ('4');
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_kept VALUES (1, '1');
+INSERT INTO fantastic_kept VALUES (1, '1');
+RESET SESSION AUTHORIZATION;
+INSERT INTO evil_kept (d, k) VALUES (1, '1');
+
+SET SESSION AUTHORIZATION regress_alice;
+DELETE FROM wonderful_kept_pk WHERE k = '2';
+DELETE FROM fantastic_kept_pk WHERE k = '3';
+RESET SESSION AUTHORIZATION;
+DELETE FROM evil_kept_pk WHERE k = '4';
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_kept_parted VALUES (1);
+INSERT INTO fantastic_kept_parted VALUES (1);
+RESET SESSION AUTHORIZATION;
+INSERT INTO evil_kept_parted VALUES (1);
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_kept_call;
+SELECT * FROM fantastic_kept_call;
+RESET SESSION AUTHORIZATION;
+SELECT evil_kept_plpgsql();
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
