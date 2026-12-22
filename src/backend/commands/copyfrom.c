@@ -208,9 +208,13 @@ CopyFromTextLikeInFunc(CopyFromState cstate, Oid atttypid, FmgrInfo *finfo,
 					   Oid *typioparam)
 {
 	Oid			func_oid;
+	ProvenanceIndex pidx;
 
+	/* The input function is called because of the command. */
 	getTypeInputInfo(atttypid, &func_oid, typioparam);
-	fmgr_info_type_input(func_oid, finfo);
+	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
+									   get_typowner(atttypid), 0);
+	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
 /* Implementation of the end callback for text and CSV formats */

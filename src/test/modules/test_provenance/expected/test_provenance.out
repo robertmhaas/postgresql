@@ -453,14 +453,14 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- type text (bootstra
 (1 row)
 
 SELECT '6'::text::evil_int IS NOT NULL;
-NOTICE:  evil_int_in: type input function (bootstrap superuser)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_alice)
  ?column? 
 ----------
  t
 (1 row)
 
 SELECT t::evil_int IS NOT NULL FROM alice_values;
-NOTICE:  evil_int_in: type input function (bootstrap superuser)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- type text (bootstrap superuser) <- session (role: regress_alice)
  ?column? 
 ----------
  t

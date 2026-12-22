@@ -1664,6 +1664,9 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				Oid			sourcetype;
 				Oid			sourcetypeowner;
 				ProvenanceIndex outputpidx;
+				Oid			resulttype = iocoerce->resulttype;
+				Oid			resulttypeowner;
+				ProvenanceIndex inputpidx;
 				Oid			iofunc;
 				bool		typisvarlena;
 				Oid			typioparam;
@@ -1707,9 +1710,14 @@ ExecInitExprRec(Expr *node, ExprState *state, Provenances *provenances,
 				scratch.d.iocoerce.finfo_in = palloc0_object(FmgrInfo);
 				scratch.d.iocoerce.fcinfo_data_in = palloc0(SizeForFunctionCallInfo(3));
 
-				getTypeInputInfo(iocoerce->resulttype,
-								 &iofunc, &typioparam);
-				fmgr_info_type_input(iofunc, scratch.d.iocoerce.finfo_in);
+				getTypeInputInfo(resulttype, &iofunc, &typioparam);
+				resulttypeowner = get_typowner(resulttype);
+				inputpidx = ProvenanceForTypeIOFunction(provenances,
+														resulttype,
+														resulttypeowner,
+														iocoerce->pidx);
+				fmgr_info(iofunc, scratch.d.iocoerce.finfo_in,
+						  provenances, inputpidx);
 				fmgr_info_set_expr((Node *) node, scratch.d.iocoerce.finfo_in);
 				InitFunctionCallInfoData(*scratch.d.iocoerce.fcinfo_data_in,
 										 scratch.d.iocoerce.finfo_in,
@@ -4990,15 +4998,19 @@ ExecInitJsonExpr(JsonExpr *jsexpr, ExprState *state,
 		 * type's input function, which is called by ExecEvalJsonExprPath()
 		 * itself, so no additional step is necessary.
 		 */
+		Oid			typid = jsexpr->returning->typid;
 		Oid			typinput;
 		Oid			typioparam;
+		ProvenanceIndex pidx;
 		FmgrInfo   *finfo;
 		FunctionCallInfo fcinfo;
 
-		getTypeInputInfo(jsexpr->returning->typid, &typinput, &typioparam);
+		getTypeInputInfo(typid, &typinput, &typioparam);
 		finfo = palloc0_object(FmgrInfo);
 		fcinfo = palloc0(SizeForFunctionCallInfo(3));
-		fmgr_info_type_input(typinput, finfo);
+		pidx = ProvenanceForTypeIOFunction(provenances, typid,
+										   get_typowner(typid), jsexpr->pidx);
+		fmgr_info(typinput, finfo, provenances, pidx);
 		fmgr_info_set_expr((Node *) jsexpr->returning, finfo);
 		InitFunctionCallInfoData(*fcinfo, finfo, 3, InvalidOid, NULL, NULL);
 
