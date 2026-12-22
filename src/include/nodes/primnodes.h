@@ -2492,6 +2492,8 @@ typedef struct ForPortionOfExpr
 	List	   *rangeTargetList;	/* List of TargetEntrys to set the time
 									 * column(s) */
 	Oid			withoutPortionProc; /* SRF proc for old_range - target_range */
+	/* provenance index for withoutPortionProc */
+	ProvenanceIndex pidx pg_node_attr(equal_ignore, query_jumble_ignore);
 	ParseLoc	location;		/* token location, or -1 if unknown */
 	ParseLoc	targetLocation; /* token location, or -1 if unknown */
 } ForPortionOfExpr;

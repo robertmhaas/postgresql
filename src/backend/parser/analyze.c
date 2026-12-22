@@ -1576,6 +1576,7 @@ transformForPortionOfClause(ParseState *pstate,
 		}
 	else
 		elog(ERROR, "unexpected opclass: %u", opclass);
+	result->pidx = lookup_pidx;
 
 	if (isUpdate)
 	{
