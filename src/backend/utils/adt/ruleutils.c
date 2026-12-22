@@ -2186,8 +2186,9 @@ pg_get_partition_constraintdef(PG_FUNCTION_ARGS)
 	int			prettyFlags;
 	List	   *context;
 	char	   *consrc;
+	Provenances *provenances = deparse_call_provenances(fcinfo);
 
-	constr_expr = get_partition_qual_relid(relationId);
+	constr_expr = get_partition_qual_relid(relationId, provenances, 0);
 
 	/* Quick exit if no partition constraint */
 	if (constr_expr == NULL)
@@ -2199,8 +2200,7 @@ pg_get_partition_constraintdef(PG_FUNCTION_ARGS)
 	prettyFlags = PRETTYFLAG_INDENT;
 	context = deparse_context_for(get_relation_name(relationId), relationId);
 	consrc = deparse_expression_pretty((Node *) constr_expr, context, false,
-									   false, prettyFlags, 0,
-									   deparse_call_provenances(fcinfo));
+									   false, prettyFlags, 0, provenances);
 
 	PG_RETURN_TEXT_P(string_to_text(consrc));
 }
@@ -2218,7 +2218,10 @@ pg_get_partconstrdef_string(Oid partitionId, char *aliasname,
 	Expr	   *constr_expr;
 	List	   *context;
 
-	constr_expr = get_partition_qual_relid(partitionId);
+	/* What generating the constraint adds does not belong in the caller's. */
+	constr_expr = get_partition_qual_relid(partitionId,
+										   InitProvenancesNoCopy(provenances, 0),
+										   0);
 	context = deparse_context_for(aliasname, partitionId);
 
 	return deparse_expression((Node *) constr_expr, context, true, false,

@@ -32,6 +32,7 @@ typedef struct PartitionKeyData
 	List	   *partexprs;		/* list of expressions in the partitioning
 								 * key, one for each zero-valued partattrs */
 	Provenances *partexprs_provenances; /* provenances for partexprs */
+	bool		partexprs_simplified;	/* const-simplification done? */
 
 	Oid		   *partopfamily;	/* OIDs of operator families */
 	Oid		   *partopcintype;	/* OIDs of opclass declared input data types */
@@ -56,7 +57,8 @@ extern PartitionKey RelationGetPartitionKeyExtended(Relation rel,
 													ProvenanceIndex pidx);
 extern List *RelationGetPartitionQual(Relation rel, Provenances *provenances,
 									  ProvenanceIndex pidx);
-extern Expr *get_partition_qual_relid(Oid relid);
+extern Expr *get_partition_qual_relid(Oid relid, Provenances *provenances,
+									  ProvenanceIndex pidx);
 extern ProvenanceIndex ProvenanceForRelationConstraint(Provenances *provenances,
 													   Relation rel, Oid conoid,
 													   ProvenanceIndex pidx);

@@ -62,9 +62,10 @@ typedef struct PartitionObjectEntry
 
 static HTAB *PartitionObjectHash = NULL;
 
-static void RelationBuildPartitionKey(Relation relation,
-									  Provenances *provenances,
-									  ProvenanceIndex pidx);
+static void RelationBuildPartitionKey(Relation relation);
+static void RelationSimplifyPartitionKey(Relation relation,
+										 Provenances *provenances,
+										 ProvenanceIndex pidx);
 static List *generate_partition_qual(Relation rel, Provenances *provenances,
 									 ProvenanceIndex pidx);
 static ProvenanceIndex partition_object_provenance(Provenances *provenances,
@@ -97,9 +98,11 @@ RelationGetPartitionKey(Relation rel)
 /*
  * RelationGetPartitionKeyExtended -- as above, but say what led to 'rel'
  *
- * Building the key simplifies its expressions, which can call functions, and
- * those calls are made because of whoever asks for the key first.  A caller
- * that may be the first, and knows what led to the relation, should use this.
+ * Simplifying the key's expressions can call functions, so it is not done
+ * until someone who can say what led to the relation asks for the key; those
+ * calls are made because of whoever that is.  Until then the key has the
+ * expressions as they are stored.  A caller that matches the expressions
+ * against others that have been simplified must use this.
  */
 PartitionKey
 RelationGetPartitionKeyExtended(Relation rel, Provenances *provenances,
@@ -109,7 +112,11 @@ RelationGetPartitionKeyExtended(Relation rel, Provenances *provenances,
 		return NULL;
 
 	if (unlikely(rel->rd_partkey == NULL))
-		RelationBuildPartitionKey(rel, provenances, pidx);
+		RelationBuildPartitionKey(rel);
+
+	if (unlikely(!rel->rd_partkey->partexprs_simplified) &&
+		provenances != NULL)
+		RelationSimplifyPartitionKey(rel, provenances, pidx);
 
 	return rel->rd_partkey;
 }
@@ -130,8 +137,7 @@ RelationGetPartitionKeyExtended(Relation rel, Provenances *provenances,
  * permanently.
  */
 static void
-RelationBuildPartitionKey(Relation relation, Provenances *provenances,
-						  ProvenanceIndex pidx)
+RelationBuildPartitionKey(Relation relation)
 {
 	Form_pg_partitioned_table form;
 	HeapTuple	tuple;
@@ -201,33 +207,21 @@ RelationBuildPartitionKey(Relation relation, Provenances *provenances,
 		Node	   *expr;
 		Provenances *local_provenances;
 
-		/* While we build the key, its chains continue with our caller's. */
 		local_provenances = InitProvenancesForPartitionKeyCache(relation);
-		local_provenances->parent = provenances;
-		local_provenances->parent_index = pidx;
 		exprString = TextDatumGetCString(datum);
 		expr = stringToNode(exprString, 0);
 		pfree(exprString);
 
-		/*
-		 * Run the expressions through const-simplification since the planner
-		 * will be comparing them to similarly-processed qual clause operands,
-		 * and may fail to detect valid matches without this step; fix
-		 * opfuncids while at it.  We don't need to bother with
-		 * canonicalize_qual() though, because partition expressions should be
-		 * in canonical form already (ie, no need for OR-merging or constant
-		 * elimination).
-		 */
-		expr = eval_const_expressions(NULL, expr, local_provenances);
+		/* RelationSimplifyPartitionKey does the rest, when it can. */
 		fix_opfuncids(expr);
 
-		local_provenances->parent = NULL;
-		local_provenances->parent_index = 0;
 		oldcxt = MemoryContextSwitchTo(partkeycxt);
 		key->partexprs = (List *) copyObject(expr);
 		key->partexprs_provenances = copyObject(local_provenances);
 		MemoryContextSwitchTo(oldcxt);
 	}
+	else
+		key->partexprs_simplified = true;
 
 	/* Allocate assorted arrays in the partkeycxt, which we'll fill below */
 	oldcxt = MemoryContextSwitchTo(partkeycxt);
@@ -334,6 +328,53 @@ RelationBuildPartitionKey(Relation relation, Provenances *provenances,
 }
 
 /*
+ * RelationSimplifyPartitionKey
+ *		Simplify the expressions of a partition key that has been built
+ *
+ * Run the expressions through const-simplification since the planner will be
+ * comparing them to similarly-processed qual clause operands, and may fail to
+ * detect valid matches without this step.  We don't need to bother with
+ * canonicalize_qual() though, because partition expressions should be in
+ * canonical form already (ie, no need for OR-merging or constant
+ * elimination).
+ *
+ * The expressions and provenances that the key had are left allocated, since
+ * a caller may still be looking at them.  The new provenances have every
+ * entry of the old ones at the same index.
+ */
+static void
+RelationSimplifyPartitionKey(Relation relation, Provenances *provenances,
+							 ProvenanceIndex pidx)
+{
+	PartitionKey key = relation->rd_partkey;
+	Provenances *local_provenances;
+	Node	   *expr;
+	List	   *partexprs;
+	MemoryContext oldcxt;
+
+	/* Meanwhile, the key's chains continue with our caller's. */
+	local_provenances = copyObject(key->partexprs_provenances);
+	local_provenances->parent = provenances;
+	local_provenances->parent_index = pidx;
+
+	expr = eval_const_expressions(NULL, (Node *) key->partexprs,
+								  local_provenances);
+	fix_opfuncids(expr);
+
+	local_provenances->parent = NULL;
+	local_provenances->parent_index = 0;
+
+	oldcxt = MemoryContextSwitchTo(relation->rd_partkeycxt);
+	partexprs = (List *) copyObject(expr);
+	local_provenances = copyObject(local_provenances);
+	MemoryContextSwitchTo(oldcxt);
+
+	key->partexprs = partexprs;
+	key->partexprs_provenances = local_provenances;
+	key->partexprs_simplified = true;
+}
+
+/*
  * RelationGetPartitionQual
  *
  * Returns a list of partition quals
@@ -368,9 +409,12 @@ RelationGetPartitionQual(Relation rel, Provenances *provenances,
  * cases because this supports a SQL function that could be passed any OID.
  * The last case can happen even if relispartition is true, when a default
  * partition is the only partition.
+ *
+ * provenances and pidx are as for RelationGetPartitionQual.
  */
 Expr *
-get_partition_qual_relid(Oid relid)
+get_partition_qual_relid(Oid relid, Provenances *provenances,
+						 ProvenanceIndex pidx)
 {
 	Expr	   *result = NULL;
 
@@ -379,9 +423,12 @@ get_partition_qual_relid(Oid relid)
 	{
 		Relation	rel = relation_open(relid, AccessShareLock);
 		List	   *and_args;
-		Provenances *provenances = InitProvenancesForPartitionKeyCache(rel);
 
-		and_args = generate_partition_qual(rel, provenances, 0);
+		/* someone may have used DirectFunctionCall */
+		if (provenances == NULL)
+			provenances = InitProvenancesForPartitionKeyCache(rel);
+
+		and_args = RelationGetPartitionQual(rel, provenances, pidx);
 
 		/* Convert implicit-AND list format to boolean expression */
 		if (and_args == NIL)
@@ -511,12 +558,7 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	parent = relation_open(parentrelid, AccessShareLock);
 
 	/* If the parent's key has to be built, that is because of our bound. */
-	if (provenances != NULL && parent->rd_partkey == NULL)
-	{
-		bound_pidx = ProvenanceForPartitionBound(provenances, rel, pidx);
-		(void) RelationGetPartitionKeyExtended(parent, provenances,
-											   bound_pidx);
-	}
+	(void) RelationGetPartitionKeyExtended(parent, provenances, pidx);
 
 	/* Get pg_class.relpartbound */
 	tuple = SearchSysCache1(RELOID,
@@ -553,11 +595,18 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 	/* Add the parent's quals and provenances to the list (if any) */
 	if (parent->rd_rel->relispartition)
 	{
-		/* The grandparent's key constrains us because of the parent's bound. */
+		/*
+		 * The grandparent's key constrains us because of the parent's bound.
+		 * If that key has to be built, its chains continue with our caller's.
+		 */
+		my_provenances->parent = provenances;
+		my_provenances->parent_index = pidx;
 		bound_pidx = ProvenanceForPartitionBound(my_provenances, parent, 0);
 		result = list_concat(generate_partition_qual(parent, my_provenances,
 													 bound_pidx),
 							 my_qual);
+		my_provenances->parent = NULL;
+		my_provenances->parent_index = 0;
 	}
 	else
 		result = my_qual;

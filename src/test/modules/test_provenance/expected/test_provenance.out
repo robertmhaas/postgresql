@@ -4177,8 +4177,8 @@ DROP TEXT SEARCH DICTIONARY alice_dictionary;
 RESET SESSION AUTHORIZATION;
 --
 -- A partition key expression with a part that can be computed in advance.
--- That is done when the key is first loaded, because of whatever asked for
--- it: here the command that creates a partition, then alice's INSERT, then
+-- That is done when the key is first asked for by something that can say
+-- why: here the command that creates a partition, then alice's INSERT, then
 -- the planner for her query.  Granting a privilege makes the key be loaded
 -- again.
 --
@@ -4202,6 +4202,54 @@ NOTICE:  evil_immutable: partition key of fantastic_keyfold (role: regress_fanta
  count 
 -------
      1
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+-- Commands that load the key for some other purpose compute nothing.  The
+-- next query does.
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE INDEX ON fantastic_keyfold (a);
+ALTER TABLE fantastic_keyfold ADD COLUMN b int4;
+ALTER TABLE fantastic_keyfold DROP COLUMN b;
+CREATE TRIGGER fantastic_keyfold_trigger BEFORE UPDATE ON fantastic_keyfold
+	FOR EACH ROW EXECUTE FUNCTION suppress_redundant_updates_trigger();
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM fantastic_keyfold;
+NOTICE:  evil_immutable: partition key of fantastic_keyfold (role: regress_fantastic) <- session (role: regress_alice)
+ count 
+-------
+     1
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+-- A partition's constraint needs the key of each ancestor, because of the
+-- bound of the partition below it.
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_keyfold2 PARTITION OF fantastic_keyfold
+	FOR VALUES FROM (100) TO (200)
+	PARTITION BY LIST ((a + evil_immutable(4)));
+NOTICE:  evil_immutable: session (role: regress_fantastic)
+CREATE TABLE fantastic_keyfold2a PARTITION OF fantastic_keyfold2
+	FOR VALUES IN (104);
+NOTICE:  evil_immutable: partition key of fantastic_keyfold2 (role: regress_fantastic) <- session (role: regress_fantastic)
+GRANT ALL ON fantastic_keyfold2a TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+GRANT SELECT ON fantastic_keyfold, fantastic_keyfold2 TO regress_wonderful;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_keyfold2a VALUES (100);
+NOTICE:  evil_immutable: partition key of fantastic_keyfold2 (role: regress_fantastic) <- partition bound of fantastic_keyfold2a (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_keyfold (role: regress_fantastic) <- partition bound of fantastic_keyfold2 (role: regress_fantastic) <- partition key of fantastic_keyfold2 (role: regress_fantastic) <- partition bound of fantastic_keyfold2a (role: regress_fantastic) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+REVOKE SELECT ON fantastic_keyfold, fantastic_keyfold2, fantastic_keyfold2a
+	FROM regress_wonderful;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT pg_get_partition_constraintdef('fantastic_keyfold2a'::regclass);
+NOTICE:  evil_immutable: partition key of fantastic_keyfold2 (role: regress_fantastic) <- partition bound of fantastic_keyfold2a (role: regress_fantastic) <- function pg_get_partition_constraintdef(oid) (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_immutable: partition key of fantastic_keyfold (role: regress_fantastic) <- partition bound of fantastic_keyfold2 (role: regress_fantastic) <- partition key of fantastic_keyfold2 (role: regress_fantastic) <- partition bound of fantastic_keyfold2a (role: regress_fantastic) <- function pg_get_partition_constraintdef(oid) (bootstrap superuser) <- session (role: regress_alice)
+                                         pg_get_partition_constraintdef                                         
+----------------------------------------------------------------------------------------------------------------
+ (((a + 3) IS NOT NULL) AND ((a + 3) >= 100) AND ((a + 3) < 200) AND ((a + 4) IS NOT NULL) AND ((a + 4) = 104))
 (1 row)
 
 RESET SESSION AUTHORIZATION;
