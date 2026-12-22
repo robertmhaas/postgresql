@@ -1242,7 +1242,7 @@ replace_property_refs(Oid propgraphid, Node *node, const List *mappings,
 	context.provenances = provenances;
 	context.pidx = pidx;
 
-	return expression_tree_mutator(node, replace_property_refs_mutator, &context);
+	return replace_property_refs_mutator(node, &context);
 }
 
 /*
