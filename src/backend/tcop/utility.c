@@ -1119,7 +1119,7 @@ ProcessUtilitySlow(ParseState *pstate,
 	PG_TRY();
 	{
 		if (isCompleteQuery)
-			EventTriggerDDLCommandStart(parsetree);
+			EventTriggerDDLCommandStart(parsetree, pstmt->provenances);
 
 		switch (nodeTag(parsetree))
 		{
@@ -1958,8 +1958,8 @@ ProcessUtilitySlow(ParseState *pstate,
 
 		if (isCompleteQuery)
 		{
-			EventTriggerSQLDrop(parsetree);
-			EventTriggerDDLCommandEnd(parsetree);
+			EventTriggerSQLDrop(parsetree, pstmt->provenances);
+			EventTriggerDDLCommandEnd(parsetree, pstmt->provenances);
 		}
 	}
 	PG_FINALLY();

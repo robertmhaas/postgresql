@@ -43,6 +43,7 @@
 #include "funcapi.h"
 #include "lib/ilist.h"
 #include "miscadmin.h"
+#include "nodes/provenance.h"
 #include "parser/parse_func.h"
 #include "pgstat.h"
 #include "storage/lmgr.h"
@@ -112,7 +113,8 @@ static Oid	insert_event_trigger_tuple(const char *trigname, const char *eventnam
 									   Oid evtOwner, Oid funcoid, List *taglist);
 static void validate_ddl_tags(const char *filtervar, List *taglist);
 static void validate_table_rewrite_tags(const char *filtervar, List *taglist);
-static void EventTriggerInvoke(List *fn_oid_list, EventTriggerData *trigdata);
+static void EventTriggerInvoke(List *runlist, EventTriggerData *trigdata,
+							   Provenances *provenances);
 static bool obtain_object_name_namespace(const ObjectAddress *object,
 										 SQLDropObject *obj);
 static const char *stringify_grant_objtype(ObjectType objtype);
@@ -632,9 +634,10 @@ EventTriggerGetTag(Node *parsetree, EventTriggerEvent event)
 }
 
 /*
- * Setup for running triggers for the given event.  Return value is an OID list
- * of functions to run; if there are any, trigdata is filled with an
- * appropriate EventTriggerData for them to receive.
+ * Setup for running triggers for the given event.  Return value is a list of
+ * EventTriggerCacheItems for the triggers to fire, copied without their tag
+ * sets; if there are any, trigdata is filled with an appropriate
+ * EventTriggerData for them to receive.
  */
 static List *
 EventTriggerCommonSetup(Node *parsetree,
@@ -703,8 +706,13 @@ EventTriggerCommonSetup(Node *parsetree,
 
 		if (unfiltered || filter_event_trigger(tag, item))
 		{
+			EventTriggerCacheItem *runitem;
+
 			/* We must plan to fire this trigger. */
-			runlist = lappend_oid(runlist, item->fnoid);
+			runitem = palloc_object(EventTriggerCacheItem);
+			*runitem = *item;
+			runitem->tagset = NULL;
+			runlist = lappend(runlist, runitem);
 		}
 	}
 
@@ -722,9 +730,12 @@ EventTriggerCommonSetup(Node *parsetree,
 
 /*
  * Fire ddl_command_start triggers.
+ *
+ * Here and in the functions below, provenances says what led to the command;
+ * each trigger fires because of whatever is at index 0.
  */
 void
-EventTriggerDDLCommandStart(Node *parsetree)
+EventTriggerDDLCommandStart(Node *parsetree, Provenances *provenances)
 {
 	List	   *runlist;
 	EventTriggerData trigdata;
@@ -759,10 +770,10 @@ EventTriggerDDLCommandStart(Node *parsetree)
 		return;
 
 	/* Run the triggers. */
-	EventTriggerInvoke(runlist, &trigdata);
+	EventTriggerInvoke(runlist, &trigdata, provenances);
 
 	/* Cleanup. */
-	list_free(runlist);
+	list_free_deep(runlist);
 
 	/*
 	 * Make sure anything the event triggers did will be visible to the main
@@ -775,7 +786,7 @@ EventTriggerDDLCommandStart(Node *parsetree)
  * Fire ddl_command_end triggers.
  */
 void
-EventTriggerDDLCommandEnd(Node *parsetree)
+EventTriggerDDLCommandEnd(Node *parsetree, Provenances *provenances)
 {
 	List	   *runlist;
 	EventTriggerData trigdata;
@@ -813,17 +824,17 @@ EventTriggerDDLCommandEnd(Node *parsetree)
 	CommandCounterIncrement();
 
 	/* Run the triggers. */
-	EventTriggerInvoke(runlist, &trigdata);
+	EventTriggerInvoke(runlist, &trigdata, provenances);
 
 	/* Cleanup. */
-	list_free(runlist);
+	list_free_deep(runlist);
 }
 
 /*
  * Fire sql_drop triggers.
  */
 void
-EventTriggerSQLDrop(Node *parsetree)
+EventTriggerSQLDrop(Node *parsetree, Provenances *provenances)
 {
 	List	   *runlist;
 	EventTriggerData trigdata;
@@ -877,7 +888,7 @@ EventTriggerSQLDrop(Node *parsetree)
 	/* Run the triggers. */
 	PG_TRY();
 	{
-		EventTriggerInvoke(runlist, &trigdata);
+		EventTriggerInvoke(runlist, &trigdata, provenances);
 	}
 	PG_FINALLY();
 	{
@@ -922,11 +933,11 @@ EventTriggerOnLogin(void)
 		 */
 		PushActiveSnapshot(GetTransactionSnapshot());
 
-		/* Run the triggers. */
-		EventTriggerInvoke(runlist, &trigdata);
+		/* Run the triggers.  Nothing led to them but the login itself. */
+		EventTriggerInvoke(runlist, &trigdata, InitProvenancesForSession());
 
 		/* Cleanup. */
-		list_free(runlist);
+		list_free_deep(runlist);
 
 		PopActiveSnapshot();
 	}
@@ -1010,7 +1021,8 @@ EventTriggerOnLogin(void)
  * Fire table_rewrite triggers.
  */
 void
-EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
+EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason,
+						 Provenances *provenances)
 {
 	List	   *runlist;
 	EventTriggerData trigdata;
@@ -1052,7 +1064,7 @@ EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
 	/* Run the triggers. */
 	PG_TRY();
 	{
-		EventTriggerInvoke(runlist, &trigdata);
+		EventTriggerInvoke(runlist, &trigdata, provenances);
 	}
 	PG_FINALLY();
 	{
@@ -1073,9 +1085,13 @@ EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
 
 /*
  * Invoke each event trigger in a list of event triggers.
+ *
+ * Each trigger's function is called because of the trigger, which fires
+ * because of whatever is at index 0 of provenances.
  */
 static void
-EventTriggerInvoke(List *fn_oid_list, EventTriggerData *trigdata)
+EventTriggerInvoke(List *runlist, EventTriggerData *trigdata,
+				   Provenances *provenances)
 {
 	MemoryContext context;
 	MemoryContext oldcontext;
@@ -1095,12 +1111,15 @@ EventTriggerInvoke(List *fn_oid_list, EventTriggerData *trigdata)
 	oldcontext = MemoryContextSwitchTo(context);
 
 	/* Call each event trigger. */
-	foreach(lc, fn_oid_list)
+	foreach(lc, runlist)
 	{
 		LOCAL_FCINFO(fcinfo, 0);
-		Oid			fnoid = lfirst_oid(lc);
+		EventTriggerCacheItem *item = lfirst(lc);
+		Oid			fnoid = item->fnoid;
 		FmgrInfo	flinfo;
 		PgStat_FunctionCallUsage fcusage;
+		Provenances *trigger_provenances = NULL;
+		ProvenanceIndex pidx = 0;
 
 		elog(DEBUG1, "EventTriggerInvoke %u", fnoid);
 
@@ -1115,8 +1134,19 @@ EventTriggerInvoke(List *fn_oid_list, EventTriggerData *trigdata)
 		else
 			CommandCounterIncrement();
 
-		/* Look up the function */
-		fmgr_info_no_provenance(fnoid, &flinfo);
+		/*
+		 * Look up the function.  The trigger gets provenances of its own,
+		 * which go away when we reset the context.
+		 *
+		 * PROVENANCE-TODO: Every caller should have provenances to give us.
+		 */
+		if (provenances != NULL)
+		{
+			trigger_provenances = InitProvenances(provenances, 0);
+			pidx = ProvenanceForEventTrigger(trigger_provenances,
+											 item->evtoid, item->owner, 0);
+		}
+		fmgr_info(fnoid, &flinfo, trigger_provenances, pidx);
 
 		/* Call the function, passing no arguments but setting a context. */
 		InitFunctionCallInfoData(*fcinfo, &flinfo, 0,

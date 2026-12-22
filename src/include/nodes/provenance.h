@@ -88,6 +88,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_CAST,			/* pg_cast */
 	PROVENANCE_COLUMN,			/* pg_class, but per-column property */
 	PROVENANCE_CONSTRAINT,		/* pg_constraint */
+	PROVENANCE_EVENT_TRIGGER,	/* pg_event_trigger */
 	PROVENANCE_FILESYSTEM,		/* server filesystem */
 	PROVENANCE_FOREIGN_SERVER,	/* pg_foreign_server */
 	PROVENANCE_FOREIGN_TABLE,	/* pg_class with RELKIND_FOREIGN_TABLE */
@@ -321,6 +322,9 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 				  (oid), (owner), (pidx))
 #define ProvenanceForConstraint(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_CONSTRAINT, \
+				  (oid), (owner), (pidx))
+#define ProvenanceForEventTrigger(provenances, oid, owner, pidx) \
+	GetProvenance((provenances), PROVENANCE_EVENT_TRIGGER, \
 				  (oid), (owner), (pidx))
 #define ProvenanceForFileSystem(provenances, pidx) \
 	GetProvenance((provenances), PROVENANCE_FILESYSTEM, \

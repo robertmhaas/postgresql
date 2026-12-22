@@ -373,6 +373,36 @@ TRUNCATE fantastic_truncate;
 RESET SESSION AUTHORIZATION;
 
 --
+-- Event triggers that call evil's function.  Only a superuser can create or
+-- own one.  They fire when alice creates a table, changes it so that it has
+-- to be rewritten, and drops it; and when wonderful's PL/pgSQL function
+-- creates a table on her behalf.
+--
+CREATE FUNCTION evil_event_trigger() RETURNS event_trigger
+	AS 'test_provenance', 'prov_event_trigger' LANGUAGE C;
+ALTER FUNCTION evil_event_trigger() OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_ddl() RETURNS void
+	AS $$BEGIN CREATE TABLE prov.wonderful_made (a int4); END$$
+	LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+CREATE EVENT TRIGGER regress_prov_start ON ddl_command_start
+	WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION evil_event_trigger();
+CREATE EVENT TRIGGER regress_prov_rewrite ON table_rewrite
+	EXECUTE FUNCTION evil_event_trigger();
+CREATE EVENT TRIGGER regress_prov_drop ON sql_drop
+	WHEN TAG IN ('DROP TABLE') EXECUTE FUNCTION evil_event_trigger();
+
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_event (a int4);
+ALTER TABLE alice_event ALTER COLUMN a TYPE int8;
+DROP TABLE alice_event;
+SELECT wonderful_plpgsql_ddl();
+RESET SESSION AUTHORIZATION;
+
+DROP EVENT TRIGGER regress_prov_start, regress_prov_rewrite, regress_prov_drop;
+
+--
 -- evil's domain.  The first statement checks the constraint by way of a
 -- CoerceToDomain node.  In the second, record_in calls domain_in as a type
 -- input function, so the chain ends at the type input root.

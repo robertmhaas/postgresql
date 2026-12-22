@@ -21,6 +21,7 @@
 #include "catalog/pg_cast_d.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint_d.h"
+#include "catalog/pg_event_trigger_d.h"
 #include "catalog/pg_foreign_server_d.h"
 #include "catalog/pg_opclass_d.h"
 #include "catalog/pg_operator_d.h"
@@ -1026,6 +1027,7 @@ DescribeProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_ATTRDEFAULT:
 		case PROVENANCE_CAST:
 		case PROVENANCE_CONSTRAINT:
+		case PROVENANCE_EVENT_TRIGGER:
 		case PROVENANCE_FOREIGN_SERVER:
 		case PROVENANCE_FUNCTION:
 		case PROVENANCE_OPCLASS:
@@ -1157,6 +1159,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 		case PROVENANCE_CONSTRAINT:
 			class_id = ConstraintRelationId;
 			break;
+		case PROVENANCE_EVENT_TRIGGER:
+			class_id = EventTriggerRelationId;
+			break;
 		case PROVENANCE_FOREIGN_SERVER:
 			class_id = ForeignServerRelationId;
 			break;
@@ -1209,6 +1214,9 @@ DescribeObjectProvenance(ProvenanceKind kind, Oid object_id)
 			return psprintf(_("cast with OID %u"), object_id);
 		case PROVENANCE_CONSTRAINT:
 			return psprintf(_("constraint with OID %u"),
+							object_id);
+		case PROVENANCE_EVENT_TRIGGER:
+			return psprintf(_("event trigger with OID %u"),
 							object_id);
 		case PROVENANCE_FOREIGN_SERVER:
 			return psprintf(_("foreign server with OID %u"),

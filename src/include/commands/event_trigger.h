@@ -58,10 +58,13 @@ extern void AlterEventTriggerOwner_oid(Oid, Oid newOwnerId);
 
 extern bool EventTriggerSupportsObjectType(ObjectType obtype);
 extern bool EventTriggerSupportsObject(const ObjectAddress *object);
-extern void EventTriggerDDLCommandStart(Node *parsetree);
-extern void EventTriggerDDLCommandEnd(Node *parsetree);
-extern void EventTriggerSQLDrop(Node *parsetree);
-extern void EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason);
+extern void EventTriggerDDLCommandStart(Node *parsetree,
+										Provenances *provenances);
+extern void EventTriggerDDLCommandEnd(Node *parsetree,
+									  Provenances *provenances);
+extern void EventTriggerSQLDrop(Node *parsetree, Provenances *provenances);
+extern void EventTriggerTableRewrite(Node *parsetree, Oid tableOid,
+									 int reason, Provenances *provenances);
 extern void EventTriggerOnLogin(void);
 
 extern bool EventTriggerBeginCompleteQuery(void);

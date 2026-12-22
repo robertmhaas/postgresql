@@ -174,6 +174,8 @@ BuildEventTriggerCache(void)
 
 		/* Allocate new cache item. */
 		item = palloc0_object(EventTriggerCacheItem);
+		item->evtoid = form->oid;
+		item->owner = form->evtowner;
 		item->fnoid = form->evtfoid;
 		item->enabled = form->evtenabled;
 

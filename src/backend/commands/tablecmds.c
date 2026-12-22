@@ -6166,7 +6166,8 @@ ATRewriteTables(AlterTableStmt *parsetree, List **wqueue, LOCKMODE lockmode,
 			if (parsetree)
 				EventTriggerTableRewrite((Node *) parsetree,
 										 tab->relid,
-										 tab->rewrite);
+										 tab->rewrite,
+										 provenances);
 
 			/*
 			 * Create transient table that will receive the modified data.

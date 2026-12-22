@@ -20,6 +20,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_authid_d.h"
+#include "commands/event_trigger.h"
 #include "commands/trigger.h"
 #include "fmgr.h"
 #include "funcapi.h"
@@ -44,6 +45,7 @@ PG_FUNCTION_INFO_V1(prov_int4_in);
 PG_FUNCTION_INFO_V1(prov_int4_out);
 PG_FUNCTION_INFO_V1(prov_int4_pl);
 PG_FUNCTION_INFO_V1(prov_int4_srf);
+PG_FUNCTION_INFO_V1(prov_event_trigger);
 PG_FUNCTION_INFO_V1(prov_trigger);
 PG_FUNCTION_INFO_V1(prov_registered_round_trip);
 
@@ -154,6 +156,20 @@ prov_int4_srf(PG_FUNCTION_ARGS)
 	tuplestore_putvalues(rsinfo->setResult, rsinfo->setDesc, &value, &isnull);
 
 	return (Datum) 0;
+}
+
+/*
+ * An event trigger function that does nothing.
+ */
+Datum
+prov_event_trigger(PG_FUNCTION_ARGS)
+{
+	if (!CALLED_AS_EVENT_TRIGGER(fcinfo))
+		elog(ERROR, "prov_event_trigger: not called by event trigger manager");
+
+	report_provenance(fcinfo);
+
+	PG_RETURN_NULL();
 }
 
 /*

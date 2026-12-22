@@ -507,6 +507,42 @@ TRUNCATE fantastic_truncate;
 NOTICE:  evil_trigger: trigger fantastic_truncate on table fantastic_truncate (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- Event triggers that call evil's function.  Only a superuser can create or
+-- own one.  They fire when alice creates a table, changes it so that it has
+-- to be rewritten, and drops it; and when wonderful's PL/pgSQL function
+-- creates a table on her behalf.
+--
+CREATE FUNCTION evil_event_trigger() RETURNS event_trigger
+	AS 'test_provenance', 'prov_event_trigger' LANGUAGE C;
+ALTER FUNCTION evil_event_trigger() OWNER TO regress_evil;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_ddl() RETURNS void
+	AS $$BEGIN CREATE TABLE prov.wonderful_made (a int4); END$$
+	LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+CREATE EVENT TRIGGER regress_prov_start ON ddl_command_start
+	WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION evil_event_trigger();
+CREATE EVENT TRIGGER regress_prov_rewrite ON table_rewrite
+	EXECUTE FUNCTION evil_event_trigger();
+CREATE EVENT TRIGGER regress_prov_drop ON sql_drop
+	WHEN TAG IN ('DROP TABLE') EXECUTE FUNCTION evil_event_trigger();
+SET SESSION AUTHORIZATION regress_alice;
+CREATE TABLE alice_event (a int4);
+NOTICE:  evil_event_trigger: event trigger regress_prov_start (bootstrap superuser) <- session (role: regress_alice)
+ALTER TABLE alice_event ALTER COLUMN a TYPE int8;
+NOTICE:  evil_event_trigger: event trigger regress_prov_rewrite (bootstrap superuser) <- session (role: regress_alice)
+DROP TABLE alice_event;
+NOTICE:  evil_event_trigger: event trigger regress_prov_drop (bootstrap superuser) <- session (role: regress_alice)
+SELECT wonderful_plpgsql_ddl();
+NOTICE:  evil_event_trigger: event trigger regress_prov_start (bootstrap superuser) <- function wonderful_plpgsql_ddl() (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql_ddl 
+-----------------------
+ 
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+DROP EVENT TRIGGER regress_prov_start, regress_prov_rewrite, regress_prov_drop;
+--
 -- evil's domain.  The first statement checks the constraint by way of a
 -- CoerceToDomain node.  In the second, record_in calls domain_in as a type
 -- input function, so the chain ends at the type input root.
@@ -1109,7 +1145,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 88 other objects
+NOTICE:  drop cascades to 91 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1152,6 +1188,9 @@ drop cascades to table fantastic_before
 drop cascades to table fantastic_after
 drop cascades to table fantastic_deferred
 drop cascades to table fantastic_truncate
+drop cascades to function evil_event_trigger()
+drop cascades to function wonderful_plpgsql_ddl()
+drop cascades to table wonderful_made
 drop cascades to type evil_domain
 drop cascades to type alice_composite
 drop cascades to type alice_plain
