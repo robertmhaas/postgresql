@@ -2871,6 +2871,7 @@ ri_FastPathCheck(RI_ConstraintInfo *riinfo,
 	Oid			saved_userid;
 	int			saved_sec_context;
 	Snapshot	snapshot;
+	FastPathMeta *fpmeta;
 
 	INJECTION_POINT("ri-before-pk-lock", NULL);
 
@@ -2942,13 +2943,23 @@ ri_FastPathCheck(RI_ConstraintInfo *riinfo,
 		riinfo = ri_LoadConstraintInfo(riinfo->constraint_id);
 		ri_populate_fastpath_metadata(riinfo, fk_rel, idx_rel);
 	}
-	Assert(riinfo->fpmeta);
+
+	/*
+	 * Use our own pointer to the metadata from here on.  The permission
+	 * checks below look up catalog entries and so can process invalidation
+	 * messages, which detach riinfo->fpmeta (see
+	 * InvalidateConstraintCacheCallBack()); the detached object stays valid
+	 * until AtEOXact_RI().  ri_fastpath_has_cast() reads riinfo->fpmeta, so
+	 * it must come before them.
+	 */
+	fpmeta = riinfo->fpmeta;
+	Assert(fpmeta);
 	if (ri_fastpath_has_cast(riinfo))
 		provenances = ri_CastProvenances(riinfo, fk_rel, fcinfo, &pidx);
-	ri_CheckFunctionPermissions(riinfo, riinfo->fpmeta);
+	ri_CheckFunctionPermissions(riinfo, fpmeta);
 	ri_ExtractValues(fk_rel, newslot, riinfo, false, pk_vals, pk_nulls);
-	build_index_scankeys(riinfo, riinfo->fpmeta, idx_rel, pk_vals, pk_nulls,
-						 skey, provenances, pidx);
+	build_index_scankeys(riinfo, fpmeta, idx_rel, pk_vals, pk_nulls, skey,
+						 provenances, pidx);
 	found = ri_FastPathProbeOne(pk_rel, idx_rel, scandesc, slot,
 								snapshot, riinfo, skey, riinfo->nkeys);
 	SetUserIdAndSecContext(saved_userid, saved_sec_context);
