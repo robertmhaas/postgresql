@@ -1536,7 +1536,8 @@ DefineIndex(ParseState *pstate,
 					childStmt = generateClonedIndexStmt(NULL,
 														parentIndex,
 														attmap,
-														NULL);
+														NULL,
+														pstate->p_provenances);
 
 					/*
 					 * Recurse as the starting user ID.  Callee will use that

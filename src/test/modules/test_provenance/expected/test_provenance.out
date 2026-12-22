@@ -1734,6 +1734,30 @@ CREATE INDEX CONCURRENTLY fantastic_index_concurrently
 	ON fantastic_index (evil_immutable(a + 1));
 NOTICE:  evil_immutable: index expressions on prov.fantastic_index_concurrently (role: regress_fantastic) <- session (bootstrap superuser)
 --
+-- An index on a partitioned table is copied to each partition.  When the
+-- copy is built, its expressions are evaluated with a chain that names the
+-- index they were copied from.  CREATE TABLE LIKE copies an index too, but
+-- builds it on an empty table, so that the expressions are first evaluated
+-- as the copy's own.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE INDEX fantastic_parted_idx ON fantastic_parted (evil_immutable(b));
+NOTICE:  evil_immutable: index expressions on prov.fantastic_parted_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on prov.fantastic_parted_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+CREATE TABLE fantastic_part3 (a int4, b int4);
+INSERT INTO fantastic_part3 VALUES (25, 25);
+ALTER TABLE fantastic_parted ATTACH PARTITION fantastic_part3
+	FOR VALUES FROM (20) TO (30);
+NOTICE:  evil_immutable: index expressions on prov.fantastic_parted_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: partition key of fantastic_parted (role: regress_fantastic) <- session (role: regress_fantastic)
+CREATE TABLE fantastic_index_like (LIKE fantastic_index INCLUDING INDEXES);
+INSERT INTO fantastic_index_like VALUES (1);
+NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_idx (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_immutable: index expressions on fantastic_index_like_evil_immutable_idx1 (role: regress_fantastic) <- session (role: regress_fantastic)
+RESET SESSION AUTHORIZATION;
+--
 -- An exclusion constraint looks for conflicting rows with an operator from
 -- the index's operator class, on the executor's own account.
 --
@@ -1774,7 +1798,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 123 other objects
+NOTICE:  drop cascades to 124 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1875,6 +1899,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 23 other objects (see server log for list)
+and 24 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

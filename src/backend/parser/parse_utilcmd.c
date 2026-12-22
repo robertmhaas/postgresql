@@ -1573,7 +1573,8 @@ expandTableLikeClause(RangeVar *heapRel, TableLikeClause *table_like_clause,
 			index_stmt = generateClonedIndexStmt(heapRel,
 												 parent_index,
 												 attmap,
-												 NULL);
+												 NULL,
+												 provenances);
 
 			/* Copy comment on index, if requested */
 			if (table_like_clause->options & CREATE_TABLE_LIKE_COMMENTS)
@@ -1692,6 +1693,10 @@ transformOfType(CreateStmtContext *cxt, TypeName *ofTypename)
  * If constraintOid isn't NULL, we store the OID of any constraint associated
  * with the index there.
  *
+ * The provenance of any index expressions is the source index, which we add
+ * to 'provenances'.  The caller must see that those are the provenances the
+ * IndexStmt is executed with.
+ *
  * Unlike transformIndexConstraint, we don't make any effort to force primary
  * key columns to be not-null.  The larger cloning process this is part of
  * should have cloned their not-null status separately (and DefineIndex will
@@ -1700,7 +1705,8 @@ transformOfType(CreateStmtContext *cxt, TypeName *ofTypename)
 IndexStmt *
 generateClonedIndexStmt(RangeVar *heapRel, Relation source_idx,
 						const AttrMap *attmap,
-						Oid *constraintOid)
+						Oid *constraintOid,
+						Provenances *provenances)
 {
 	Oid			source_relid = RelationGetRelid(source_idx);
 	HeapTuple	ht_idxrel;
@@ -1868,10 +1874,11 @@ generateClonedIndexStmt(RangeVar *heapRel, Relation source_idx,
 	if (!isnull)
 	{
 		char	   *exprsString;
+		ProvenanceIndex pidx;
 
+		pidx = ProvenanceForIndexExpression(provenances, source_idx, 0);
 		exprsString = TextDatumGetCString(datum);
-		/* PROVENANCE-TODO: no provenances available?! */
-		indexprs = (List *) stringToNode(exprsString, -2);
+		indexprs = (List *) stringToNode(exprsString, pidx);
 	}
 	else
 		indexprs = NIL;

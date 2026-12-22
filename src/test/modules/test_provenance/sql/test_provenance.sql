@@ -1102,6 +1102,23 @@ CREATE INDEX CONCURRENTLY fantastic_index_concurrently
 	ON fantastic_index (evil_immutable(a + 1));
 
 --
+-- An index on a partitioned table is copied to each partition.  When the
+-- copy is built, its expressions are evaluated with a chain that names the
+-- index they were copied from.  CREATE TABLE LIKE copies an index too, but
+-- builds it on an empty table, so that the expressions are first evaluated
+-- as the copy's own.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE INDEX fantastic_parted_idx ON fantastic_parted (evil_immutable(b));
+CREATE TABLE fantastic_part3 (a int4, b int4);
+INSERT INTO fantastic_part3 VALUES (25, 25);
+ALTER TABLE fantastic_parted ATTACH PARTITION fantastic_part3
+	FOR VALUES FROM (20) TO (30);
+CREATE TABLE fantastic_index_like (LIKE fantastic_index INCLUDING INDEXES);
+INSERT INTO fantastic_index_like VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
 -- An exclusion constraint looks for conflicting rows with an operator from
 -- the index's operator class, on the executor's own account.
 --

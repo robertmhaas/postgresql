@@ -1405,7 +1405,8 @@ DefineRelation(ParseState *pstate, CreateStmt *stmt, char relkind, Oid ownerId,
 										   false);
 			idxstmt =
 				generateClonedIndexStmt(NULL, idxRel,
-										attmap, &constraintOid);
+										attmap, &constraintOid,
+										pstate->p_provenances);
 			DefineIndex(pstate,
 						RelationGetRelid(rel),
 						idxstmt,
@@ -21365,7 +21366,8 @@ AttachPartitionEnsureIndexes(List **wqueue, Relation rel, Relation attachrel,
 
 			stmt = generateClonedIndexStmt(NULL,
 										   idxRel, attmap,
-										   &conOid);
+										   &conOid,
+										   pstate->p_provenances);
 			DefineIndex(pstate,
 						RelationGetRelid(attachrel), stmt, InvalidOid,
 						RelationGetRelid(idxRel),
