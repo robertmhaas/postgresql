@@ -483,8 +483,11 @@ check_provenance_links(Oid functionId, Provenances *provenances,
 	ProvenanceKind child_kind = PROVENANCE_FUNCTION;
 	Oid			child = functionId;
 
-	/* The lookups below can bring us back here. */
-	if (in_progress || !IsTransactionState())
+	/*
+	 * The lookups below can bring us back here, and the catalogs cannot be
+	 * read while they are being made.
+	 */
+	if (in_progress || !IsTransactionState() || IsBootstrapProcessingMode())
 		return;
 
 	in_progress = true;
