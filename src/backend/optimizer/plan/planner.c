@@ -7172,9 +7172,11 @@ expression_planner_with_deps(Expr *expr,
  * Return true to use sorting, false to use an indexscan.
  *
  * Note: caller had better already hold some type of lock on the table.
+ *
+ * 'provenances' says what led to the command.
  */
 bool
-plan_cluster_use_sort(Oid tableOid, Oid indexOid)
+plan_cluster_use_sort(Oid tableOid, Oid indexOid, Provenances *provenances)
 {
 	PlannerInfo *root;
 	Query	   *query;
@@ -7198,6 +7200,7 @@ plan_cluster_use_sort(Oid tableOid, Oid indexOid)
 	query->commandType = CMD_SELECT;
 
 	glob = makeNode(PlannerGlobal);
+	glob->provenances = InitProvenances(provenances, 0);
 
 	root = makeNode(PlannerInfo);
 	root->parse = query;
@@ -7243,6 +7246,8 @@ plan_cluster_use_sort(Oid tableOid, Oid indexOid)
 	 */
 	if (lc == NULL)				/* not in the list? */
 		return true;			/* use sort */
+
+	merge_index_provenances(root, indexInfo);
 
 	/*
 	 * Rather than doing all the pushups that would be needed to use
@@ -7325,6 +7330,7 @@ plan_create_index_workers(Oid tableOid, Oid indexOid,
 	query->commandType = CMD_SELECT;
 
 	glob = makeNode(PlannerGlobal);
+	glob->provenances = InitProvenances(provenances, 0);
 
 	root = makeNode(PlannerInfo);
 	root->parse = query;

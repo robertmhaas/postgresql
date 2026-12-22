@@ -1473,6 +1473,31 @@ ALTER TABLE fantastic_added ADD COLUMN d evil_default_domain;
 ALTER TABLE fantastic_added ADD COLUMN e evil_domain DEFAULT 5;
 
 --
+-- fantastic's partial index, with evil's operator in its predicate, and
+-- wonderful's view of the table, with a clause that lets the index be used.
+-- When alice reads the view, the planner estimates how many rows the clause
+-- lets through, and how many the predicate does, and the estimator applies
+-- the operator to the table's statistics for each.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_partial (a int4, b int4);
+INSERT INTO fantastic_partial SELECT g % 3, g FROM generate_series(1, 30) g;
+CREATE INDEX fantastic_partial_b ON fantastic_partial (b) WHERE a <?< 2;
+ANALYZE fantastic_partial;
+GRANT SELECT ON fantastic_partial TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_partial_view AS
+	SELECT b FROM fantastic_partial WHERE a <?< 2;
+GRANT SELECT ON wonderful_partial_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SET enable_seqscan = off;
+EXPLAIN (COSTS OFF) SELECT * FROM wonderful_partial_view WHERE b = 5;
+RESET enable_seqscan;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

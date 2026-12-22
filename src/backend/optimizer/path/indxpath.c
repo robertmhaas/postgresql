@@ -277,12 +277,7 @@ create_index_paths(PlannerInfo *root, RelOptInfo *rel)
 			continue;
 
 		/* Merge index provenances into the global list. */
-		if (index->indexprs_provenances)
-			AppendProvenances(root->glob->provenances,
-							  index->indexprs_provenances, 0);
-		if (index->indpred_provenances)
-			AppendProvenances(root->glob->provenances,
-							  index->indpred_provenances, 0);
+		merge_index_provenances(root, index);
 
 		/*
 		 * Identify the restriction clauses that can match the index.
@@ -1175,12 +1170,7 @@ build_paths_for_OR(PlannerInfo *root, RelOptInfo *rel,
 		/*
 		 * Construct paths if possible.
 		 */
-		if (index->indexprs_provenances)
-			AppendProvenances(root->glob->provenances,
-							  index->indexprs_provenances, 0);
-		if (index->indpred_provenances)
-			AppendProvenances(root->glob->provenances,
-							  index->indpred_provenances, 0);
+		merge_index_provenances(root, index);
 		indexpaths = build_index_paths(root, rel,
 									   index, &clauseset,
 									   useful_predicate,

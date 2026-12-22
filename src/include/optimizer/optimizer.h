@@ -115,7 +115,8 @@ extern Expr *expression_planner_with_deps(Expr *expr,
 										  List **invalItems,
 										  Provenances *provenances);
 
-extern bool plan_cluster_use_sort(Oid tableOid, Oid indexOid);
+extern bool plan_cluster_use_sort(Oid tableOid, Oid indexOid,
+								  Provenances *provenances);
 extern int	plan_create_index_workers(Oid tableOid, Oid indexOid,
 									  Provenances *provenances);
 

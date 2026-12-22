@@ -2246,6 +2246,41 @@ NOTICE:  evil_f: type evil_default_domain (role: regress_evil) <- session (boots
 ALTER TABLE fantastic_added ADD COLUMN e evil_domain DEFAULT 5;
 NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- default value for column e of table fantastic_added (role: regress_fantastic) <- session (bootstrap superuser)
 --
+-- fantastic's partial index, with evil's operator in its predicate, and
+-- wonderful's view of the table, with a clause that lets the index be used.
+-- When alice reads the view, the planner estimates how many rows the clause
+-- lets through, and how many the predicate does, and the estimator applies
+-- the operator to the table's statistics for each.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_partial (a int4, b int4);
+INSERT INTO fantastic_partial SELECT g % 3, g FROM generate_series(1, 30) g;
+CREATE INDEX fantastic_partial_b ON fantastic_partial (b) WHERE a <?< 2;
+NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- session (role: regress_fantastic)
+ANALYZE fantastic_partial;
+NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index predicate of prov.fantastic_partial_b (role: regress_fantastic) <- session (role: regress_fantastic)
+GRANT SELECT ON fantastic_partial TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_partial_view AS
+	SELECT b FROM fantastic_partial WHERE a <?< 2;
+GRANT SELECT ON wonderful_partial_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SET enable_seqscan = off;
+EXPLAIN (COSTS OFF) SELECT * FROM wonderful_partial_view WHERE b = 5;
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- function scalarltsel(internal,oid,internal,integer) (bootstrap superuser) <- operator <?<(integer,integer) (role: regress_evil) <- rule _RETURN on view wonderful_partial_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- function scalarltsel(internal,oid,internal,integer) (bootstrap superuser) <- operator <?<(integer,integer) (role: regress_evil) <- index predicate of fantastic_partial_b (role: regress_fantastic) <- rule _RETURN on view wonderful_partial_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- function scalarltsel(internal,oid,internal,integer) (bootstrap superuser) <- operator <?<(integer,integer) (role: regress_evil) <- index predicate of fantastic_partial_b (role: regress_fantastic) <- rule _RETURN on view wonderful_partial_view (role: regress_wonderful) <- session (role: regress_alice)
+                           QUERY PLAN                           
+----------------------------------------------------------------
+ Index Only Scan using fantastic_partial_b on fantastic_partial
+   Index Cond: (b = 5)
+(2 rows)
+
+RESET enable_seqscan;
+RESET SESSION AUTHORIZATION;
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -2266,7 +2301,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 153 other objects
+NOTICE:  drop cascades to 155 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2367,6 +2402,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 53 other objects (see server log for list)
+and 55 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

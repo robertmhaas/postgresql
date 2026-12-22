@@ -24,6 +24,8 @@ extern void get_relation_notnullatts(PlannerInfo *root, Relation relation);
 
 extern Bitmapset *find_relation_notnullatts(PlannerInfo *root, Oid relid);
 
+extern void merge_index_provenances(PlannerInfo *root, IndexOptInfo *index);
+
 extern List *infer_arbiter_indexes(PlannerInfo *root);
 
 extern void estimate_rel_size(Relation rel, int32 *attr_widths,

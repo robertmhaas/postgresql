@@ -124,7 +124,9 @@ get_relation_info(PlannerInfo *root, Oid relationObjectId, bool inhparent,
 				  RelOptInfo *rel)
 {
 	Index		varno = rel->relid;
+	Provenances *provenances = root->glob->provenances;
 	ProvenanceIndex pidx = planner_rt_fetch(varno, root)->pidx;
+	Provenances *kept;
 	Relation	relation;
 	bool		hasindex;
 	List	   *indexinfos = NIL;
@@ -434,36 +436,43 @@ get_relation_info(PlannerInfo *root, Oid relationObjectId, bool inhparent,
 			 * and predicate through const-simplification again, using a valid
 			 * "root".  This ensures that NullTest quals for Vars can be
 			 * properly reduced.
+			 *
+			 * The copies come with provenances of their own, whose chains
+			 * continue with that of the relation's range table entry.  They
+			 * stay separate from the planner's unless the index turns out to
+			 * matter; see merge_index_provenances.
 			 */
 			info->indexprs =
-				RelationGetIndexExpressions(indexRelation,
-											root->glob->provenances, pidx);
-			info->indexprs_provenances =
-				copyObject(indexRelation->rd_indexprs_provenances);
+				RelationGetIndexExpressions(indexRelation, provenances, pidx);
 			info->indpred =
-				RelationGetIndexPredicate(indexRelation,
-										  root->glob->provenances, pidx);
-			info->indpred_provenances =
-				copyObject(indexRelation->rd_indpred_provenances);
+				RelationGetIndexPredicate(indexRelation, provenances, pidx);
 			if (info->indexprs)
 			{
+				kept = copyObject(indexRelation->rd_indexprs_provenances);
+				kept->parent = provenances;
+				kept->parent_index = pidx;
+				info->indexprs_provenances = kept;
 				if (varno != 1)
 					ChangeVarNodes((Node *) info->indexprs, 1, varno, 0);
 
 				info->indexprs = (List *)
 					eval_const_expressions(root,
 										   (Node *) info->indexprs,
-										   info->indexprs_provenances);
+										   kept);
 			}
 			if (info->indpred)
 			{
+				kept = copyObject(indexRelation->rd_indpred_provenances);
+				kept->parent = provenances;
+				kept->parent_index = pidx;
+				info->indpred_provenances = kept;
 				if (varno != 1)
 					ChangeVarNodes((Node *) info->indpred, 1, varno, 0);
 
 				info->indpred = (List *)
 					eval_const_expressions(root,
 										   (Node *) make_ands_explicit(info->indpred),
-										   info->indpred_provenances);
+										   kept);
 				info->indpred = make_ands_implicit((Expr *) info->indpred);
 			}
 
@@ -793,6 +802,48 @@ find_relation_notnullatts(PlannerInfo *root, Oid relid)
 }
 
 /*
+ * merge_index_provenances -
+ *	  Make an index's expressions and predicate usable like any other tree
+ *	  the planner has.
+ *
+ * get_relation_info leaves them with provenances of their own, so that a
+ * plan's provenances say nothing of an index that had no bearing on it.
+ * Before they are costed, estimated or put into a path, their provenances
+ * have to be added to the planner's, and the trees adjusted to match.  It
+ * is harmless to call this again for the same index.
+ */
+void
+merge_index_provenances(PlannerInfo *root, IndexOptInfo *index)
+{
+	Provenances *provenances = root->glob->provenances;
+	Provenances *kept;
+	ProvenanceIndex pidx;
+	ProvenanceIndex offset;
+
+	pidx = planner_rt_fetch(index->rel->relid, root)->pidx;
+
+	if (index->indexprs_provenances != NULL)
+	{
+		kept = index->indexprs_provenances;
+		kept->parent = NULL;
+		kept->parent_index = 0;
+		offset = AppendProvenances(provenances, kept, pidx);
+		OffsetProvenances((Node *) index->indexprs, offset);
+		index->indexprs_provenances = NULL;
+	}
+
+	if (index->indpred_provenances != NULL)
+	{
+		kept = index->indpred_provenances;
+		kept->parent = NULL;
+		kept->parent_index = 0;
+		offset = AppendProvenances(provenances, kept, pidx);
+		OffsetProvenances((Node *) index->indpred, offset);
+		index->indpred_provenances = NULL;
+	}
+}
+
+/*
  * infer_arbiter_indexes -
  *	  Determine the unique indexes used to arbitrate speculative insertion.
  *
@@ -985,6 +1036,7 @@ infer_arbiter_indexes(PlannerInfo *root)
 		AttrNumber	natt;
 		bool		match;
 		Provenances *provenances;
+		Provenances *kept;
 
 		/*
 		 * Extract info from the relation descriptor for the index.
@@ -1100,9 +1152,12 @@ infer_arbiter_indexes(PlannerInfo *root)
 		idxExprs = RelationGetIndexExpressions(idxRel,
 											   root->glob->provenances,
 											   rte->pidx);
-		provenances = copyObject(idxRel->rd_indexprs_provenances);
 		if (idxExprs)
 		{
+			kept = idxRel->rd_indexprs_provenances;
+			provenances =
+				InitProvenancesFromCache(kept, root->glob->provenances,
+										 rte->pidx);
 			if (varno != 1)
 				ChangeVarNodes((Node *) idxExprs, 1, varno, 0);
 
@@ -1172,9 +1227,12 @@ infer_arbiter_indexes(PlannerInfo *root)
 		predExprs = RelationGetIndexPredicate(idxRel,
 											  root->glob->provenances,
 											  rte->pidx);
-		provenances = copyObject(idxRel->rd_indpred_provenances);
 		if (predExprs)
 		{
+			kept = idxRel->rd_indpred_provenances;
+			provenances =
+				InitProvenancesFromCache(kept, root->glob->provenances,
+										 rte->pidx);
 			if (varno != 1)
 				ChangeVarNodes((Node *) predExprs, 1, varno, 0);
 

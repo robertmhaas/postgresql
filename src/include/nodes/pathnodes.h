@@ -1413,9 +1413,11 @@ typedef struct IndexOptInfo
 	/* predicate if a partial index, else NIL */
 	List	   *indpred;
 
-	/* provenances for indexprs expressions (set in get_relation_info) */
+	/*
+	 * provenances for indexprs and for indpred, until merge_index_provenances
+	 * adds them to the planner's and sets these to NULL
+	 */
 	Provenances *indexprs_provenances;
-	/* provenances for indpred expressions (set in get_relation_info) */
 	Provenances *indpred_provenances;
 
 	/* targetlist representing index columns */
