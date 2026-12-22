@@ -2439,8 +2439,9 @@ CommuteOpExpr(OpExpr *clause, Provenances *provenances)
 	 * The commutator is here because of the original operator, so that is
 	 * what extends the provenance chain.
 	 */
-	clause->pidx = ProvenanceForOperator(provenances, clause->opno, op_owner,
-										 clause->pidx);
+	clause->pidx = ProvenanceForCommutedOperator(provenances, clause->opno,
+												 op_owner, opoid,
+												 clause->pidx);
 	clause->opno = opoid;
 	clause->opfuncid = InvalidOid;
 	clause->oprowner = InvalidOid;

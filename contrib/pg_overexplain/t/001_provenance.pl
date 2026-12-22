@@ -271,7 +271,6 @@ EOQ
 Provenance 0: session (role: p_superuser)
 Provenance 1: property graph gt_graph2 (role: p_normaluser)
 Provenance 2: planner (role: BOOTSTRAP_SUPERUSER)
-Provenance 3: operator =(integer,integer) (role: BOOTSTRAP_SUPERUSER)
 EOP
 
 # Expression index — indexprs provenance appears because expression indexes

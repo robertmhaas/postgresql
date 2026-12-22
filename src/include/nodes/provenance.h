@@ -366,6 +366,10 @@ extern void OffsetProvenances(Node *node, ProvenanceIndex offset);
 #define ProvenanceForColumn(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_COLUMN, \
 				  (oid), (owner), (pidx))
+/* An operator that is its own commutator is not there because of itself. */
+#define ProvenanceForCommutedOperator(provenances, oid, owner, commutator, pidx) \
+	((commutator) == (oid) ? (pidx) : \
+	 ProvenanceForOperator((provenances), (oid), (owner), (pidx)))
 #define ProvenanceForConstraint(provenances, oid, owner, pidx) \
 	GetProvenance((provenances), PROVENANCE_CONSTRAINT, \
 				  (oid), (owner), (pidx))

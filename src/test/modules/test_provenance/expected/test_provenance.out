@@ -2533,7 +2533,7 @@ NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_hash: executor (bootstrap superuser)
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- session (role: regress_alice)
 NOTICE:  evil_int_hash: executor (bootstrap superuser)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- planner (bootstrap superuser) <- session (role: regress_alice)
  count 
 -------
      8
@@ -3005,10 +3005,10 @@ GRANT SELECT ON wonderful_exists_view TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT * FROM wonderful_exists_view;
-NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
-NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_hash: executor (bootstrap superuser) <- operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- rule _RETURN on view wonderful_exists_view (role: regress_wonderful) <- session (role: regress_alice)
  e 
 ---
  t

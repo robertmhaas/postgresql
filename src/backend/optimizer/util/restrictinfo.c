@@ -369,8 +369,9 @@ commute_restrictinfo(RestrictInfo *rinfo, Oid comm_op, Oid op_owner,
 	newclause->args = list_make2(lsecond(clause->args),
 								 linitial(clause->args));
 	/* extend the provenance chain with the original operator */
-	newclause->pidx = ProvenanceForOperator(provenances, clause->opno,
-											op_owner, clause->pidx);
+	newclause->pidx = ProvenanceForCommutedOperator(provenances,
+													clause->opno, op_owner,
+													comm_op, clause->pidx);
 
 	/* likewise, flat-copy all the fields of rinfo ... */
 	result = makeNode(RestrictInfo);
