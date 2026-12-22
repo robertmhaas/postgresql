@@ -16038,7 +16038,6 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		Oid			oldId = lfirst_oid(oid_item);
 		Oid			relid;
 		Relation	rel;
-		Provenances *object_provenances;
 		ProvenanceIndex pidx;
 
 		relid = IndexGetRelation(oldId, false);
@@ -16052,10 +16051,10 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		else
 			rel = relation_open(relid, AccessExclusiveLock);
 
-		object_provenances = InitProvenances(provenances, 0);
-		pidx = ProvenanceForIndexDefinition(object_provenances, oldId,
+		/* As for a constraint, the old index's entry goes with the command. */
+		pidx = ProvenanceForIndexDefinition(provenances, oldId,
 											rel->rd_rel->relowner, 0);
-		ATPostAlterTypeParse(rel, InvalidOid, object_provenances,
+		ATPostAlterTypeParse(rel, InvalidOid, provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -16199,7 +16198,8 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Provenances *provenances,
 									 transformIndexStmt(oldRelId,
 														(IndexStmt *) stmt,
 														cmd,
-														provenances));
+														provenances,
+														provenance_index));
 		else if (IsA(stmt, AlterTableStmt))
 		{
 			List	   *beforeStmts;

@@ -27,7 +27,8 @@ extern AlterTableStmt *transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 											   Provenances *provenances);
 extern IndexStmt *transformIndexStmt(Oid relid, IndexStmt *stmt,
 									 const char *queryString,
-									 Provenances *provenances);
+									 Provenances *provenances,
+									 ProvenanceIndex pidx);
 extern CreateStatsStmt *transformStatsStmt(ParseState *pstate, Oid relid,
 										   CreateStatsStmt *stmt);
 extern void transformRuleStmt(ParseState *pstate, RuleStmt *stmt,

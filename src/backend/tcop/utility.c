@@ -1553,7 +1553,7 @@ ProcessUtilitySlow(ParseState *pstate,
 
 					/* Run parse analysis ... */
 					stmt = transformIndexStmt(relid, stmt, queryString,
-											  pstate->p_provenances);
+											  pstate->p_provenances, 0);
 
 					/* ... and do it */
 					EventTriggerAlterTableStart(parsetree);

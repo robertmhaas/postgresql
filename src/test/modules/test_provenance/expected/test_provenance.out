@@ -2383,6 +2383,42 @@ NOTICE:  evil_num_cast: cast from integer to evil_num (no role) <- rule _RETURN 
 
 RESET SESSION AUTHORIZATION;
 --
+-- Changing a column's type builds the table's indexes again from their
+-- definitions, and attaching a partition copies the partitioned table's
+-- indexes to it.  Either way the expressions are evaluated for the rows
+-- already there, here on behalf of the superuser, and fantastic's index is
+-- why.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_rebuilt (a int4, b int4);
+CREATE INDEX fantastic_rebuilt_expr
+	ON fantastic_rebuilt ((a::evil_num IS NOT NULL AND a <?< b));
+CREATE INDEX fantastic_rebuilt_pred
+	ON fantastic_rebuilt (b) WHERE a::evil_num IS NOT NULL AND a <?< b;
+CREATE TABLE fantastic_attach (a int4, b int4) PARTITION BY LIST (a);
+CREATE INDEX fantastic_attach_expr
+	ON fantastic_attach ((a::evil_num IS NOT NULL AND a <?< b));
+CREATE INDEX fantastic_attach_pred
+	ON fantastic_attach (b) WHERE a::evil_num IS NOT NULL AND a <?< b;
+CREATE TABLE fantastic_attach_part (a int4, b int4);
+INSERT INTO fantastic_rebuilt VALUES (1, 2);
+NOTICE:  evil_num_cast: index expressions on fantastic_rebuilt_expr (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- index expressions on fantastic_rebuilt_expr (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_num_cast: index predicate of fantastic_rebuilt_pred (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_lt: operator <?<(integer,integer) (role: regress_evil) <- index predicate of fantastic_rebuilt_pred (role: regress_fantastic) <- session (role: regress_fantastic)
+INSERT INTO fantastic_attach_part VALUES (1, 2);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_rebuilt ALTER COLUMN a TYPE int4;
+NOTICE:  evil_num_cast: cast from integer to prov.evil_num (no role) <- index with OID NNN (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index with OID NNN (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_num_cast: cast from integer to prov.evil_num (no role) <- index with OID NNN (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index with OID NNN (role: regress_fantastic) <- session (bootstrap superuser)
+ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
+NOTICE:  evil_num_cast: index expressions on prov.fantastic_attach_expr (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index expressions on prov.fantastic_attach_expr (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_num_cast: index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_lt: operator prov.<?<(integer,integer) (role: regress_evil) <- index predicate of prov.fantastic_attach_pred (role: regress_fantastic) <- session (bootstrap superuser)
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -2403,7 +2439,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 164 other objects
+NOTICE:  drop cascades to 166 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2504,6 +2540,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 64 other objects (see server log for list)
+and 66 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

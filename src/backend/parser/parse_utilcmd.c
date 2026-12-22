@@ -2030,8 +2030,8 @@ generateClonedIndexStmt(RangeVar *heapRel, Relation source_idx,
 
 		/* Convert text string to node tree */
 		pred_str = TextDatumGetCString(datum);
-		/* PROVENANCE-TODO: no provenances available?! */
-		pred_tree = (Node *) stringToNode(pred_str, -2);
+		/* Every node gets the root of the provenances we make below. */
+		pred_tree = (Node *) stringToNode(pred_str, 0);
 
 		/* Adjust Vars to match new table's column numbering */
 		pred_tree = map_variable_attnos(pred_tree,
@@ -3082,10 +3082,13 @@ transformFKConstraints(CreateStmtContext *cxt,
  * To avoid race conditions, it's important that this function rely only on
  * the passed-in relid (and not on stmt->relation) to determine the target
  * relation.
+ *
+ * 'pidx' is the entry of 'provenances' for whatever the statement came from:
+ * zero, unless the system wrote the statement itself.
  */
 IndexStmt *
 transformIndexStmt(Oid relid, IndexStmt *stmt, const char *queryString,
-				   Provenances *provenances)
+				   Provenances *provenances, ProvenanceIndex pidx)
 {
 	ParseState *pstate;
 	ParseNamespaceItem *nsitem;
@@ -3100,6 +3103,7 @@ transformIndexStmt(Oid relid, IndexStmt *stmt, const char *queryString,
 	pstate = make_parsestate(NULL);
 	pstate->p_sourcetext = queryString;
 	pstate->p_provenances = provenances;
+	pstate->p_pidx = pidx;
 
 	/*
 	 * Put the parent table into the rtable so that the expressions can refer
@@ -4183,7 +4187,7 @@ transformAlterTableStmt(Oid relid, AlterTableStmt *stmt,
 			IndexStmt  *idxstmt = (IndexStmt *) istmt;
 
 			idxstmt = transformIndexStmt(relid, idxstmt,
-										 queryString, provenances);
+										 queryString, provenances, 0);
 			newcmd = makeNode(AlterTableCmd);
 			newcmd->subtype = OidIsValid(idxstmt->indexOid) ? AT_AddIndexConstraint : AT_AddIndex;
 			newcmd->def = (Node *) idxstmt;

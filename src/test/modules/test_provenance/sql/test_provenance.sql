@@ -1570,6 +1570,31 @@ SELECT * FROM wonderful_union_view;
 RESET SESSION AUTHORIZATION;
 
 --
+-- Changing a column's type builds the table's indexes again from their
+-- definitions, and attaching a partition copies the partitioned table's
+-- indexes to it.  Either way the expressions are evaluated for the rows
+-- already there, here on behalf of the superuser, and fantastic's index is
+-- why.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_rebuilt (a int4, b int4);
+CREATE INDEX fantastic_rebuilt_expr
+	ON fantastic_rebuilt ((a::evil_num IS NOT NULL AND a <?< b));
+CREATE INDEX fantastic_rebuilt_pred
+	ON fantastic_rebuilt (b) WHERE a::evil_num IS NOT NULL AND a <?< b;
+CREATE TABLE fantastic_attach (a int4, b int4) PARTITION BY LIST (a);
+CREATE INDEX fantastic_attach_expr
+	ON fantastic_attach ((a::evil_num IS NOT NULL AND a <?< b));
+CREATE INDEX fantastic_attach_pred
+	ON fantastic_attach (b) WHERE a::evil_num IS NOT NULL AND a <?< b;
+CREATE TABLE fantastic_attach_part (a int4, b int4);
+INSERT INTO fantastic_rebuilt VALUES (1, 2);
+INSERT INTO fantastic_attach_part VALUES (1, 2);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_rebuilt ALTER COLUMN a TYPE int4;
+ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
