@@ -137,7 +137,7 @@ static bool check_exclusion_or_unique_constraint(Relation heap, Relation index,
 												 bool violationOK,
 												 ItemPointer conflictTid);
 
-static bool index_recheck_constraint(Relation index, const Oid *constr_procs,
+static bool index_recheck_constraint(Relation index, ScanKey scankeys,
 									 const Datum *existing_values, const bool *existing_isnull,
 									 const Datum *new_values);
 static bool index_unchanged_by_update(ResultRelInfo *resultRelInfo,
@@ -711,7 +711,7 @@ check_exclusion_or_unique_constraint(Relation heap, Relation index,
 									 bool violationOK,
 									 ItemPointer conflictTid)
 {
-	Oid		   *constr_procs;
+	Oid		   *constr_ops;
 	uint16	   *constr_strats;
 	Oid		   *index_collations = index->rd_indcollation;
 	int			indnkeyatts = IndexRelationGetNumberOfKeyAttributes(index);
@@ -727,12 +727,12 @@ check_exclusion_or_unique_constraint(Relation heap, Relation index,
 
 	if (indexInfo->ii_ExclusionOps)
 	{
-		constr_procs = indexInfo->ii_ExclusionProcs;
+		constr_ops = indexInfo->ii_ExclusionOps;
 		constr_strats = indexInfo->ii_ExclusionStrats;
 	}
 	else
 	{
-		constr_procs = indexInfo->ii_UniqueProcs;
+		constr_ops = indexInfo->ii_UniqueOps;
 		constr_strats = indexInfo->ii_UniqueStrats;
 	}
 
@@ -791,17 +791,23 @@ check_exclusion_or_unique_constraint(Relation heap, Relation index,
 	 */
 	InitDirtySnapshot(DirtySnapshot);
 
+	/*
+	 * The operators belong to the index's operator families, so we use them
+	 * on the executor's own account.
+	 */
 	for (i = 0; i < indnkeyatts; i++)
 	{
-		ScanKeyEntryInitialize(&scankeys[i],
-							   isnull[i] ? SK_ISNULL | SK_SEARCHNULL : 0,
-							   i + 1,
-							   constr_strats[i],
-							   InvalidOid,
-							   index_collations[i],
-							   constr_procs[i],
-							   values[i],
-							   NULL, 0);
+		int			flags = isnull[i] ? SK_ISNULL | SK_SEARCHNULL : 0;
+
+		ScanKeyEntryInitializeOperator(&scankeys[i],
+									   flags,
+									   i + 1,
+									   constr_strats[i],
+									   InvalidOid,
+									   index_collations[i],
+									   constr_ops[i],
+									   values[i],
+									   PROVENANCE_SYSTEM_EXECUTOR);
 	}
 
 	/*
@@ -862,7 +868,7 @@ retry:
 		if (index_scan->xs_recheck)
 		{
 			if (!index_recheck_constraint(index,
-										  constr_procs,
+										  scankeys,
 										  existing_values,
 										  existing_isnull,
 										  values))
@@ -987,9 +993,11 @@ check_exclusion_constraint(Relation heap, Relation index,
 /*
  * Check existing tuple's index values to see if it really matches the
  * exclusion condition against the new_values.  Returns true if conflict.
+ *
+ * The scan keys have the lookup data for the operators' functions.
  */
 static bool
-index_recheck_constraint(Relation index, const Oid *constr_procs,
+index_recheck_constraint(Relation index, ScanKey scankeys,
 						 const Datum *existing_values, const bool *existing_isnull,
 						 const Datum *new_values)
 {
@@ -1002,10 +1010,10 @@ index_recheck_constraint(Relation index, const Oid *constr_procs,
 		if (existing_isnull[i])
 			return false;
 
-		if (!DatumGetBool(OidFunctionCall2Coll(constr_procs[i],
-											   index->rd_indcollation[i],
-											   existing_values[i],
-											   new_values[i])))
+		if (!DatumGetBool(FunctionCall2Coll(&scankeys[i].sk_func,
+											index->rd_indcollation[i],
+											existing_values[i],
+											new_values[i])))
 			return false;
 	}
 

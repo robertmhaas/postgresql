@@ -49,16 +49,7 @@ ScanKeyEntryInitialize(ScanKey entry,
 	entry->sk_collation = collation;
 	entry->sk_argument = argument;
 	if (RegProcedureIsValid(procedure))
-	{
-		/*
-		 * PROVENANCE-TODO: check_exclusion_or_unique_constraint doesn't
-		 * supply provenances yet.
-		 */
-		if (provenances == NULL)
-			fmgr_info_no_provenance(procedure, &entry->sk_func);
-		else
-			fmgr_info(procedure, &entry->sk_func, provenances, pidx);
-	}
+		fmgr_info(procedure, &entry->sk_func, provenances, pidx);
 	else
 	{
 		Assert(flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL));
