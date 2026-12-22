@@ -3047,6 +3047,96 @@ RESET enable_hashjoin;
 RESET enable_nestloop;
 RESET SESSION AUTHORIZATION;
 --
+-- A view WITH CHECK OPTION checks each new row against the view's condition.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_checkopt (a int4);
+CREATE VIEW wonderful_checkopt_view AS
+	SELECT a FROM wonderful_checkopt WHERE evil_f(a) > 0 WITH CHECK OPTION;
+GRANT INSERT ON wonderful_checkopt_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_checkopt_view VALUES (5);
+NOTICE:  evil_f: rule _RETURN on view wonderful_checkopt_view (role: regress_wonderful) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- Some more forms that an expression in wonderful's view can take: an
+-- aggregate's FILTER, a function in ROWS FROM, a function applied to each
+-- row with LATERAL, and JSON_TABLE with a column of evil's domain.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_filter_view AS
+	SELECT count(*) FILTER (WHERE evil_f(a) > 0) AS c FROM t;
+CREATE VIEW wonderful_rows_from_view AS
+	SELECT * FROM ROWS FROM (evil_srf(1), generate_series(1, 1)) AS r (x, y);
+CREATE VIEW wonderful_lateral_view AS
+	SELECT s FROM t, LATERAL evil_srf(t.a) AS s;
+CREATE VIEW wonderful_json_table_view AS
+	SELECT j.d FROM t, JSON_TABLE(to_jsonb(t.a), '$'
+								  COLUMNS (d evil_domain PATH '$')) AS j;
+GRANT SELECT ON wonderful_filter_view, wonderful_rows_from_view,
+	wonderful_lateral_view, wonderful_json_table_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_filter_view;
+NOTICE:  evil_f: rule _RETURN on view wonderful_filter_view (role: regress_wonderful) <- session (role: regress_alice)
+ c 
+---
+ 1
+(1 row)
+
+SELECT * FROM wonderful_rows_from_view;
+NOTICE:  evil_srf: rule _RETURN on view wonderful_rows_from_view (role: regress_wonderful) <- session (role: regress_alice)
+ x | y 
+---+---
+ 1 | 1
+(1 row)
+
+SELECT * FROM wonderful_lateral_view;
+NOTICE:  evil_srf: rule _RETURN on view wonderful_lateral_view (role: regress_wonderful) <- session (role: regress_alice)
+ s 
+---
+ 1
+(1 row)
+
+SELECT * FROM wonderful_json_table_view;
+NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETURN on view wonderful_json_table_view (role: regress_wonderful) <- session (role: regress_alice)
+ d 
+---
+ 1
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
+-- ALTER COLUMN ... SET EXPRESSION, run by the superuser on fantastic's table,
+-- computes the generated column again for the rows the table has.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_regenerated (a int4,
+	b int4 GENERATED ALWAYS AS (a + 1) STORED);
+INSERT INTO fantastic_regenerated VALUES (1);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_regenerated
+	ALTER COLUMN b SET EXPRESSION AS (evil_immutable(a));
+NOTICE:  evil_immutable: default value for column b of table fantastic_regenerated (role: regress_fantastic) <- session (bootstrap superuser)
+--
+-- A cursor declared WITH HOLD is run to completion when its transaction
+-- commits.
+--
+SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
+DECLARE alice_held CURSOR WITH HOLD FOR SELECT a FROM wonderful_view;
+COMMIT;
+NOTICE:  evil_f: rule _RETURN on view wonderful_view (role: regress_wonderful) <- session (role: regress_alice)
+FETCH alice_held;
+ a 
+---
+ 1
+(1 row)
+
+CLOSE alice_held;
+RESET SESSION AUTHORIZATION;
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
@@ -3133,7 +3223,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 215 other objects
+NOTICE:  drop cascades to 222 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3234,6 +3324,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 115 other objects (see server log for list)
+and 122 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

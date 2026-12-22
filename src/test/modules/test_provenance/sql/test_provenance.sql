@@ -1997,6 +1997,68 @@ RESET enable_nestloop;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A view WITH CHECK OPTION checks each new row against the view's condition.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_checkopt (a int4);
+CREATE VIEW wonderful_checkopt_view AS
+	SELECT a FROM wonderful_checkopt WHERE evil_f(a) > 0 WITH CHECK OPTION;
+GRANT INSERT ON wonderful_checkopt_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO wonderful_checkopt_view VALUES (5);
+RESET SESSION AUTHORIZATION;
+
+--
+-- Some more forms that an expression in wonderful's view can take: an
+-- aggregate's FILTER, a function in ROWS FROM, a function applied to each
+-- row with LATERAL, and JSON_TABLE with a column of evil's domain.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_filter_view AS
+	SELECT count(*) FILTER (WHERE evil_f(a) > 0) AS c FROM t;
+CREATE VIEW wonderful_rows_from_view AS
+	SELECT * FROM ROWS FROM (evil_srf(1), generate_series(1, 1)) AS r (x, y);
+CREATE VIEW wonderful_lateral_view AS
+	SELECT s FROM t, LATERAL evil_srf(t.a) AS s;
+CREATE VIEW wonderful_json_table_view AS
+	SELECT j.d FROM t, JSON_TABLE(to_jsonb(t.a), '$'
+								  COLUMNS (d evil_domain PATH '$')) AS j;
+GRANT SELECT ON wonderful_filter_view, wonderful_rows_from_view,
+	wonderful_lateral_view, wonderful_json_table_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_filter_view;
+SELECT * FROM wonderful_rows_from_view;
+SELECT * FROM wonderful_lateral_view;
+SELECT * FROM wonderful_json_table_view;
+RESET SESSION AUTHORIZATION;
+
+--
+-- ALTER COLUMN ... SET EXPRESSION, run by the superuser on fantastic's table,
+-- computes the generated column again for the rows the table has.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_regenerated (a int4,
+	b int4 GENERATED ALWAYS AS (a + 1) STORED);
+INSERT INTO fantastic_regenerated VALUES (1);
+RESET SESSION AUTHORIZATION;
+ALTER TABLE fantastic_regenerated
+	ALTER COLUMN b SET EXPRESSION AS (evil_immutable(a));
+
+--
+-- A cursor declared WITH HOLD is run to completion when its transaction
+-- commits.
+--
+SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
+DECLARE alice_held CURSOR WITH HOLD FOR SELECT a FROM wonderful_view;
+COMMIT;
+FETCH alice_held;
+CLOSE alice_held;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
