@@ -628,6 +628,36 @@ NOTICE:  evil_f: constraint evil_domain_check (role: regress_evil) <- rule _RETU
 
 RESET SESSION AUTHORIZATION;
 --
+-- A PL/pgSQL variable of that domain type checks the constraint when the
+-- whole value, one field, or a query's result is assigned to it, and
+-- wonderful's function is why.  Each variable looks the constraint up for
+-- itself.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_record(int4) RETURNS int4 AS $$
+DECLARE
+	whole evil_composite_domain;
+	field evil_composite_domain;
+	result evil_composite_domain;
+BEGIN
+	whole := ROW($1);
+	field.d := $1 + 1;
+	SELECT $1 + 2 INTO result;
+	RETURN whole.d + field.d + result.d;
+END$$ LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_record(5);
+NOTICE:  evil_f: constraint evil_composite_domain_check (role: regress_evil) <- function wonderful_plpgsql_record(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint evil_composite_domain_check (role: regress_evil) <- function wonderful_plpgsql_record(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: constraint evil_composite_domain_check (role: regress_evil) <- function wonderful_plpgsql_record(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql_record 
+--------------------------
+                       18
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+--
 -- evil's base type, converted to and from text for want of a cast.  The
 -- output function's chain names the type, and the input function is called
 -- as a type input function.  For each direction, the first statement makes
@@ -2524,7 +2554,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 171 other objects
+NOTICE:  drop cascades to 172 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2577,6 +2607,7 @@ drop cascades to type evil_composite_domain
 drop cascades to function wonderful_plpgsql_domain(integer)
 drop cascades to view fantastic_domain_view
 drop cascades to view fantastic_coerce_view
+drop cascades to function wonderful_plpgsql_record(integer)
 drop cascades to function evil_int_out(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
@@ -2624,7 +2655,6 @@ drop cascades to view fantastic_checked_view
 drop cascades to function evil_int4_cast(integer)
 drop cascades to operator =?=(integer,integer)
 drop cascades to operator <?<(integer,integer)
-drop cascades to operator <?>(integer,integer)
-and 71 other objects (see server log for list)
+and 72 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

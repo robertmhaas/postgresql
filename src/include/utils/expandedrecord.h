@@ -183,7 +183,9 @@ extern ExpandedRecordHeader *make_expanded_record_from_tupdesc(TupleDesc tupdesc
 extern ExpandedRecordHeader *make_expanded_record_from_exprecord(ExpandedRecordHeader *olderh,
 																 MemoryContext parentcontext);
 extern void expanded_record_set_tuple(ExpandedRecordHeader *erh,
-									  HeapTuple tuple, bool copy, bool expand_external);
+									  HeapTuple tuple, bool copy, bool expand_external,
+									  Provenances *provenances,
+									  ProvenanceIndex pidx);
 extern Datum make_expanded_record_from_datum(Datum recorddatum,
 											 MemoryContext parentcontext);
 extern TupleDesc expanded_record_fetch_tupdesc(ExpandedRecordHeader *erh);
@@ -199,14 +201,21 @@ extern void expanded_record_set_field_internal(ExpandedRecordHeader *erh,
 											   int fnumber,
 											   Datum newValue, bool isnull,
 											   bool expand_external,
-											   bool check_constraints);
+											   bool check_constraints,
+											   Provenances *provenances,
+											   ProvenanceIndex pidx);
 extern void expanded_record_set_fields(ExpandedRecordHeader *erh,
 									   const Datum *newValues, const bool *isnulls,
-									   bool expand_external);
+									   bool expand_external,
+									   Provenances *provenances,
+									   ProvenanceIndex pidx);
 
 /* outside code should never call expanded_record_set_field_internal as such */
-#define expanded_record_set_field(erh, fnumber, newValue, isnull, expand_external) \
-	expanded_record_set_field_internal(erh, fnumber, newValue, isnull, expand_external, true)
+#define expanded_record_set_field(erh, fnumber, newValue, isnull, \
+								  expand_external, provenances, pidx) \
+	expanded_record_set_field_internal(erh, fnumber, newValue, isnull, \
+									   expand_external, true, \
+									   provenances, pidx)
 
 /*
  * Inline-able fast cases.  The expanded_record_fetch_xxx functions above

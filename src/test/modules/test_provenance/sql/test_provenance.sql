@@ -448,6 +448,29 @@ SELECT * FROM fantastic_coerce_view;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A PL/pgSQL variable of that domain type checks the constraint when the
+-- whole value, one field, or a query's result is assigned to it, and
+-- wonderful's function is why.  Each variable looks the constraint up for
+-- itself.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_record(int4) RETURNS int4 AS $$
+DECLARE
+	whole evil_composite_domain;
+	field evil_composite_domain;
+	result evil_composite_domain;
+BEGIN
+	whole := ROW($1);
+	field.d := $1 + 1;
+	SELECT $1 + 2 INTO result;
+	RETURN whole.d + field.d + result.d;
+END$$ LANGUAGE plpgsql;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_record(5);
+RESET SESSION AUTHORIZATION;
+
+--
 -- evil's base type, converted to and from text for want of a cast.  The
 -- output function's chain names the type, and the input function is called
 -- as a type input function.  For each direction, the first statement makes

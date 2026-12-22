@@ -47,9 +47,13 @@ static MemoryContext get_short_term_cxt(ExpandedRecordHeader *erh);
 static void build_dummy_expanded_header(ExpandedRecordHeader *main_erh);
 static pg_noinline void check_domain_for_new_field(ExpandedRecordHeader *erh,
 												   int fnumber,
-												   Datum newValue, bool isnull);
+												   Datum newValue, bool isnull,
+												   Provenances *provenances,
+												   ProvenanceIndex pidx);
 static pg_noinline void check_domain_for_new_tuple(ExpandedRecordHeader *erh,
-												   HeapTuple tuple);
+												   HeapTuple tuple,
+												   Provenances *provenances,
+												   ProvenanceIndex pidx);
 
 
 /*
@@ -435,12 +439,17 @@ make_expanded_record_from_exprecord(ExpandedRecordHeader *olderh,
  *
  * Alternatively, tuple can be NULL, in which case we just set the expanded
  * record to be empty.
+ *
+ * 'provenances' and 'pidx' say what led to the assignment, for the sake of
+ * whatever a domain's constraints call.  That goes for the other functions
+ * that assign to an expanded record, too.
  */
 void
 expanded_record_set_tuple(ExpandedRecordHeader *erh,
 						  HeapTuple tuple,
 						  bool copy,
-						  bool expand_external)
+						  bool expand_external,
+						  Provenances *provenances, ProvenanceIndex pidx)
 {
 	int			oldflags;
 	HeapTuple	oldtuple;
@@ -457,7 +466,7 @@ expanded_record_set_tuple(ExpandedRecordHeader *erh,
 	 * Before performing the assignment, see if result will satisfy domain.
 	 */
 	if (erh->flags & ER_FLAG_IS_DOMAIN)
-		check_domain_for_new_tuple(erh, tuple);
+		check_domain_for_new_tuple(erh, tuple, provenances, pidx);
 
 	/*
 	 * If we need to get rid of out-of-line field values, do so, using the
@@ -712,7 +721,7 @@ ER_get_flat_size(ExpandedObjectHeader *eohptr)
 				expanded_record_set_field_internal(erh, i + 1,
 												   erh->dvalues[i], false,
 												   true,
-												   false);
+												   false, NULL, 0);
 			}
 		}
 
@@ -1112,7 +1121,9 @@ void
 expanded_record_set_field_internal(ExpandedRecordHeader *erh, int fnumber,
 								   Datum newValue, bool isnull,
 								   bool expand_external,
-								   bool check_constraints)
+								   bool check_constraints,
+								   Provenances *provenances,
+								   ProvenanceIndex pidx)
 {
 	TupleDesc	tupdesc;
 	CompactAttribute *attr;
@@ -1128,7 +1139,8 @@ expanded_record_set_field_internal(ExpandedRecordHeader *erh, int fnumber,
 
 	/* Before performing the assignment, see if result will satisfy domain */
 	if ((erh->flags & ER_FLAG_IS_DOMAIN) && check_constraints)
-		check_domain_for_new_field(erh, fnumber, newValue, isnull);
+		check_domain_for_new_field(erh, fnumber, newValue, isnull,
+								   provenances, pidx);
 
 	/* If we haven't yet deconstructed the tuple, do that */
 	if (!(erh->flags & ER_FLAG_DVALUES_VALID))
@@ -1248,7 +1260,8 @@ expanded_record_set_field_internal(ExpandedRecordHeader *erh, int fnumber,
 void
 expanded_record_set_fields(ExpandedRecordHeader *erh,
 						   const Datum *newValues, const bool *isnulls,
-						   bool expand_external)
+						   bool expand_external,
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	TupleDesc	tupdesc;
 	Datum	   *dvalues;
@@ -1356,14 +1369,10 @@ expanded_record_set_fields(ExpandedRecordHeader *erh,
 		/* We run domain_check in a short-lived context to limit cruft */
 		MemoryContextSwitchTo(get_short_term_cxt(erh));
 
-		/*
-		 * PROVENANCE-TODO: Here and below, whoever is changing the record
-		 * needs to tell us what led to that, so that we can pass it on.
-		 */
 		domain_check(ExpandedRecordGetRODatum(erh), false,
 					 erh->er_decltypeid,
 					 &erh->er_domaininfo,
-					 erh->hdr.eoh_context, NULL, 0);
+					 erh->hdr.eoh_context, provenances, pidx);
 	}
 
 	MemoryContextSwitchTo(oldcxt);
@@ -1496,7 +1505,8 @@ build_dummy_expanded_header(ExpandedRecordHeader *main_erh)
  */
 static pg_noinline void
 check_domain_for_new_field(ExpandedRecordHeader *erh, int fnumber,
-						   Datum newValue, bool isnull)
+						   Datum newValue, bool isnull,
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	ExpandedRecordHeader *dummy_erh;
 	MemoryContext oldcxt;
@@ -1565,7 +1575,7 @@ check_domain_for_new_field(ExpandedRecordHeader *erh, int fnumber,
 	domain_check(ExpandedRecordGetRODatum(dummy_erh), false,
 				 erh->er_decltypeid,
 				 &erh->er_domaininfo,
-				 erh->hdr.eoh_context, NULL, 0);
+				 erh->hdr.eoh_context, provenances, pidx);
 
 	MemoryContextSwitchTo(oldcxt);
 
@@ -1577,7 +1587,8 @@ check_domain_for_new_field(ExpandedRecordHeader *erh, int fnumber,
  * Precheck domain constraints for a set_tuple operation
  */
 static pg_noinline void
-check_domain_for_new_tuple(ExpandedRecordHeader *erh, HeapTuple tuple)
+check_domain_for_new_tuple(ExpandedRecordHeader *erh, HeapTuple tuple,
+						   Provenances *provenances, ProvenanceIndex pidx)
 {
 	ExpandedRecordHeader *dummy_erh;
 	MemoryContext oldcxt;
@@ -1591,7 +1602,7 @@ check_domain_for_new_tuple(ExpandedRecordHeader *erh, HeapTuple tuple)
 		domain_check((Datum) 0, true,
 					 erh->er_decltypeid,
 					 &erh->er_domaininfo,
-					 erh->hdr.eoh_context, NULL, 0);
+					 erh->hdr.eoh_context, provenances, pidx);
 
 		MemoryContextSwitchTo(oldcxt);
 
@@ -1628,7 +1639,7 @@ check_domain_for_new_tuple(ExpandedRecordHeader *erh, HeapTuple tuple)
 	domain_check(ExpandedRecordGetRODatum(dummy_erh), false,
 				 erh->er_decltypeid,
 				 &erh->er_domaininfo,
-				 erh->hdr.eoh_context, NULL, 0);
+				 erh->hdr.eoh_context, provenances, pidx);
 
 	MemoryContextSwitchTo(oldcxt);
 

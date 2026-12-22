@@ -999,14 +999,17 @@ plpgsql_exec_trigger(PLpgSQL_function *func, FmgrInfo *flinfo,
 	else if (TRIGGER_FIRED_BY_INSERT(trigdata->tg_event))
 	{
 		expanded_record_set_tuple(rec_new->erh, trigdata->tg_trigtuple,
-								  false, false);
+								  false, false,
+								  estate.provenances, 0);
 	}
 	else if (TRIGGER_FIRED_BY_UPDATE(trigdata->tg_event))
 	{
 		expanded_record_set_tuple(rec_new->erh, trigdata->tg_newtuple,
-								  false, false);
+								  false, false,
+								  estate.provenances, 0);
 		expanded_record_set_tuple(rec_old->erh, trigdata->tg_trigtuple,
-								  false, false);
+								  false, false,
+								  estate.provenances, 0);
 
 		/*
 		 * In BEFORE trigger, stored generated columns are not computed yet,
@@ -1025,13 +1028,15 @@ plpgsql_exec_trigger(PLpgSQL_function *func, FmgrInfo *flinfo,
 													   i + 1,
 													   (Datum) 0,
 													   true,	/* isnull */
-													   false, false);
+													   false, false,
+													   estate.provenances, 0);
 		}
 	}
 	else if (TRIGGER_FIRED_BY_DELETE(trigdata->tg_event))
 	{
 		expanded_record_set_tuple(rec_old->erh, trigdata->tg_trigtuple,
-								  false, false);
+								  false, false,
+								  estate.provenances, 0);
 	}
 	else
 		elog(ERROR, "unrecognized trigger action: not INSERT, DELETE, or UPDATE");
@@ -5407,7 +5412,8 @@ exec_assign_value(PLpgSQL_execstate *estate,
 
 				/* And assign it. */
 				expanded_record_set_field(erh, recfield->finfo.fnumber,
-										  value, isNull, !estate->atomic);
+										  value, isNull, !estate->atomic,
+										  estate->provenances, 0);
 				break;
 			}
 
@@ -6069,7 +6075,8 @@ exec_for_query(PLpgSQL_execstate *estate, PLpgSQL_stmt_forq *stmt,
 				{
 					/* Only need to assign a new tuple value */
 					expanded_record_set_tuple(rec->erh, tuptab->vals[i],
-											  true, !estate->atomic);
+											  true, !estate->atomic,
+											  estate->provenances, 0);
 				}
 				else
 				{
@@ -7104,7 +7111,8 @@ exec_move_row(PLpgSQL_execstate *estate,
 				 */
 				newerh = make_expanded_record_for_rec(estate, rec,
 													  NULL, rec->erh);
-				expanded_record_set_tuple(newerh, NULL, false, false);
+				expanded_record_set_tuple(newerh, NULL, false, false,
+										  estate->provenances, 0);
 				assign_record_var(estate, rec, newerh);
 			}
 			else
@@ -7146,7 +7154,8 @@ exec_move_row(PLpgSQL_execstate *estate,
 			else
 			{
 				/* No coercion is needed, so just assign the row value */
-				expanded_record_set_tuple(newerh, tup, true, !estate->atomic);
+				expanded_record_set_tuple(newerh, tup, true, !estate->atomic,
+										  estate->provenances, 0);
 			}
 
 			/* Complete the assignment */
@@ -7508,7 +7517,8 @@ exec_move_row_from_fields(PLpgSQL_execstate *estate,
 		}
 
 		/* Insert the coerced field values into the new expanded record */
-		expanded_record_set_fields(newerh, values, nulls, !estate->atomic);
+		expanded_record_set_fields(newerh, values, nulls, !estate->atomic,
+								   estate->provenances, 0);
 
 		/* Complete the assignment */
 		assign_record_var(estate, rec, newerh);
@@ -7815,7 +7825,8 @@ exec_move_row_from_datum(PLpgSQL_execstate *estate,
 				  erh->er_typmod >= 0)))
 			{
 				expanded_record_set_tuple(rec->erh, erh->fvalue,
-										  true, !estate->atomic);
+										  true, !estate->atomic,
+										  estate->provenances, 0);
 				return;
 			}
 
@@ -7838,7 +7849,8 @@ exec_move_row_from_datum(PLpgSQL_execstate *estate,
 				 rec->rectypeid == erh->er_typeid))
 			{
 				expanded_record_set_tuple(newerh, erh->fvalue,
-										  true, !estate->atomic);
+										  true, !estate->atomic,
+										  estate->provenances, 0);
 				assign_record_var(estate, rec, newerh);
 				return;
 			}
@@ -7929,7 +7941,8 @@ exec_move_row_from_datum(PLpgSQL_execstate *estate,
 				  tupTypmod >= 0)))
 			{
 				expanded_record_set_tuple(rec->erh, &tmptup,
-										  true, !estate->atomic);
+										  true, !estate->atomic,
+										  estate->provenances, 0);
 				return;
 			}
 
@@ -7947,7 +7960,8 @@ exec_move_row_from_datum(PLpgSQL_execstate *estate,
 				newerh = make_expanded_record_from_typeid(tupType, tupTypmod,
 														  mcontext);
 				expanded_record_set_tuple(newerh, &tmptup,
-										  true, !estate->atomic);
+										  true, !estate->atomic,
+										  estate->provenances, 0);
 				assign_record_var(estate, rec, newerh);
 				return;
 			}
