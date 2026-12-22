@@ -94,14 +94,16 @@ extern RestrictInfo *process_implied_equality(PlannerInfo *root,
 											  Expr *item2,
 											  Relids qualscope,
 											  Index security_level,
-											  bool both_const);
+											  bool both_const,
+											  ProvenanceIndex pidx);
 extern RestrictInfo *build_implied_join_equality(PlannerInfo *root,
 												 Oid opno,
 												 Oid collation,
 												 Expr *item1,
 												 Expr *item2,
 												 Relids qualscope,
-												 Index security_level);
+												 Index security_level,
+												 ProvenanceIndex pidx);
 extern void rebuild_joinclause_attr_needed(PlannerInfo *root);
 extern void match_foreign_keys_to_quals(PlannerInfo *root);
 

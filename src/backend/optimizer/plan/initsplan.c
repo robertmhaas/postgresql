@@ -3720,7 +3720,8 @@ process_implied_equality(PlannerInfo *root,
 						 Expr *item2,
 						 Relids qualscope,
 						 Index security_level,
-						 bool both_const)
+						 bool both_const,
+						 ProvenanceIndex pidx)
 {
 	RestrictInfo *restrictinfo;
 	Node	   *clause;
@@ -3738,7 +3739,7 @@ process_implied_equality(PlannerInfo *root,
 									copyObject(item2),
 									InvalidOid,
 									collation,
-									0); /* PROVENANCE-TODO */
+									pidx);
 
 	/* If both constant, try to reduce to a boolean constant. */
 	if (both_const)
@@ -3865,7 +3866,8 @@ build_implied_join_equality(PlannerInfo *root,
 							Expr *item1,
 							Expr *item2,
 							Relids qualscope,
-							Index security_level)
+							Index security_level,
+							ProvenanceIndex pidx)
 {
 	RestrictInfo *restrictinfo;
 	Expr	   *clause;
@@ -3881,7 +3883,7 @@ build_implied_join_equality(PlannerInfo *root,
 						   copyObject(item2),
 						   InvalidOid,
 						   collation,
-						   0);	/* PROVENANCE-TODO */
+						   pidx);
 
 	/*
 	 * Build the RestrictInfo node itself.

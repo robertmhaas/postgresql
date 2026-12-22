@@ -1498,6 +1498,32 @@ RESET enable_seqscan;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A join clause in wonderful's view, on a type whose equality operator is
+-- evil's.  The planner may turn the clause around, or build it again from
+-- what it knows to be equal, and what it builds comes from the view as much
+-- as the clause wonderful wrote.
+--
+-- In the second query alice equates one of the view's columns with a column
+-- of her own.  Now the planner knows three things to be equal, from clauses
+-- with two different origins, and a clause it builds from that cannot name
+-- both.  PROVENANCE-TODO: it is given the root, so that wonderful's view is
+-- missing from some of these chains.
+--
+SET SESSION AUTHORIZATION regress_alice;
+GRANT SELECT ON alice_values TO regress_wonderful;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_join_view AS
+	SELECT x.v AS xv, y.t AS yt
+	FROM alice_values x JOIN alice_values y ON x.v = y.v;
+GRANT SELECT ON wonderful_join_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT count(*) FROM wonderful_join_view;
+SELECT count(*) FROM wonderful_join_view j, alice_values z WHERE j.xv = z.v;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
