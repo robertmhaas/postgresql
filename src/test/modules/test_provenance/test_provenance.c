@@ -197,30 +197,28 @@ prov_registered_round_trip(PG_FUNCTION_ARGS)
 /*
  * Raise a NOTICE showing the provenance with which we were called.
  *
- * The provenance belongs to the FmgrInfo and so cannot change from one call
- * to the next. To keep the output independent of the number of rows, we
- * report only the first call through each FmgrInfo.
+ * To keep the output independent of the number of rows, we report a call
+ * through a given FmgrInfo only if the provenance differs from what we
+ * reported for the call before.  It can differ when the FmgrInfo is part of
+ * something that is kept and used by more than one caller.
  */
 static void
 report_provenance(FunctionCallInfo fcinfo)
 {
 	FmgrInfo   *flinfo = fcinfo->flinfo;
-	char	   *name;
-
-	if (flinfo->fn_extra != NULL)
-		return;
-	flinfo->fn_extra = flinfo;
-
-	name = get_func_name(flinfo->fn_oid);
+	char	   *chain;
 
 	if (flinfo->fn_provenances == NULL)
-		ereport(NOTICE,
-				errmsg("%s: no provenance", name));
+		chain = "no provenance";
 	else
-		ereport(NOTICE,
-				errmsg("%s: %s", name,
-					   describe_chain(flinfo->fn_provenances,
-									  flinfo->fn_pidx)));
+		chain = describe_chain(flinfo->fn_provenances, flinfo->fn_pidx);
+
+	if (flinfo->fn_extra != NULL && strcmp(flinfo->fn_extra, chain) == 0)
+		return;
+	flinfo->fn_extra = MemoryContextStrdup(flinfo->fn_mcxt, chain);
+
+	ereport(NOTICE,
+			errmsg("%s: %s", get_func_name(flinfo->fn_oid), chain));
 }
 
 /*

@@ -138,7 +138,7 @@ test_predtest(PG_FUNCTION_ARGS)
 	 * Now, dig the clause querytrees out of the plan, and see what predtest.c
 	 * does with them.
 	 */
-	cplan = SPI_plan_get_cached_plan(spiplan);
+	cplan = SPI_plan_get_cached_plan(spiplan, NULL, 0);
 
 	if (cplan == NULL || list_length(cplan->stmt_list) != 1)
 		elog(ERROR, "test_predtest query string must contain exactly one query");

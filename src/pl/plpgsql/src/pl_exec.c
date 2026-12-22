@@ -163,6 +163,7 @@ typedef struct					/* cast_expr_hash table entry */
 	plpgsql_CastHashKey key;	/* hash key --- MUST BE FIRST */
 	Expr	   *cast_expr;		/* cast expression, or NULL if no-op cast */
 	CachedExpression *cast_cexpr;	/* cached expression backing the above */
+	Provenances *cast_provenances;	/* provenances for cast_expr */
 } plpgsql_CastExprHashEntry;
 
 typedef struct					/* cast_hash table entry */
@@ -171,6 +172,7 @@ typedef struct					/* cast_hash table entry */
 	plpgsql_CastExprHashEntry *cast_centry; /* link to matching expr entry */
 	/* ExprState is valid only when cast_lxid matches current LXID */
 	ExprState  *cast_exprstate; /* expression's eval tree */
+	Provenances *cast_state_provenances;	/* provenances for eval tree */
 	bool		cast_in_use;	/* true while we're executing eval tree */
 	LocalTransactionId cast_lxid;
 } plpgsql_CastHashEntry;
@@ -335,8 +337,10 @@ static int	exec_stmt_commit(PLpgSQL_execstate *estate,
 static int	exec_stmt_rollback(PLpgSQL_execstate *estate,
 							   PLpgSQL_stmt_rollback *stmt);
 
+static ProvenanceKind plpgsql_provenance_kind(void);
 static void plpgsql_estate_setup(PLpgSQL_execstate *estate,
 								 PLpgSQL_function *func,
+								 FmgrInfo *flinfo,
 								 ReturnSetInfo *rsi,
 								 EState *simple_eval_estate,
 								 ResourceOwner simple_eval_resowner);
@@ -505,7 +509,8 @@ plpgsql_exec_function(PLpgSQL_function *func, FunctionCallInfo fcinfo,
 	/*
 	 * Setup the execution state
 	 */
-	plpgsql_estate_setup(&estate, func, (ReturnSetInfo *) fcinfo->resultinfo,
+	plpgsql_estate_setup(&estate, func, fcinfo->flinfo,
+						 (ReturnSetInfo *) fcinfo->resultinfo,
 						 simple_eval_estate, simple_eval_resowner);
 	estate.procedure_resowner = procedure_resowner;
 	estate.atomic = atomic;
@@ -933,7 +938,7 @@ coerce_function_result_tuple(PLpgSQL_execstate *estate, TupleDesc tupdesc)
  * ----------
  */
 HeapTuple
-plpgsql_exec_trigger(PLpgSQL_function *func,
+plpgsql_exec_trigger(PLpgSQL_function *func, FmgrInfo *flinfo,
 					 TriggerData *trigdata)
 {
 	PLpgSQL_execstate estate;
@@ -947,7 +952,7 @@ plpgsql_exec_trigger(PLpgSQL_function *func,
 	/*
 	 * Setup the execution state
 	 */
-	plpgsql_estate_setup(&estate, func, NULL, NULL, NULL);
+	plpgsql_estate_setup(&estate, func, flinfo, NULL, NULL, NULL);
 	estate.trigdata = trigdata;
 
 	/*
@@ -1173,7 +1178,8 @@ plpgsql_exec_trigger(PLpgSQL_function *func,
  * ----------
  */
 void
-plpgsql_exec_event_trigger(PLpgSQL_function *func, EventTriggerData *trigdata)
+plpgsql_exec_event_trigger(PLpgSQL_function *func, FmgrInfo *flinfo,
+						   EventTriggerData *trigdata)
 {
 	PLpgSQL_execstate estate;
 	ErrorContextCallback plerrcontext;
@@ -1182,7 +1188,7 @@ plpgsql_exec_event_trigger(PLpgSQL_function *func, EventTriggerData *trigdata)
 	/*
 	 * Setup the execution state
 	 */
-	plpgsql_estate_setup(&estate, func, NULL, NULL, NULL);
+	plpgsql_estate_setup(&estate, func, flinfo, NULL, NULL, NULL);
 	estate.evtrigdata = trigdata;
 
 	/*
@@ -2269,6 +2275,8 @@ exec_stmt_call(PLpgSQL_execstate *estate, PLpgSQL_stmt_call *stmt)
 	options.read_only = estate->readonly_func;
 	options.allow_nonatomic = true;
 	options.owner = estate->procedure_resowner;
+	options.parent_provenances = estate->caller_provenances;
+	options.parent_pidx = estate->caller_pidx;
 
 	rc = SPI_execute_plan_extended(expr->plan, &options);
 
@@ -2341,7 +2349,8 @@ make_callstmt_target(PLpgSQL_execstate *estate, PLpgSQL_expr *expr)
 	 * SPI_plan_get_cached_plan to cover the edge case where expr->plan is
 	 * already stale and needs to be updated.
 	 */
-	cplan = SPI_plan_get_cached_plan(expr->plan);
+	cplan = SPI_plan_get_cached_plan(expr->plan, estate->caller_provenances,
+									 estate->caller_pidx);
 	if (cplan == NULL || list_length(cplan->stmt_list) != 1)
 		elog(ERROR, "query for CALL statement is not a CallStmt");
 	pstmt = linitial_node(PlannedStmt, cplan->stmt_list);
@@ -2986,7 +2995,9 @@ exec_stmt_forc(PLpgSQL_execstate *estate, PLpgSQL_stmt_forc *stmt)
 	 */
 	portal = SPI_cursor_open_with_paramlist(curname, query->plan,
 											paramLI,
-											estate->readonly_func);
+											estate->readonly_func,
+											estate->caller_provenances,
+											estate->caller_pidx);
 	if (portal == NULL)
 		elog(ERROR, "could not open cursor: %s",
 			 SPI_result_code_string(SPI_result));
@@ -3634,6 +3645,8 @@ exec_stmt_return_query(PLpgSQL_execstate *estate,
 		options.read_only = estate->readonly_func;
 		options.must_return_tuples = true;
 		options.dest = treceiver;
+		options.parent_provenances = estate->caller_provenances;
+		options.parent_pidx = estate->caller_pidx;
 
 		rc = SPI_execute_plan_extended(expr->plan, &options);
 		if (rc < 0)
@@ -4004,6 +4017,22 @@ exec_stmt_assert(PLpgSQL_execstate *estate, PLpgSQL_stmt_assert *stmt)
 	return PLPGSQL_RC_OK;
 }
 
+/*
+ * Get the system provenance that PL/pgSQL registers for what it does of its
+ * own accord, such as converting a value to the type of the variable that it
+ * is assigned to.
+ */
+static ProvenanceKind
+plpgsql_provenance_kind(void)
+{
+	static ProvenanceKind kind = -1;
+
+	if (kind < 0)
+		kind = RegisterSystemProvenance("PL/pgSQL");
+
+	return kind;
+}
+
 /* ----------
  * Initialize a mostly empty execution state
  * ----------
@@ -4011,6 +4040,7 @@ exec_stmt_assert(PLpgSQL_execstate *estate, PLpgSQL_stmt_assert *stmt)
 static void
 plpgsql_estate_setup(PLpgSQL_execstate *estate,
 					 PLpgSQL_function *func,
+					 FmgrInfo *flinfo,
 					 ReturnSetInfo *rsi,
 					 EState *simple_eval_estate,
 					 ResourceOwner simple_eval_resowner)
@@ -4034,7 +4064,18 @@ plpgsql_estate_setup(PLpgSQL_execstate *estate,
 
 	estate->readonly_func = func->fn_readonly;
 	estate->atomic = true;
-	estate->provenances = func->provenances;
+
+	/*
+	 * The compiled function's provenances are shared by all of its callers.
+	 * Work with a copy whose parent is whatever led to this call.  Plans that
+	 * are kept can't use that, so remember what led to the call as well, to
+	 * hand over each time we use one.
+	 */
+	estate->caller_provenances = flinfo->fn_provenances;
+	estate->caller_pidx = flinfo->fn_pidx;
+	estate->provenances = InitProvenancesFromCache(func->provenances,
+												   estate->caller_provenances,
+												   estate->caller_pidx);
 
 	estate->exitlabel = NULL;
 	estate->cur_error = NULL;
@@ -4388,7 +4429,9 @@ exec_stmt_execsql(PLpgSQL_execstate *estate,
 	 * Execute the plan
 	 */
 	rc = SPI_execute_plan_with_paramlist(expr->plan, paramLI,
-										 estate->readonly_func, tcount);
+										 estate->readonly_func, tcount,
+										 estate->caller_provenances,
+										 estate->caller_pidx);
 
 	/*
 	 * Check for error, and set FOUND if appropriate (for historical reasons
@@ -4892,7 +4935,9 @@ exec_stmt_open(PLpgSQL_execstate *estate, PLpgSQL_stmt_open *stmt)
 	 */
 	portal = SPI_cursor_open_with_paramlist(curname, query->plan,
 											paramLI,
-											estate->readonly_func);
+											estate->readonly_func,
+											estate->caller_provenances,
+											estate->caller_pidx);
 	if (portal == NULL)
 		elog(ERROR, "could not open cursor: %s",
 			 SPI_result_code_string(SPI_result));
@@ -5891,7 +5936,9 @@ exec_run_select(PLpgSQL_execstate *estate,
 	{
 		*portalP = SPI_cursor_open_with_paramlist(NULL, expr->plan,
 												  paramLI,
-												  estate->readonly_func);
+												  estate->readonly_func,
+												  estate->caller_provenances,
+												  estate->caller_pidx);
 		if (*portalP == NULL)
 			elog(ERROR, "could not open implicit cursor for query \"%s\": %s",
 				 expr->query, SPI_result_code_string(SPI_result));
@@ -5903,7 +5950,9 @@ exec_run_select(PLpgSQL_execstate *estate,
 	 * Execute the query
 	 */
 	rc = SPI_execute_plan_with_paramlist(expr->plan, paramLI,
-										 estate->readonly_func, maxtuples);
+										 estate->readonly_func, maxtuples,
+										 estate->caller_provenances,
+										 estate->caller_pidx);
 	if (rc != SPI_OK_SELECT)
 	{
 		/*
@@ -6200,7 +6249,9 @@ exec_eval_simple_expr(PLpgSQL_execstate *estate,
 
 		/* Do the replanning work in the eval_mcontext */
 		oldcontext = MemoryContextSwitchTo(get_eval_mcontext(estate));
-		cplan = SPI_plan_get_cached_plan(expr->plan);
+		cplan = SPI_plan_get_cached_plan(expr->plan,
+										 estate->caller_provenances,
+										 estate->caller_pidx);
 		MemoryContextSwitchTo(oldcontext);
 
 		/*
@@ -6275,10 +6326,12 @@ exec_eval_simple_expr(PLpgSQL_execstate *estate,
 	if (unlikely(expr->expr_simple_lxid != curlxid))
 	{
 		oldcontext = MemoryContextSwitchTo(estate->simple_eval_estate->es_query_cxt);
+		expr->expr_simple_state_provenances =
+			InitProvenancesFromCache(expr->expr_simple_provenances, NULL, 0);
 		expr->expr_simple_state =
 			ExecInitExprWithParams(expr->expr_simple_expr,
 								   econtext->ecxt_param_list_info,
-								   expr->expr_simple_provenances);
+								   expr->expr_simple_state_provenances);
 		expr->expr_simple_in_use = false;
 		expr->expr_simple_lxid = curlxid;
 		MemoryContextSwitchTo(oldcontext);
@@ -6305,9 +6358,15 @@ exec_eval_simple_expr(PLpgSQL_execstate *estate,
 	}
 
 	/*
-	 * Mark expression as busy for the duration of the ExecEvalExpr call.
+	 * Mark expression as busy for the duration of the ExecEvalExpr call, and
+	 * say what led to this evaluation.  The parent points into provenances
+	 * that belong to our caller, which is safe because nothing else will use
+	 * the eval tree while it is marked busy, and it stays that way if we exit
+	 * by an error.
 	 */
 	expr->expr_simple_in_use = true;
+	expr->expr_simple_state_provenances->parent = estate->caller_provenances;
+	expr->expr_simple_state_provenances->parent_index = estate->caller_pidx;
 
 	/*
 	 * Finally we can call the executor to evaluate the expression
@@ -6317,6 +6376,7 @@ exec_eval_simple_expr(PLpgSQL_execstate *estate,
 						   isNull);
 
 	/* Assorted cleanup */
+	expr->expr_simple_state_provenances->parent = NULL;
 	expr->expr_simple_in_use = false;
 
 	econtext->ecxt_param_list_info = NULL;
@@ -8019,11 +8079,19 @@ do_cast_value(PLpgSQL_execstate *estate,
 		econtext->caseValue_datum = value;
 		econtext->caseValue_isNull = *isnull;
 
+		/*
+		 * Mark the eval tree as busy, and say what led to this evaluation:
+		 * the function we are executing.  As for a simple expression, nothing
+		 * else will use the tree while it is marked busy.
+		 */
 		cast_entry->cast_in_use = true;
+		cast_entry->cast_state_provenances->parent = estate->provenances;
+		cast_entry->cast_state_provenances->parent_index = 0;
 
 		value = ExecEvalExpr(cast_entry->cast_exprstate, econtext,
 							 isnull);
 
+		cast_entry->cast_state_provenances->parent = NULL;
 		cast_entry->cast_in_use = false;
 
 		MemoryContextSwitchTo(oldcontext);
@@ -8055,15 +8123,13 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 	MemoryContext oldcontext;
 
 	/*
-	 * PROVENANCE-TODO: cast_expr_hash is a session-lifetime cache, which
-	 * holds Expr trees, and estate->cast_hash stores the corresponding
-	 * ExprState trees for a particular estate. But provenances are stored in
-	 * the estate. We can use InitProvenancesForCache() to set up a provenance
-	 * chain for the cache entries, but at execution time, we need to use the
-	 * full provenance chain back to the session, which appears to mean
-	 * translating the tree to new provenance indexes, which flies in the face
-	 * of this code's goal of sharing the same Expr tree across multiple
-	 * ExprState trees. I don't know how to sort this out yet...
+	 * cast_expr_hash is a session-lifetime cache, which holds Expr trees, and
+	 * estate->cast_hash stores the corresponding ExprState trees.  Both are
+	 * shared by every function, so the provenances that go with them are
+	 * rooted at a system provenance of our own: nothing in the catalogs makes
+	 * us convert a value.  Whichever function is using an eval tree becomes
+	 * the parent of its provenances for as long as that takes; see
+	 * do_cast_value.
 	 */
 
 	/* Look for existing entry */
@@ -8082,10 +8148,14 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 															   HASH_ENTER,
 															   &found);
 		if (!found)				/* initialize if new expr entry */
+		{
 			expr_entry->cast_cexpr = NULL;
+			expr_entry->cast_provenances = NULL;
+		}
 
 		cast_entry->cast_centry = expr_entry;
 		cast_entry->cast_exprstate = NULL;
+		cast_entry->cast_state_provenances = NULL;
 		cast_entry->cast_in_use = false;
 		cast_entry->cast_lxid = InvalidLocalTransactionId;
 	}
@@ -8106,6 +8176,8 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 		CachedExpression *cast_cexpr;
 		CaseTestExpr *placeholder;
 		ParseState *pstate;
+		Provenances *provenances;
+		MemoryContext cexprcontext;
 
 		/*
 		 * Drop old cached expression if there is one.
@@ -8114,16 +8186,11 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 		{
 			FreeCachedExpression(expr_entry->cast_cexpr);
 			expr_entry->cast_cexpr = NULL;
+			expr_entry->cast_provenances = NULL;
 		}
 
-		/*
-		 * dummy parse state to carry provenances
-		 *
-		 * PROVENANCE-TODO: I don't think this is the right thing to pass; see
-		 * the comment at the top of this function.
-		 */
+		/* dummy parse state to carry provenances */
 		pstate = make_parsestate(NULL);
-		pstate->p_provenances = estate->provenances;
 
 		/*
 		 * Since we could easily fail (no such coercion), construct a
@@ -8131,6 +8198,17 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 		 * eval_mcontext, then if successful save it as a CachedExpression.
 		 */
 		oldcontext = MemoryContextSwitchTo(get_eval_mcontext(estate));
+
+		/*
+		 * While we build the expression, what led here is the function that
+		 * we are executing.
+		 */
+		provenances =
+			InitProvenances(GetSystemProvenances(plpgsql_provenance_kind()),
+							0);
+		provenances->parent = estate->provenances;
+		provenances->parent_index = 0;
+		pstate->p_provenances = provenances;
 
 		/*
 		 * We use a CaseTestExpr as the base of the coercion tree, since it's
@@ -8195,7 +8273,7 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 		/* Note: we don't bother labeling the expression tree with collation */
 
 		/* Plan the expression and build a CachedExpression */
-		cast_cexpr = GetCachedExpression(cast_expr, estate->provenances);
+		cast_cexpr = GetCachedExpression(cast_expr, provenances);
 		cast_expr = cast_cexpr->expr;
 
 		/* Detect whether we have a no-op (RelabelType) coercion */
@@ -8203,12 +8281,20 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 			((RelabelType *) cast_expr)->arg == (Expr *) placeholder)
 			cast_expr = NULL;
 
-		/* Now we can fill in the expression hashtable entry. */
+		/*
+		 * Now we can fill in the expression hashtable entry.  The provenances
+		 * are kept with the expression, without their parent.
+		 */
+		cexprcontext = MemoryContextSwitchTo(cast_cexpr->context);
+		expr_entry->cast_provenances =
+			InitProvenancesFromCache(provenances, NULL, 0);
+		MemoryContextSwitchTo(cexprcontext);
 		expr_entry->cast_cexpr = cast_cexpr;
 		expr_entry->cast_expr = (Expr *) cast_expr;
 
 		/* Be sure to reset the exprstate hashtable entry, too. */
 		cast_entry->cast_exprstate = NULL;
+		cast_entry->cast_state_provenances = NULL;
 		cast_entry->cast_in_use = false;
 		cast_entry->cast_lxid = InvalidLocalTransactionId;
 
@@ -8235,9 +8321,11 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 	if (cast_entry->cast_lxid != curlxid || cast_entry->cast_in_use)
 	{
 		oldcontext = MemoryContextSwitchTo(estate->simple_eval_estate->es_query_cxt);
+		cast_entry->cast_state_provenances =
+			InitProvenancesFromCache(expr_entry->cast_provenances, NULL, 0);
 		cast_entry->cast_exprstate =
 			ExecInitExprWithParams(expr_entry->cast_expr, NULL,
-								   estate->provenances);
+								   cast_entry->cast_state_provenances);
 		cast_entry->cast_in_use = false;
 		cast_entry->cast_lxid = curlxid;
 		MemoryContextSwitchTo(oldcontext);
@@ -8291,7 +8379,8 @@ exec_simple_check_plan(PLpgSQL_execstate *estate, PLpgSQL_expr *expr)
 	 * in which case the expr is left marked "not simple", which is fine.)
 	 */
 	oldcontext = MemoryContextSwitchTo(get_eval_mcontext(estate));
-	cplan = SPI_plan_get_cached_plan(expr->plan);
+	cplan = SPI_plan_get_cached_plan(expr->plan, estate->caller_provenances,
+									 estate->caller_pidx);
 	MemoryContextSwitchTo(oldcontext);
 
 	/* Can't fail, because we checked for a single CachedPlanSource above */

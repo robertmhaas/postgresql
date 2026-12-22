@@ -58,7 +58,9 @@ typedef struct SPICallbackArg
 } SPICallbackArg;
 
 static Portal SPI_cursor_open_internal(const char *name, SPIPlanPtr plan,
-									   ParamListInfo paramLI, bool read_only);
+									   ParamListInfo paramLI, bool read_only,
+									   Provenances *parent_provenances,
+									   ProvenanceIndex parent_pidx);
 
 static void _SPI_prepare_plan(const char *src, SPIPlanPtr plan,
 							  Provenances *provenances);
@@ -733,10 +735,16 @@ SPI_execute_plan_extended(SPIPlanPtr plan,
 	return res;
 }
 
-/* Execute a previously prepared plan */
+/*
+ * Execute a previously prepared plan
+ *
+ * parent_provenances and parent_pidx are as in SPIExecuteOptions.
+ */
 int
 SPI_execute_plan_with_paramlist(SPIPlanPtr plan, ParamListInfo params,
-								bool read_only, long tcount)
+								bool read_only, long tcount,
+								Provenances *parent_provenances,
+								ProvenanceIndex parent_pidx)
 {
 	SPIExecuteOptions options;
 	int			res;
@@ -752,6 +760,8 @@ SPI_execute_plan_with_paramlist(SPIPlanPtr plan, ParamListInfo params,
 	options.params = params;
 	options.read_only = read_only;
 	options.tcount = tcount;
+	options.parent_provenances = parent_provenances;
+	options.parent_pidx = parent_pidx;
 
 	res = _SPI_execute_plan(plan, &options,
 							InvalidSnapshot, InvalidSnapshot,
@@ -1462,7 +1472,8 @@ SPI_cursor_open(const char *name, SPIPlanPtr plan,
 	paramLI = _SPI_convert_params(plan->nargs, plan->argtypes,
 								  Values, Nulls);
 
-	portal = SPI_cursor_open_internal(name, plan, paramLI, read_only);
+	portal = SPI_cursor_open_internal(name, plan, paramLI, read_only,
+									  NULL, 0);
 
 	/* done with the transient ParamListInfo */
 	if (paramLI)
@@ -1516,7 +1527,8 @@ SPI_cursor_open_with_args(const char *name,
 
 	/* We needn't copy the plan; SPI_cursor_open_internal will do so */
 
-	result = SPI_cursor_open_internal(name, &plan, paramLI, read_only);
+	result = SPI_cursor_open_internal(name, &plan, paramLI, read_only,
+									  NULL, 0);
 
 	/* And clean up */
 	_SPI_end_call(true);
@@ -1533,9 +1545,12 @@ SPI_cursor_open_with_args(const char *name,
  */
 Portal
 SPI_cursor_open_with_paramlist(const char *name, SPIPlanPtr plan,
-							   ParamListInfo params, bool read_only)
+							   ParamListInfo params, bool read_only,
+							   Provenances *parent_provenances,
+							   ProvenanceIndex parent_pidx)
 {
-	return SPI_cursor_open_internal(name, plan, params, read_only);
+	return SPI_cursor_open_internal(name, plan, params, read_only,
+									parent_provenances, parent_pidx);
 }
 
 /* Parse a query and open it as a cursor */
@@ -1569,7 +1584,8 @@ SPI_cursor_parse_open(const char *name,
 	/* We needn't copy the plan; SPI_cursor_open_internal will do so */
 
 	result = SPI_cursor_open_internal(name, &plan,
-									  options->params, options->read_only);
+									  options->params, options->read_only,
+									  NULL, 0);
 
 	/* And clean up */
 	_SPI_end_call(true);
@@ -1582,10 +1598,14 @@ SPI_cursor_parse_open(const char *name,
  * SPI_cursor_open_internal()
  *
  *	Common code for SPI_cursor_open variants
+ *
+ * parent_provenances and parent_pidx are as in SPIExecuteOptions.
  */
 static Portal
 SPI_cursor_open_internal(const char *name, SPIPlanPtr plan,
-						 ParamListInfo paramLI, bool read_only)
+						 ParamListInfo paramLI, bool read_only,
+						 Provenances *parent_provenances,
+						 ProvenanceIndex parent_pidx)
 {
 	CachedPlanSource *plansource;
 	CachedPlan *cplan;
@@ -1670,7 +1690,7 @@ SPI_cursor_open_internal(const char *name, SPIPlanPtr plan,
 
 	/* Replan if needed, and increment plan refcount for portal */
 	cplan = GetCachedPlan(plansource, paramLI, NULL, _SPI_current->queryEnv,
-						  NULL, 0);
+						  parent_provenances, parent_pidx);
 	stmt_list = cplan->stmt_list;
 
 	if (!plan->saved)
@@ -1697,6 +1717,26 @@ SPI_cursor_open_internal(const char *name, SPIPlanPtr plan,
 					  plansource->commandTag,
 					  stmt_list,
 					  cplan);
+
+	/*
+	 * If we were told what led to this use of the plan, the portal runs
+	 * copies of the statements whose provenances say so.  We wait until now
+	 * to make them because, for a saved plan, an error before the portal has
+	 * taken over our plancache refcount would leak it.
+	 */
+	if (parent_provenances != NULL)
+	{
+		oldcontext = MemoryContextSwitchTo(portal->portalContext);
+		stmt_list = NIL;
+		foreach_node(PlannedStmt, stmt, portal->stmts)
+		{
+			stmt = CachedPlanGetStmtForUse(stmt, parent_provenances,
+										   parent_pidx);
+			stmt_list = lappend(stmt_list, stmt);
+		}
+		portal->stmts = stmt_list;
+		MemoryContextSwitchTo(oldcontext);
+	}
 
 	/*
 	 * Set up options for portal.  Default SCROLL type is chosen the same way
@@ -2084,7 +2124,8 @@ SPI_plan_get_plan_sources(SPIPlanPtr plan)
  * spi.sgml because we'd just as soon not have too many places using this.
  */
 CachedPlan *
-SPI_plan_get_cached_plan(SPIPlanPtr plan)
+SPI_plan_get_cached_plan(SPIPlanPtr plan, Provenances *parent_provenances,
+						 ProvenanceIndex parent_pidx)
 {
 	CachedPlanSource *plansource;
 	CachedPlan *cplan;
@@ -2113,7 +2154,8 @@ SPI_plan_get_cached_plan(SPIPlanPtr plan)
 	/* Get the generic plan for the query */
 	cplan = GetCachedPlan(plansource, NULL,
 						  plan->saved ? CurrentResourceOwner : NULL,
-						  _SPI_current->queryEnv, NULL, 0);
+						  _SPI_current->queryEnv,
+						  parent_provenances, parent_pidx);
 	Assert(cplan == plansource->gplan);
 
 	/* Pop the error context stack */
@@ -2597,7 +2639,9 @@ _SPI_execute_plan(SPIPlanPtr plan, const SPIExecuteOptions *options,
 		 * plan, the refcount must be backed by the plan_owner.
 		 */
 		cplan = GetCachedPlan(plansource, options->params,
-							  plan_owner, _SPI_current->queryEnv, NULL, 0);
+							  plan_owner, _SPI_current->queryEnv,
+							  options->parent_provenances,
+							  options->parent_pidx);
 
 		stmt_list = cplan->stmt_list;
 
@@ -2642,6 +2686,9 @@ _SPI_execute_plan(SPIPlanPtr plan, const SPIExecuteOptions *options,
 			PlannedStmt *stmt = lfirst_node(PlannedStmt, lc2);
 			bool		canSetTag = stmt->canSetTag;
 			DestReceiver *dest;
+
+			stmt = CachedPlanGetStmtForUse(stmt, options->parent_provenances,
+										   options->parent_pidx);
 
 			/*
 			 * Reset output state.  (Note that if a non-SPI receiver is used,

@@ -1421,16 +1421,8 @@ postquel_start(execution_state *es, SQLFunctionCachePtr fcache)
 	 * have that as parent.  A flat copy will do, since the plan's provenance
 	 * indexes remain valid.
 	 */
-	stmt = es->stmt;
-	if (fcache->caller_provenances != NULL)
-	{
-		stmt = palloc_object(PlannedStmt);
-		memcpy(stmt, es->stmt, sizeof(PlannedStmt));
-		stmt->provenances =
-			InitProvenancesFromCache(es->stmt->provenances,
-									 fcache->caller_provenances,
-									 fcache->caller_pidx);
-	}
+	stmt = CachedPlanGetStmtForUse(es->stmt, fcache->caller_provenances,
+								   fcache->caller_pidx);
 
 	es->qd = CreateQueryDesc(stmt,
 							 fcache->func->src,

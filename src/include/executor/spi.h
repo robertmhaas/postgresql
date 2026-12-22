@@ -44,7 +44,12 @@ typedef struct SPIPrepareOptions
 	Provenances *provenances;
 } SPIPrepareOptions;
 
-/* Optional arguments for SPI_execute[_plan]_extended */
+/*
+ * Optional arguments for SPI_execute[_plan]_extended
+ *
+ * parent_provenances and parent_pidx say what led to this use of a plan that
+ * is used more than once; see GetCachedPlan.
+ */
 typedef struct SPIExecuteOptions
 {
 	ParamListInfo params;
@@ -54,6 +59,8 @@ typedef struct SPIExecuteOptions
 	uint64		tcount;
 	DestReceiver *dest;
 	ResourceOwner owner;
+	Provenances *parent_provenances;
+	ProvenanceIndex parent_pidx;
 } SPIExecuteOptions;
 
 /* Optional arguments for SPI_cursor_parse_open */
@@ -122,7 +129,9 @@ extern int	SPI_execute_plan_extended(SPIPlanPtr plan,
 									  const SPIExecuteOptions *options);
 extern int	SPI_execute_plan_with_paramlist(SPIPlanPtr plan,
 											ParamListInfo params,
-											bool read_only, long tcount);
+											bool read_only, long tcount,
+											Provenances *parent_provenances,
+											ProvenanceIndex parent_pidx);
 extern int	SPI_exec(const char *src, long tcount,
 					 Provenances *provenances);
 extern int	SPI_execp(SPIPlanPtr plan, Datum *Values, const char *Nulls,
@@ -161,7 +170,9 @@ extern bool SPI_plan_is_valid(SPIPlanPtr plan);
 extern const char *SPI_result_code_string(int code);
 
 extern List *SPI_plan_get_plan_sources(SPIPlanPtr plan);
-extern CachedPlan *SPI_plan_get_cached_plan(SPIPlanPtr plan);
+extern CachedPlan *SPI_plan_get_cached_plan(SPIPlanPtr plan,
+											Provenances *parent_provenances,
+											ProvenanceIndex parent_pidx);
 
 extern HeapTuple SPI_copytuple(HeapTuple tuple);
 extern HeapTupleHeader SPI_returntuple(HeapTuple tuple, TupleDesc tupdesc);
@@ -191,7 +202,10 @@ extern Portal SPI_cursor_open_with_args(const char *name,
 										bool read_only, int cursorOptions,
 										Provenances *provenances);
 extern Portal SPI_cursor_open_with_paramlist(const char *name, SPIPlanPtr plan,
-											 ParamListInfo params, bool read_only);
+											 ParamListInfo params,
+											 bool read_only,
+											 Provenances *parent_provenances,
+											 ProvenanceIndex parent_pidx);
 extern Portal SPI_cursor_parse_open(const char *name,
 									const char *src,
 									const SPIParseOpenOptions *options);

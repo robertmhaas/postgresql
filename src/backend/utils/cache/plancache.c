@@ -1512,6 +1512,33 @@ GetCachedPlan(CachedPlanSource *plansource, ParamListInfo boundParams,
 }
 
 /*
+ * CachedPlanGetStmtForUse: get one statement of a cached plan ready to run
+ *
+ * A cached plan is shared by everyone who uses it, so its provenances have
+ * no parent.  If the caller knows what led to this use of the plan, with
+ * "parent" and "parent_index" as for GetCachedPlan, return a copy of the
+ * PlannedStmt whose provenances have that as parent.  A flat copy will do,
+ * since the plan's provenance indexes remain valid.  The copy is made in the
+ * current memory context.
+ */
+PlannedStmt *
+CachedPlanGetStmtForUse(PlannedStmt *stmt, Provenances *parent,
+						ProvenanceIndex parent_index)
+{
+	PlannedStmt *result;
+
+	if (parent == NULL || stmt->provenances == NULL)
+		return stmt;
+
+	result = palloc_object(PlannedStmt);
+	memcpy(result, stmt, sizeof(PlannedStmt));
+	result->provenances = InitProvenancesFromCache(stmt->provenances,
+												   parent, parent_index);
+
+	return result;
+}
+
+/*
  * ReleaseCachedPlan: release active use of a cached plan.
  *
  * This decrements the reference count, and frees the plan if the count

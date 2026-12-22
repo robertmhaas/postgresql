@@ -267,10 +267,11 @@ plpgsql_call_handler(PG_FUNCTION_ARGS)
 		 */
 		if (CALLED_AS_TRIGGER(fcinfo))
 			retval = PointerGetDatum(plpgsql_exec_trigger(func,
+														  fcinfo->flinfo,
 														  (TriggerData *) fcinfo->context));
 		else if (CALLED_AS_EVENT_TRIGGER(fcinfo))
 		{
-			plpgsql_exec_event_trigger(func,
+			plpgsql_exec_event_trigger(func, fcinfo->flinfo,
 									   (EventTriggerData *) fcinfo->context);
 			/* there's no return value in this case */
 		}

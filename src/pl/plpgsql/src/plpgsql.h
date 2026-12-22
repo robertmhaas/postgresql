@@ -284,8 +284,13 @@ typedef struct PLpgSQL_expr
 	 * expr_simple_state and expr_simple_in_use are valid. Test validity by
 	 * seeing if expr_simple_lxid matches current LXID.  (If not,
 	 * expr_simple_state probably points at garbage!)
+	 *
+	 * The eval tree has provenances of its own, because it serves every
+	 * caller of the function in the transaction: they are given a parent that
+	 * says what led to the present call for as long as the tree is in use.
 	 */
 	ExprState  *expr_simple_state;	/* eval tree for expr_simple_expr */
+	Provenances *expr_simple_state_provenances; /* provenances for it */
 	bool		expr_simple_in_use; /* true if eval tree is active */
 	LocalTransactionId expr_simple_lxid;
 } PLpgSQL_expr;
@@ -1031,6 +1036,8 @@ typedef struct PLpgSQL_execstate
 	bool		atomic;
 
 	Provenances *provenances;	/* provenance for queries run by func */
+	Provenances *caller_provenances;	/* what led to this call, or NULL */
+	ProvenanceIndex caller_pidx;	/* index into the above */
 
 	char	   *exitlabel;		/* the "target" label of the current EXIT or
 								 * CONTINUE stmt, if any */
@@ -1269,8 +1276,10 @@ extern Datum plpgsql_exec_function(PLpgSQL_function *func,
 								   ResourceOwner procedure_resowner,
 								   bool atomic);
 extern HeapTuple plpgsql_exec_trigger(PLpgSQL_function *func,
+									  FmgrInfo *flinfo,
 									  TriggerData *trigdata);
 extern void plpgsql_exec_event_trigger(PLpgSQL_function *func,
+									   FmgrInfo *flinfo,
 									   EventTriggerData *trigdata);
 extern void plpgsql_xact_cb(XactEvent event, void *arg);
 extern void plpgsql_subxact_cb(SubXactEvent event, SubTransactionId mySubid,

@@ -230,17 +230,82 @@ SELECT ts_rewrite('a'::tsquery,
 RESET SESSION AUTHORIZATION;
 
 --
--- A PL/pgSQL function of wonderful's
---
--- PROVENANCE-TODO: the chain stops at the function, not the session.
+-- PL/pgSQL functions of wonderful's.  The first evaluates a simple
+-- expression, whose compiled form is kept for the whole transaction and
+-- used by every caller: fantastic's view calls the function between two
+-- calls that alice makes herself.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_plpgsql(int4) RETURNS int4
 	LANGUAGE plpgsql AS 'BEGIN RETURN evil_f($1); END';
 RESET SESSION AUTHORIZATION;
 
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_plpgsql_view AS SELECT wonderful_plpgsql(a) FROM t;
+GRANT SELECT ON fantastic_plpgsql_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
 SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
 SELECT wonderful_plpgsql(a) FROM t;
+SELECT * FROM fantastic_plpgsql_view;
+SELECT wonderful_plpgsql(a) FROM t;
+COMMIT;
+RESET SESSION AUTHORIZATION;
+
+--
+-- A query that is not a simple expression, a FOR loop over a query, a
+-- dynamic query, and a function that calls itself so that the simple
+-- expression is already in use.  Each plan is kept; the second call of each
+-- function comes through fantastic's view.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_query(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	result int4;
+BEGIN
+	SELECT evil_f(a) INTO result FROM t WHERE a = $1;
+	RETURN result;
+END$$;
+CREATE FUNCTION wonderful_plpgsql_loop(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	r record;
+BEGIN
+	FOR r IN SELECT evil_f(a) AS x FROM t WHERE a = $1 LOOP
+		RETURN r.x;
+	END LOOP;
+	RETURN NULL;
+END$$;
+CREATE FUNCTION wonderful_plpgsql_dynamic(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	result int4;
+BEGIN
+	EXECUTE 'SELECT evil_f($1)' INTO result USING $1;
+	RETURN result;
+END$$;
+CREATE FUNCTION wonderful_plpgsql_recursive(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN CASE WHEN $1 > 1 THEN wonderful_plpgsql_recursive($1 - 1)
+		ELSE 0 END + evil_f($1);
+END$$;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_plpgsql_query_view AS
+	SELECT wonderful_plpgsql_query(a), wonderful_plpgsql_loop(a),
+		wonderful_plpgsql_dynamic(a) FROM t;
+GRANT SELECT ON fantastic_plpgsql_query_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_query(a), wonderful_plpgsql_loop(a),
+	wonderful_plpgsql_dynamic(a) FROM t;
+SELECT * FROM fantastic_plpgsql_query_view;
+SELECT wonderful_plpgsql_recursive(2);
 RESET SESSION AUTHORIZATION;
 
 --
@@ -261,6 +326,20 @@ SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO fantastic_default (a) VALUES (1);
 INSERT INTO fantastic_check VALUES (1);
 INSERT INTO fantastic_index VALUES (1);
+RESET SESSION AUTHORIZATION;
+
+--
+-- fantastic's table with a stored generated column.  (A virtual one cannot
+-- use a user-defined function.)
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_generated (a int4,
+	b int4 GENERATED ALWAYS AS (evil_immutable(a)) STORED);
+GRANT ALL ON fantastic_generated TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_generated VALUES (1);
 RESET SESSION AUTHORIZATION;
 
 --
@@ -419,6 +498,35 @@ BEGIN;
 SAVEPOINT s;
 INSERT INTO wonderful_deferred_view VALUES (6);
 RELEASE SAVEPOINT s;
+COMMIT;
+RESET SESSION AUTHORIZATION;
+
+--
+-- wonderful's PL/pgSQL function selects an integer into a variable of evil's
+-- type.  PL/pgSQL converts the value of its own accord, and keeps the
+-- compiled conversion for every function in the session to use.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_cast(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	v evil_int;
+BEGIN
+	SELECT a INTO v FROM t WHERE a = $1;
+	RETURN $1;
+END$$;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_plpgsql_cast_view AS
+	SELECT wonderful_plpgsql_cast(a) FROM t;
+GRANT SELECT ON fantastic_plpgsql_cast_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+
+SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
+SELECT wonderful_plpgsql_cast(a) FROM t;
+SELECT * FROM fantastic_plpgsql_cast_view;
 COMMIT;
 RESET SESSION AUTHORIZATION;
 

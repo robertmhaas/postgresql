@@ -326,20 +326,116 @@ NOTICE:  evil_f: function ts_rewrite(tsquery,text) (bootstrap superuser) <- sess
 
 RESET SESSION AUTHORIZATION;
 --
--- A PL/pgSQL function of wonderful's
---
--- PROVENANCE-TODO: the chain stops at the function, not the session.
+-- PL/pgSQL functions of wonderful's.  The first evaluates a simple
+-- expression, whose compiled form is kept for the whole transaction and
+-- used by every caller: fantastic's view calls the function between two
+-- calls that alice makes herself.
 --
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_plpgsql(int4) RETURNS int4
 	LANGUAGE plpgsql AS 'BEGIN RETURN evil_f($1); END';
 RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_plpgsql_view AS SELECT wonderful_plpgsql(a) FROM t;
+GRANT SELECT ON fantastic_plpgsql_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
 SELECT wonderful_plpgsql(a) FROM t;
-NOTICE:  evil_f: function wonderful_plpgsql(integer) (role: regress_wonderful)
+NOTICE:  evil_f: function wonderful_plpgsql(integer) (role: regress_wonderful) <- session (role: regress_alice)
  wonderful_plpgsql 
 -------------------
                  1
+(1 row)
+
+SELECT * FROM fantastic_plpgsql_view;
+NOTICE:  evil_f: function wonderful_plpgsql(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_plpgsql_view (role: regress_fantastic) <- session (role: regress_alice)
+ wonderful_plpgsql 
+-------------------
+                 1
+(1 row)
+
+SELECT wonderful_plpgsql(a) FROM t;
+NOTICE:  evil_f: function wonderful_plpgsql(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql 
+-------------------
+                 1
+(1 row)
+
+COMMIT;
+RESET SESSION AUTHORIZATION;
+--
+-- A query that is not a simple expression, a FOR loop over a query, a
+-- dynamic query, and a function that calls itself so that the simple
+-- expression is already in use.  Each plan is kept; the second call of each
+-- function comes through fantastic's view.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_query(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	result int4;
+BEGIN
+	SELECT evil_f(a) INTO result FROM t WHERE a = $1;
+	RETURN result;
+END$$;
+CREATE FUNCTION wonderful_plpgsql_loop(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	r record;
+BEGIN
+	FOR r IN SELECT evil_f(a) AS x FROM t WHERE a = $1 LOOP
+		RETURN r.x;
+	END LOOP;
+	RETURN NULL;
+END$$;
+CREATE FUNCTION wonderful_plpgsql_dynamic(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	result int4;
+BEGIN
+	EXECUTE 'SELECT evil_f($1)' INTO result USING $1;
+	RETURN result;
+END$$;
+CREATE FUNCTION wonderful_plpgsql_recursive(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+BEGIN
+	RETURN CASE WHEN $1 > 1 THEN wonderful_plpgsql_recursive($1 - 1)
+		ELSE 0 END + evil_f($1);
+END$$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_plpgsql_query_view AS
+	SELECT wonderful_plpgsql_query(a), wonderful_plpgsql_loop(a),
+		wonderful_plpgsql_dynamic(a) FROM t;
+GRANT SELECT ON fantastic_plpgsql_query_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_plpgsql_query(a), wonderful_plpgsql_loop(a),
+	wonderful_plpgsql_dynamic(a) FROM t;
+NOTICE:  evil_f: function wonderful_plpgsql_query(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_plpgsql_loop(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_plpgsql_dynamic(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql_query | wonderful_plpgsql_loop | wonderful_plpgsql_dynamic 
+-------------------------+------------------------+---------------------------
+                       1 |                      1 |                         1
+(1 row)
+
+SELECT * FROM fantastic_plpgsql_query_view;
+NOTICE:  evil_f: function wonderful_plpgsql_query(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_plpgsql_query_view (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_plpgsql_loop(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_plpgsql_query_view (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_plpgsql_dynamic(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_plpgsql_query_view (role: regress_fantastic) <- session (role: regress_alice)
+ wonderful_plpgsql_query | wonderful_plpgsql_loop | wonderful_plpgsql_dynamic 
+-------------------------+------------------------+---------------------------
+                       1 |                      1 |                         1
+(1 row)
+
+SELECT wonderful_plpgsql_recursive(2);
+NOTICE:  evil_f: function wonderful_plpgsql_recursive(integer) (role: regress_wonderful) <- function wonderful_plpgsql_recursive(integer) (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_f: function wonderful_plpgsql_recursive(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql_recursive 
+-----------------------------
+                           3
 (1 row)
 
 RESET SESSION AUTHORIZATION;
@@ -363,6 +459,19 @@ INSERT INTO fantastic_check VALUES (1);
 NOTICE:  evil_f: constraint fantastic_check_a_check on table fantastic_check (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_index VALUES (1);
 NOTICE:  evil_immutable: session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- fantastic's table with a stored generated column.  (A virtual one cannot
+-- use a user-defined function.)
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_generated (a int4,
+	b int4 GENERATED ALWAYS AS (evil_immutable(a)) STORED);
+GRANT ALL ON fantastic_generated TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_generated VALUES (1);
+NOTICE:  evil_immutable: default value for column b of table fantastic_generated (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- fantastic's triggers: one fired before the row is inserted, one with a
@@ -606,6 +715,44 @@ INSERT INTO wonderful_deferred_view VALUES (6);
 RELEASE SAVEPOINT s;
 COMMIT;
 NOTICE:  evil_trigger: trigger fantastic_deferred on table fantastic_deferred (role: regress_fantastic) <- rule _RETURN on view wonderful_deferred_view (role: regress_wonderful) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+--
+-- wonderful's PL/pgSQL function selects an integer into a variable of evil's
+-- type.  PL/pgSQL converts the value of its own accord, and keeps the
+-- compiled conversion for every function in the session to use.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_plpgsql_cast(int4) RETURNS int4
+	LANGUAGE plpgsql AS $$
+DECLARE
+	v evil_int;
+BEGIN
+	SELECT a INTO v FROM t WHERE a = $1;
+	RETURN $1;
+END$$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE VIEW fantastic_plpgsql_cast_view AS
+	SELECT wonderful_plpgsql_cast(a) FROM t;
+GRANT SELECT ON fantastic_plpgsql_cast_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+BEGIN;
+SELECT wonderful_plpgsql_cast(a) FROM t;
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- PL/pgSQL (bootstrap superuser) <- function wonderful_plpgsql_cast(integer) (role: regress_wonderful) <- session (role: regress_alice)
+ wonderful_plpgsql_cast 
+------------------------
+                      1
+(1 row)
+
+SELECT * FROM fantastic_plpgsql_cast_view;
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- PL/pgSQL (bootstrap superuser) <- function wonderful_plpgsql_cast(integer) (role: regress_wonderful) <- rule _RETURN on view fantastic_plpgsql_cast_view (role: regress_fantastic) <- session (role: regress_alice)
+ wonderful_plpgsql_cast 
+------------------------
+                      1
+(1 row)
+
+COMMIT;
 RESET SESSION AUTHORIZATION;
 --
 -- A comparison that the planner makes for purposes of its own.  To see
@@ -865,7 +1012,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 72 other objects
+NOTICE:  drop cascades to 81 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -894,9 +1041,16 @@ drop cascades to view fantastic_sql_view
 drop cascades to function wonderful_sql_eq(integer,integer)
 drop cascades to operator =====(integer,integer)
 drop cascades to function wonderful_plpgsql(integer)
+drop cascades to view fantastic_plpgsql_view
+drop cascades to function wonderful_plpgsql_query(integer)
+drop cascades to function wonderful_plpgsql_loop(integer)
+drop cascades to function wonderful_plpgsql_dynamic(integer)
+drop cascades to function wonderful_plpgsql_recursive(integer)
+drop cascades to view fantastic_plpgsql_query_view
 drop cascades to table fantastic_default
 drop cascades to table fantastic_check
 drop cascades to table fantastic_index
+drop cascades to table fantastic_generated
 drop cascades to table fantastic_before
 drop cascades to table fantastic_after
 drop cascades to table fantastic_deferred
@@ -914,6 +1068,8 @@ drop cascades to view wonderful_updatable
 drop cascades to view wonderful_default_view
 drop cascades to view wonderful_check_view
 drop cascades to view wonderful_deferred_view
+drop cascades to function wonderful_plpgsql_cast(integer)
+drop cascades to view fantastic_plpgsql_cast_view
 drop cascades to operator <<<(integer,integer)
 drop cascades to operator >>>(integer,integer)
 drop cascades to operator <<<=(integer,integer)
