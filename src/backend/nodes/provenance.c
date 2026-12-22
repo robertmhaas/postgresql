@@ -1481,6 +1481,8 @@ OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset)
 		((ScalarArrayOpExpr *) node)->pidx += *offset;
 	else if (IsA(node, CoerceViaIO))
 		((CoerceViaIO *) node)->pidx += *offset;
+	else if (IsA(node, CoerceToDomain))
+		((CoerceToDomain *) node)->pidx += *offset;
 	else if (IsA(node, RowCompareExpr))
 	{
 		RowCompareExpr *rc = (RowCompareExpr *) node;

@@ -3769,17 +3769,14 @@ ExecInitCoerceToDomain(ExprEvalStep *scratch, CoerceToDomain *ctest,
 
 				/*
 				 * The check expression's provenance indexes go with the
-				 * constraint's own provenances, which continue into ours.
-				 *
-				 * PROVENANCE-TODO: The constraint is being checked because of
-				 * whatever put the CoerceToDomain here, which is not
-				 * necessarily the root of our provenances.
+				 * constraint's own provenances, which continue into ours at
+				 * whatever put the CoerceToDomain here.
 				 */
 				check_provenances = con->check_provenances;
 				if (provenances != NULL && check_provenances != NULL)
 					check_provenances =
 						InitProvenancesFromCache(check_provenances,
-												 provenances, 0);
+												 provenances, ctest->pidx);
 
 				/* evaluate check expression value */
 				ExecInitExprRec(con->check_expr, state, check_provenances,

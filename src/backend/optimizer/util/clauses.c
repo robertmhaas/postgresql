@@ -4164,6 +4164,7 @@ eval_const_expressions_mutator(Node *node,
 				newcdomain->resulttypmod = cdomain->resulttypmod;
 				newcdomain->resultcollid = cdomain->resultcollid;
 				newcdomain->coercionformat = cdomain->coercionformat;
+				newcdomain->pidx = cdomain->pidx;
 				newcdomain->location = cdomain->location;
 				return (Node *) newcdomain;
 			}

@@ -725,6 +725,7 @@ coerce_to_domain(ParseState *pstate, Node *arg, Oid baseTypeId, int32 baseTypeMo
 	result->resulttypmod = -1;	/* currently, always -1 for domains */
 	/* resultcollid will be set by parse_collate.c */
 	result->coercionformat = cformat;
+	result->pidx = 0;			/* a direct parser input */
 	result->location = location;
 
 	return (Node *) result;
