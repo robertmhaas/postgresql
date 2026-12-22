@@ -61,6 +61,8 @@ static ProvenanceIndex FindAppendedProvenances(Provenances *provenances,
 static char *DescribeRelationProvenance(ProvenanceKind kind, Oid object_id);
 static char *DescribeObjectProvenance(ProvenanceKind kind, Oid object_id);
 static bool OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset);
+static void OffsetProvenanceIndex(ProvenanceIndex *pidx,
+								  ProvenanceIndex offset);
 
 /*
  * A system provenance registered by a loadable module, with the shared
@@ -1593,6 +1595,8 @@ OffsetProvenances(Node *node, ProvenanceIndex offset)
 
 /*
  * Walker for OffsetProvenances.
+ *
+ * Every node type with a ProvenanceIndex field must be listed here.
  */
 static bool
 OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset)
@@ -1609,42 +1613,62 @@ OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset)
 	/* The contents of a range table entry are visited separately. */
 	if (IsA(node, RangeTblEntry))
 	{
-		((RangeTblEntry *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((RangeTblEntry *) node)->pidx, *offset);
 		return false;
 	}
 
 	if (IsA(node, Aggref))
-		((Aggref *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((Aggref *) node)->pidx, *offset);
 	else if (IsA(node, WindowFunc))
-		((WindowFunc *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((WindowFunc *) node)->pidx, *offset);
+	else if (IsA(node, WindowFuncRunCondition))
+		OffsetProvenanceIndex(&((WindowFuncRunCondition *) node)->pidx,
+							  *offset);
 	else if (IsA(node, FuncExpr))
-		((FuncExpr *) node)->pidx += *offset;
-	else if (IsA(node, OpExpr) || IsA(node, DistinctExpr) || IsA(node, NullIfExpr))
-		((OpExpr *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((FuncExpr *) node)->pidx, *offset);
+	else if (IsA(node, OpExpr) || IsA(node, DistinctExpr) ||
+			 IsA(node, NullIfExpr))
+		OffsetProvenanceIndex(&((OpExpr *) node)->pidx, *offset);
 	else if (IsA(node, ScalarArrayOpExpr))
-		((ScalarArrayOpExpr *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((ScalarArrayOpExpr *) node)->pidx, *offset);
 	else if (IsA(node, CoerceViaIO))
-		((CoerceViaIO *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((CoerceViaIO *) node)->pidx, *offset);
 	else if (IsA(node, CoerceToDomain))
-		((CoerceToDomain *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((CoerceToDomain *) node)->pidx, *offset);
 	else if (IsA(node, RowCompareExpr))
 	{
 		RowCompareExpr *rc = (RowCompareExpr *) node;
 		int			nops = list_length(rc->opnos);
 
 		for (int i = 0; i < nops; i++)
-			rc->pidxarr[i] += *offset;
+			OffsetProvenanceIndex(&rc->pidxarr[i], *offset);
 	}
 	else if (IsA(node, MinMaxExpr))
-		((MinMaxExpr *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((MinMaxExpr *) node)->pidx, *offset);
 	else if (IsA(node, JsonExpr))
-		((JsonExpr *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((JsonExpr *) node)->pidx, *offset);
 	else if (IsA(node, CommonTableExpr))
-		((CommonTableExpr *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((CommonTableExpr *) node)->pidx, *offset);
 	else if (IsA(node, XmlExpr))
-		((XmlExpr *) node)->pidx += *offset;
+		OffsetProvenanceIndex(&((XmlExpr *) node)->pidx, *offset);
 
 	return expression_tree_walker(node,
 								  OffsetProvenancesWalker,
 								  offset);
+}
+
+/*
+ * Offset one provenance index, for OffsetProvenancesWalker.
+ *
+ * PI_NEVER_EXECUTED is left alone.  Offset, it could become an index that is
+ * in range, and fmgr_info would not report it if the tree were executed after
+ * all.  Nobody should offset a tree that was read as never to be executed.
+ */
+static void
+OffsetProvenanceIndex(ProvenanceIndex *pidx, ProvenanceIndex offset)
+{
+	Assert(*pidx >= 0);
+
+	if (*pidx >= 0)
+		*pidx += offset;
 }
