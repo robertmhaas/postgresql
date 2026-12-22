@@ -1012,6 +1012,9 @@ load_rangetype_info(TypeCacheEntry *typentry)
 	Oid			opfamilyOid;
 	Oid			opcintype;
 	Oid			cmpFnOid;
+	ProvenanceKind kind = PROVENANCE_SYSTEM_TYPE_CACHE;
+	ProvenanceIndex pidx = 0;
+	static Provenances *provenances = NULL;
 
 	/* get information from pg_range */
 	tup = SearchSysCache1(RANGETYPE, ObjectIdGetDatum(typentry->type_id));
@@ -1043,12 +1046,26 @@ load_rangetype_info(TypeCacheEntry *typentry)
 	/* set up cached fmgrinfo structs */
 	fmgr_info_cxt_system(cmpFnOid, &typentry->rng_cmp_proc_finfo,
 						 CacheMemoryContext, PROVENANCE_SYSTEM_TYPE_CACHE);
+
+	/*
+	 * The range type names these two, and they need not belong to the trusted
+	 * computing base, so their provenance is the type.  They are kept here
+	 * for callers that have no chain to offer, so the chain goes no further
+	 * than the type cache.
+	 */
+	if (OidIsValid(canonicalOid) || OidIsValid(subdiffOid))
+	{
+		if (provenances == NULL)
+			provenances = InitProvenancesForSystem(kind);
+		pidx = ProvenanceForType(provenances, typentry->type_id,
+								 get_typowner(typentry->type_id), 0);
+	}
 	if (OidIsValid(canonicalOid))
-		fmgr_info_cxt_no_provenance(canonicalOid, &typentry->rng_canonical_finfo,
-									CacheMemoryContext);
+		fmgr_info_cxt(canonicalOid, &typentry->rng_canonical_finfo,
+					  CacheMemoryContext, provenances, pidx);
 	if (OidIsValid(subdiffOid))
-		fmgr_info_cxt_no_provenance(subdiffOid, &typentry->rng_subdiff_finfo,
-									CacheMemoryContext);
+		fmgr_info_cxt(subdiffOid, &typentry->rng_subdiff_finfo,
+					  CacheMemoryContext, provenances, pidx);
 
 	/* Lastly, set up link to the element type --- this marks data valid */
 	typentry->rngelemtype = lookup_type_cache(subtypeOid, 0);

@@ -3017,7 +3017,8 @@ brin_minmax_multi_summary_out(PG_FUNCTION_ARGS)
 
 	/* lookup output func for the type */
 	getTypeOutputInfo(ranges->typid, &outfunc, &isvarlena);
-	fmgr_info_no_provenance(outfunc, &fmgrinfo);
+	fmgr_info_cxt_type_io(outfunc, &fmgrinfo, CurrentMemoryContext,
+						  fcinfo, ranges->typid);
 
 	/* deserialize the range info easy-to-process pieces */
 	ranges_deserialized = brin_range_deserialize(ranges->maxvalues, ranges);

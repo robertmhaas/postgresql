@@ -4191,7 +4191,18 @@ create_foreign_modify(EState *estate,
 	AttrNumber	n_params;
 	Oid			typefnoid;
 	bool		isvarlena;
+	Oid			typowner;
+	Provenances *provenances = estate->es_provenances;
+	ProvenanceIndex relpidx;
+	ProvenanceIndex pidx;
 	ListCell   *lc;
+
+	/*
+	 * Output functions are called to send the remote server what this
+	 * relation's rows are to become, so their provenance chains continue with
+	 * the relation's.
+	 */
+	relpidx = ExecGetResultRelProvenance(resultRelInfo, estate);
 
 	/* Begin constructing PgFdwModifyState. */
 	fmstate = palloc0_object(PgFdwModifyState);
@@ -4245,8 +4256,11 @@ create_foreign_modify(EState *estate,
 			elog(ERROR, "could not find junk ctid column");
 
 		/* First transmittable parameter will be ctid */
-		getTypeOutputInfo(TIDOID, &typefnoid, &isvarlena);
-		fmgr_info_no_provenance(typefnoid, &fmstate->p_flinfo[fmstate->p_nums]);
+		getTypeOutputInfoAndOwner(TIDOID, &typefnoid, &isvarlena, &typowner);
+		pidx = ProvenanceForTypeIOFunction(provenances, TIDOID, typowner,
+										   relpidx);
+		fmgr_info(typefnoid, &fmstate->p_flinfo[fmstate->p_nums],
+				  provenances, pidx);
 		fmstate->p_nums++;
 	}
 
@@ -4263,8 +4277,12 @@ create_foreign_modify(EState *estate,
 			/* Ignore generated columns; they are set to DEFAULT */
 			if (attr->attgenerated)
 				continue;
-			getTypeOutputInfo(attr->atttypid, &typefnoid, &isvarlena);
-			fmgr_info_no_provenance(typefnoid, &fmstate->p_flinfo[fmstate->p_nums]);
+			getTypeOutputInfoAndOwner(attr->atttypid, &typefnoid, &isvarlena,
+									  &typowner);
+			pidx = ProvenanceForTypeIOFunction(provenances, attr->atttypid,
+											   typowner, relpidx);
+			fmgr_info(typefnoid, &fmstate->p_flinfo[fmstate->p_nums],
+					  provenances, pidx);
 			fmstate->p_nums++;
 		}
 	}
@@ -5025,6 +5043,7 @@ prepare_query_params(PlanState *node,
 					 List **param_exprs,
 					 const char ***param_values)
 {
+	Provenances *provenances = node->state->es_provenances;
 	int			i;
 	ListCell   *lc;
 
@@ -5037,11 +5056,22 @@ prepare_query_params(PlanState *node,
 	foreach(lc, fdw_exprs)
 	{
 		Node	   *param_expr = (Node *) lfirst(lc);
+		Oid			typid = exprType(param_expr);
 		Oid			typefnoid;
 		bool		isvarlena;
+		Oid			typowner;
+		ProvenanceIndex pidx;
 
-		getTypeOutputInfo(exprType(param_expr), &typefnoid, &isvarlena);
-		fmgr_info_no_provenance(typefnoid, &(*param_flinfo)[i]);
+		/*
+		 * The value is sent because the statement needs it sent, so the
+		 * output function's provenance starts from the statement's.
+		 *
+		 * PROVENANCE-TODO: That says nothing of how the expression came to
+		 * have its type.
+		 */
+		getTypeOutputInfoAndOwner(typid, &typefnoid, &isvarlena, &typowner);
+		pidx = ProvenanceForTypeIOFunction(provenances, typid, typowner, 0);
+		fmgr_info(typefnoid, &(*param_flinfo)[i], provenances, pidx);
 		i++;
 	}
 
