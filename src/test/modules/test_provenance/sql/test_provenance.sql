@@ -922,6 +922,37 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT v FROM wonderful_const_view;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A prepared statement's contents came from wherever PREPARE ran, and its
+-- chain says so.  EXECUTE can run somewhere else, and the chain says nothing
+-- about that.
+--
+-- PROVENANCE-TODO: A statement prepared inside a function has a chain that
+-- stops at the function, since what led to that call is not kept and EXECUTE
+-- supplies nothing to go on with.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_runs_prepared() RETURNS void
+	LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE 'EXECUTE alice_stmt';
+END$$;
+CREATE FUNCTION wonderful_prepares() RETURNS void
+	LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE 'PREPARE wonderful_stmt AS SELECT evil_f(2)';
+END$$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+PREPARE alice_stmt AS SELECT evil_f(1);
+EXECUTE alice_stmt;
+SELECT wonderful_runs_prepared();
+SELECT wonderful_prepares();
+EXECUTE wonderful_stmt;
+DEALLOCATE alice_stmt;
+DEALLOCATE wonderful_stmt;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

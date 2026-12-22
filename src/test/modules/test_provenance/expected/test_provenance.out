@@ -1391,6 +1391,59 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regr
 
 RESET SESSION AUTHORIZATION;
 --
+-- A prepared statement's contents came from wherever PREPARE ran, and its
+-- chain says so.  EXECUTE can run somewhere else, and the chain says nothing
+-- about that.
+--
+-- PROVENANCE-TODO: A statement prepared inside a function has a chain that
+-- stops at the function, since what led to that call is not kept and EXECUTE
+-- supplies nothing to go on with.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_runs_prepared() RETURNS void
+	LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE 'EXECUTE alice_stmt';
+END$$;
+CREATE FUNCTION wonderful_prepares() RETURNS void
+	LANGUAGE plpgsql AS $$
+BEGIN
+	EXECUTE 'PREPARE wonderful_stmt AS SELECT evil_f(2)';
+END$$;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+PREPARE alice_stmt AS SELECT evil_f(1);
+EXECUTE alice_stmt;
+NOTICE:  evil_f: session (role: regress_alice)
+ evil_f 
+--------
+      1
+(1 row)
+
+SELECT wonderful_runs_prepared();
+NOTICE:  evil_f: session (role: regress_alice)
+ wonderful_runs_prepared 
+-------------------------
+ 
+(1 row)
+
+SELECT wonderful_prepares();
+ wonderful_prepares 
+--------------------
+ 
+(1 row)
+
+EXECUTE wonderful_stmt;
+NOTICE:  evil_f: function wonderful_prepares() (role: regress_wonderful)
+ evil_f 
+--------
+      2
+(1 row)
+
+DEALLOCATE alice_stmt;
+DEALLOCATE wonderful_stmt;
+RESET SESSION AUTHORIZATION;
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -1411,7 +1464,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 103 other objects
+NOTICE:  drop cascades to 105 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1512,6 +1565,6 @@ drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
 drop cascades to operator =!=(integer,integer)
-and 3 other objects (see server log for list)
+and 5 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
