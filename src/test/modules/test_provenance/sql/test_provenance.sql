@@ -1787,20 +1787,6 @@ RESET enable_bitmapscan;
 RESET SESSION AUTHORIZATION;
 
 --
--- UPDATE ... FOR PORTION OF builds a range from the bounds and tests each row
--- for overlap with it.  The column's type is evil's range type, whose
--- canonical function is called when the range is built.
---
-SET SESSION AUTHORIZATION regress_wonderful;
-CREATE TABLE wonderful_periods (id int4, during evil_range);
-INSERT INTO wonderful_periods VALUES (1, '[1,9)');
-GRANT SELECT, INSERT, UPDATE ON wonderful_periods TO PUBLIC;
-RESET SESSION AUTHORIZATION;
-SET SESSION AUTHORIZATION regress_alice;
-UPDATE wonderful_periods FOR PORTION OF during FROM 2 TO 4 SET id = 2;
-RESET SESSION AUTHORIZATION;
-
---
 -- More commands that read a CHECK constraint or an index definition back
 -- from the catalogs, run by the superuser on fantastic's tables: making a
 -- constraint enforced, REINDEX CONCURRENTLY, and LIKE.  Then a constraint

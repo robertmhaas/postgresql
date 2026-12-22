@@ -1584,8 +1584,6 @@ OffsetProvenancesWalker(Node *node, ProvenanceIndex *offset)
 		((JsonExpr *) node)->pidx += *offset;
 	else if (IsA(node, CommonTableExpr))
 		((CommonTableExpr *) node)->pidx += *offset;
-	else if (IsA(node, ForPortionOfExpr))
-		((ForPortionOfExpr *) node)->pidx += *offset;
 	else if (IsA(node, XmlExpr))
 		((XmlExpr *) node)->pidx += *offset;
 
