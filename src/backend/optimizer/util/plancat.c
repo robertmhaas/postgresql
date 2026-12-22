@@ -1557,6 +1557,7 @@ get_relation_constraints(PlannerInfo *root,
 		for (i = 0; i < num_check; i++)
 		{
 			Node	   *cexpr;
+			List	   *cexprs;
 			ProvenanceIndex pidx;
 
 			/*
@@ -1609,11 +1610,22 @@ get_relation_constraints(PlannerInfo *root,
 			cexpr = (Node *) canonicalize_qual((Expr *) cexpr, true);
 
 			/*
-			 * Finally, convert to implicit-AND format (that is, a List) and
-			 * append the resulting item(s) to our output list.
+			 * Convert to implicit-AND format (that is, a List).
 			 */
-			result = list_concat(result,
-								 make_ands_implicit((Expr *) cexpr));
+			cexprs = make_ands_implicit((Expr *) cexpr);
+
+			/*
+			 * Expand virtual generated columns here, while we still know
+			 * which constraint refers to them.
+			 */
+			cexprs = (List *)
+				expand_generated_columns_in_expr((Node *) cexprs, relation,
+												 varno,
+												 root->glob->provenances,
+												 pidx);
+
+			/* Finally, append the resulting item(s) to our output list. */
+			result = list_concat(result, cexprs);
 		}
 
 		/* Add NOT NULL constraints in expression form, if requested */
@@ -1662,7 +1674,8 @@ get_relation_constraints(PlannerInfo *root,
 	}
 
 	/*
-	 * Expand virtual generated columns in the constraint expressions.
+	 * Expand virtual generated columns in the remaining constraint
+	 * expressions.
 	 */
 	if (result)
 		result = (List *) expand_generated_columns_in_expr((Node *) result,
