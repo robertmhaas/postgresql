@@ -224,8 +224,7 @@ typedef struct Subscription
 #endif							/* EXPOSE_TO_CLIENT_CODE */
 
 extern Subscription *GetSubscription(Oid subid, bool missing_ok);
-extern char *SubscriptionConninfo(Subscription *sub, bool aclcheck,
-								  Provenances *provenances,
+extern char *SubscriptionConninfo(Subscription *sub, Provenances *provenances,
 								  ProvenanceIndex pidx);
 extern void DisableSubscription(Oid subid);
 

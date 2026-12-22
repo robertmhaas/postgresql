@@ -5129,7 +5129,7 @@ maybe_reread_subscription(void)
 	 * is enabled. Allocated in transaction context; must be copied to
 	 * ApplyContext when we set MySubscriptionConninfo.
 	 */
-	new_conninfo = SubscriptionConninfo(newsub, true, NULL, 0);
+	new_conninfo = SubscriptionConninfo(newsub, NULL, 0);
 
 	/* !slotname should never happen when enabled is true. */
 	Assert(newsub->slotname);
@@ -5910,7 +5910,7 @@ InitializeLogRepWorker(void)
 	 */
 	MySubscriptionConninfo =
 		MemoryContextStrdup(ApplyContext,
-							SubscriptionConninfo(MySubscription, true, NULL, 0));
+							SubscriptionConninfo(MySubscription, NULL, 0));
 
 	MySubscriptionValid = true;
 
