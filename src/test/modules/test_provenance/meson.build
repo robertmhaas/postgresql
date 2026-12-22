@@ -16,6 +16,11 @@ test_provenance = shared_module('test_provenance',
 )
 test_install_libs += test_provenance
 
+test_install_data += files(
+  'test_provenance_script--1.0.sql',
+  'test_provenance_script.control',
+)
+
 tests += {
   'name': 'test_provenance',
   'sd': meson.current_source_dir(),

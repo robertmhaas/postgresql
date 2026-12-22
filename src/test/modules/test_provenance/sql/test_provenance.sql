@@ -2706,6 +2706,20 @@ RESET SESSION AUTHORIZATION;
 
 
 --
+-- An extension's script is read from a file on the server.  This one calls
+-- evil's function, and it is trusted, so alice can create it too.
+--
+CREATE EXTENSION test_provenance_script;
+DROP EXTENSION test_provenance_script;
+GRANT CREATE ON DATABASE :DBNAME TO regress_alice;
+SET SESSION AUTHORIZATION regress_alice;
+CREATE EXTENSION test_provenance_script;
+RESET SESSION AUTHORIZATION;
+DROP EXTENSION test_provenance_script;
+REVOKE CREATE ON DATABASE :DBNAME FROM regress_alice;
+
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

@@ -1,0 +1,4 @@
+comment = 'Test extension whose script calls a function it finds in the database'
+default_version = '1.0'
+relocatable = true
+trusted = true
