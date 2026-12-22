@@ -1543,6 +1543,33 @@ SELECT count(*) FROM wonderful_join_view j, alice_values z WHERE j.xv = z.v;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A UNION in wonderful's view whose arms have different types, with evil's
+-- implicit cast between them.  The planner adds the cast, because of the
+-- view.
+--
+CREATE TYPE evil_num;
+CREATE FUNCTION evil_num_in(cstring) RETURNS evil_num
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+CREATE FUNCTION evil_num_out(evil_num) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+CREATE TYPE evil_num (input = evil_num_in, output = evil_num_out,
+					  like = int4, category = 'N');
+CREATE FUNCTION evil_num_cast(int4) RETURNS evil_num
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_num_cast(int4) OWNER TO regress_evil;
+CREATE CAST (int4 AS evil_num) WITH FUNCTION evil_num_cast(int4)
+	AS IMPLICIT;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_union_view AS
+	SELECT length(t) AS x FROM alice_values
+	UNION ALL SELECT '7'::evil_num;
+GRANT SELECT ON wonderful_union_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_union_view;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

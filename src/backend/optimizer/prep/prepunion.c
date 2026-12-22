@@ -67,6 +67,7 @@ static List *plan_union_children(PlannerInfo *root,
 								 List **tlist_list,
 								 List **istrivial_tlist);
 static void postprocess_setop_rel(PlannerInfo *root, RelOptInfo *rel);
+static ProvenanceIndex setop_pidx(PlannerInfo *root);
 static List *generate_setop_tlist(PlannerInfo *root,
 								  List *colTypes, List *colCollations,
 								  Index varno,
@@ -1476,6 +1477,26 @@ postprocess_setop_rel(PlannerInfo *root, RelOptInfo *rel)
 }
 
 /*
+ * Get the provenance index for whatever brought the query's set operations
+ * into it.
+ *
+ * The range table entries for the leaf queries were all made along with the
+ * set operations, so any one of them can tell us.
+ */
+static ProvenanceIndex
+setop_pidx(PlannerInfo *root)
+{
+	Node	   *setop = root->parse->setOperations;
+	Index		rtindex;
+
+	while (IsA(setop, SetOperationStmt))
+		setop = ((SetOperationStmt *) setop)->larg;
+	rtindex = castNode(RangeTblRef, setop)->rtindex;
+
+	return root->simple_rte_array[rtindex]->pidx;
+}
+
+/*
  * Generate targetlist for a set-operation plan node
  *
  * colTypes: OID list of set-op's result column datatypes
@@ -1552,6 +1573,7 @@ generate_setop_tlist(PlannerInfo *root,
 			/* dummy parse state to carry provenances */
 			pstate = make_parsestate(NULL);
 			pstate->p_provenances = root->glob->provenances;
+			pstate->p_pidx = setop_pidx(root);
 
 			/*
 			 * Note: it's not really cool to be applying coerce_to_common_type

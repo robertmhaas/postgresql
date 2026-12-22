@@ -2345,6 +2345,44 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- sess
 
 RESET SESSION AUTHORIZATION;
 --
+-- A UNION in wonderful's view whose arms have different types, with evil's
+-- implicit cast between them.  The planner adds the cast, because of the
+-- view.
+--
+CREATE TYPE evil_num;
+CREATE FUNCTION evil_num_in(cstring) RETURNS evil_num
+	AS 'int4in' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  return type evil_num is only a shell
+CREATE FUNCTION evil_num_out(evil_num) RETURNS cstring
+	AS 'int4out' LANGUAGE internal STRICT IMMUTABLE;
+NOTICE:  argument type evil_num is only a shell
+LINE 1: CREATE FUNCTION evil_num_out(evil_num) RETURNS cstring
+                                     ^
+CREATE TYPE evil_num (input = evil_num_in, output = evil_num_out,
+					  like = int4, category = 'N');
+CREATE FUNCTION evil_num_cast(int4) RETURNS evil_num
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_num_cast(int4) OWNER TO regress_evil;
+CREATE CAST (int4 AS evil_num) WITH FUNCTION evil_num_cast(int4)
+	AS IMPLICIT;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_union_view AS
+	SELECT length(t) AS x FROM alice_values
+	UNION ALL SELECT '7'::evil_num;
+GRANT SELECT ON wonderful_union_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM wonderful_union_view;
+NOTICE:  evil_num_cast: cast from integer to evil_num (no role) <- rule _RETURN on view wonderful_union_view (role: regress_wonderful) <- session (role: regress_alice)
+ x 
+---
+ 1
+ 1
+ 7
+(3 rows)
+
+RESET SESSION AUTHORIZATION;
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -2365,7 +2403,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 158 other objects
+NOTICE:  drop cascades to 164 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2466,6 +2504,6 @@ drop cascades to operator <?<(integer,integer)
 drop cascades to operator <?>(integer,integer)
 drop cascades to function evil_support(internal)
 drop cascades to function evil_supported(integer,integer)
-and 58 other objects (see server log for list)
+and 64 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
