@@ -16,16 +16,27 @@
 #include "postgres.h"
 
 #include "access/detoast.h"
+#include "access/genam.h"
 #include "access/htup_details.h"
+#include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_attrdef.h"
 #include "catalog/pg_authid_d.h"
+#include "catalog/pg_cast.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_constraint.h"
+#include "catalog/pg_depend.h"
 #include "catalog/pg_language.h"
 #include "catalog/pg_operator.h"
+#include "catalog/pg_policy.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_range.h"
+#include "catalog/pg_rewrite.h"
+#include "catalog/pg_statistic_ext.h"
 #include "catalog/pg_transform.h"
+#include "catalog/pg_trigger.h"
 #include "catalog/pg_type.h"
 #include "executor/functions.h"
 #include "lib/stringinfo.h"
@@ -73,6 +84,10 @@ static void fmgr_info_cxt_security(Oid functionId, FmgrInfo *finfo, MemoryContex
 static void fmgr_info_C_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple);
 static void fmgr_info_other_lang(Oid functionId, FmgrInfo *finfo, HeapTuple procedureTuple);
 static CFuncHashTabEntry *lookup_C_func(HeapTuple procedureTuple);
+static bool provenance_object_refers_to_function(Oid classid, Oid objid,
+												 Oid functionId);
+static bool provenance_trigger_calls_function(Oid trigger, Oid functionId);
+static bool provenance_cast_calls_function(Oid cast, Oid functionId);
 static bool provenance_entry_names_function(ProvenanceKind kind, Oid object,
 											Oid functionId);
 static bool provenance_operators_related(Oid opno1, Oid opno2);
@@ -129,11 +144,132 @@ fmgr_lookupByName(const char *name)
 }
 
 /*
+ * Does pg_depend say that the given object refers to 'functionId'?
+ *
+ * Returns true if so, and also if the object has no rows there at all, as
+ * when the command in progress has dropped it in order to make it again.
+ */
+static bool
+provenance_object_refers_to_function(Oid classid, Oid objid, Oid functionId)
+{
+	Relation	rel;
+	ScanKeyData key[2];
+	SysScanDesc scan;
+	HeapTuple	tuple;
+	bool		result = true;
+
+	rel = table_open(DependRelationId, AccessShareLock);
+	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber,
+				F_OIDEQ, ObjectIdGetDatum(classid));
+	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber,
+				F_OIDEQ, ObjectIdGetDatum(objid));
+	scan = systable_beginscan(rel, DependDependerIndexId, true, NULL, 2, key);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		Form_pg_depend dep = (Form_pg_depend) GETSTRUCT(tuple);
+
+		result = (dep->refclassid == ProcedureRelationId &&
+				  dep->refobjid == functionId);
+		if (result)
+			break;
+	}
+	systable_endscan(scan);
+	table_close(rel, AccessShareLock);
+
+	return result;
+}
+
+/*
+ * Is 'functionId' the function of the given trigger, or named in its WHEN
+ * clause?
+ *
+ * Returns true if so, and also if there is no such trigger any more.  A
+ * trigger cloned to a partition has no dependencies of its own for the WHEN
+ * clause, so we look at the trigger it was cloned from.  pg_depend has no
+ * rows for built-in functions, so with a WHEN clause those pass.
+ */
+static bool
+provenance_trigger_calls_function(Oid trigger, Oid functionId)
+{
+	Relation	rel;
+	bool		result = true;
+
+	rel = table_open(TriggerRelationId, AccessShareLock);
+	while (OidIsValid(trigger))
+	{
+		ScanKeyData key;
+		SysScanDesc scan;
+		HeapTuple	tuple;
+		Form_pg_trigger trg;
+		Oid			parent;
+
+		ScanKeyInit(&key, Anum_pg_trigger_oid, BTEqualStrategyNumber,
+					F_OIDEQ, ObjectIdGetDatum(trigger));
+		scan = systable_beginscan(rel, TriggerOidIndexId, true, NULL, 1, &key);
+		tuple = systable_getnext(scan);
+		if (!HeapTupleIsValid(tuple))
+		{
+			systable_endscan(scan);
+			break;
+		}
+		trg = (Form_pg_trigger) GETSTRUCT(tuple);
+		parent = trg->tgparentid;
+		if (trg->tgfoid == functionId)
+			result = true;
+		else if (heap_attisnull(tuple, Anum_pg_trigger_tgqual, NULL))
+			result = false;
+		else if (functionId < FirstUnpinnedObjectId)
+			result = true;
+		else
+			result = provenance_object_refers_to_function(TriggerRelationId,
+														  trigger,
+														  functionId);
+		systable_endscan(scan);
+		if (result)
+			break;
+		trigger = parent;
+	}
+	table_close(rel, AccessShareLock);
+
+	return result;
+}
+
+/*
+ * Is 'functionId' the function of the given cast?
+ *
+ * Returns true if so, and also if there is no such cast any more.
+ */
+static bool
+provenance_cast_calls_function(Oid cast, Oid functionId)
+{
+	Relation	rel;
+	ScanKeyData key;
+	SysScanDesc scan;
+	HeapTuple	tuple;
+	bool		result = true;
+
+	rel = table_open(CastRelationId, AccessShareLock);
+	ScanKeyInit(&key, Anum_pg_cast_oid, BTEqualStrategyNumber,
+				F_OIDEQ, ObjectIdGetDatum(cast));
+	scan = systable_beginscan(rel, CastOidIndexId, true, NULL, 1, &key);
+	tuple = systable_getnext(scan);
+	if (HeapTupleIsValid(tuple))
+		result = (((Form_pg_cast) GETSTRUCT(tuple))->castfunc == functionId);
+	systable_endscan(scan);
+	table_close(rel, AccessShareLock);
+
+	return result;
+}
+
+/*
  * Does the catalog entry of the given kind name 'functionId' as a function
  * to be called on its behalf?
  *
  * Returns true if it does, and also if this kind of entry does not say what
- * it calls, as a view or a function with an opaque body does not.
+ * it calls, as a function with an opaque body does not.  An entry that
+ * stands for a stored expression, such as a view's rule or a constraint,
+ * depends on the functions the expression names, but pg_depend has no rows
+ * for built-in functions, so those pass.
  */
 static bool
 provenance_entry_names_function(ProvenanceKind kind, Oid object,
@@ -141,9 +277,19 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 {
 	HeapTuple	tuple;
 	bool		result = true;
+	Oid			classid = InvalidOid;
 
 	switch (kind)
 	{
+		case PROVENANCE_ATTRDEFAULT:
+			classid = AttrDefaultRelationId;
+			break;
+		case PROVENANCE_CAST:
+			result = provenance_cast_calls_function(object, functionId);
+			break;
+		case PROVENANCE_CONSTRAINT:
+			classid = ConstraintRelationId;
+			break;
 		case PROVENANCE_FUNCTION:
 
 			/*
@@ -168,6 +314,11 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 			if (!result)
 				result = (get_func_support(object) == functionId);
 			break;
+		case PROVENANCE_INDEX_EXPRESSION:
+		case PROVENANCE_INDEX_PREDICATE:
+		case PROVENANCE_PARTITION_KEY:
+			classid = RelationRelationId;
+			break;
 		case PROVENANCE_OPERATOR:
 			tuple = SearchSysCache1(OPEROID, ObjectIdGetDatum(object));
 			if (HeapTupleIsValid(tuple))
@@ -180,6 +331,15 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 				ReleaseSysCache(tuple);
 			}
 			break;
+		case PROVENANCE_POLICY:
+			classid = PolicyRelationId;
+			break;
+		case PROVENANCE_RULE:
+			classid = RewriteRelationId;
+			break;
+		case PROVENANCE_STATISTICS:
+			classid = StatisticExtRelationId;
+			break;
 		case PROVENANCE_TRANSFORM:
 			tuple = SearchSysCache1(TRFOID, ObjectIdGetDatum(object));
 			if (HeapTupleIsValid(tuple))
@@ -190,6 +350,9 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 						  trf->trftosql == functionId);
 				ReleaseSysCache(tuple);
 			}
+			break;
+		case PROVENANCE_TRIGGER:
+			result = provenance_trigger_calls_function(object, functionId);
 			break;
 		case PROVENANCE_TYPE:
 			tuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(object));
@@ -233,6 +396,10 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 		default:
 			break;
 	}
+
+	if (OidIsValid(classid) && functionId >= FirstUnpinnedObjectId)
+		result = provenance_object_refers_to_function(classid, object,
+													  functionId);
 
 	return result;
 }
