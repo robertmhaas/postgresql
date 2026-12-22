@@ -3659,8 +3659,59 @@ SELECT registered_round_trip('9 lives (and "more")');
 
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
+--
+-- An entry of every built-in kind can be described, here for an object that
+-- does not exist.
+--
+CREATE FUNCTION describe_kinds() RETURNS text
+	AS 'test_provenance', 'prov_describe_kinds' LANGUAGE C STRICT;
+SELECT describe_kinds();
+              describe_kinds              
+------------------------------------------
+ attribute default with OID 1            +
+ cast with OID 1                         +
+ column property of relation with OID 1  +
+ constraint with OID 1                   +
+ event trigger with OID 1                +
+ filesystem                              +
+ foreign server with OID 1               +
+ foreign table with OID 1                +
+ function with OID 1                     +
+ index with OID 1                        +
+ index expressions on relation with OID 1+
+ index predicate of relation with OID 1  +
+ materialized view with OID 1            +
+ operator class with OID 1               +
+ operator with OID 1                     +
+ operator family with OID 1              +
+ partition key of relation with OID 1    +
+ policy with OID 1                       +
+ property graph with OID 1               +
+ publication with OID 1                  +
+ rule with OID 1                         +
+ session                                 +
+ statistics object with OID 1            +
+ subscription with OID 1                 +
+ ANALYZE                                 +
+ system catalog access                   +
+ encoding conversion                     +
+ executor                                +
+ index access method                     +
+ parser                                  +
+ partitioning                            +
+ planner                                 +
+ referential integrity check             +
+ sort                                    +
+ text search                             +
+ type cache                              +
+ type input function                     +
+ transform with OID 1                    +
+ trigger with OID 1                      +
+ type with OID 1
+(1 row)
+
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 261 other objects
+NOTICE:  drop cascades to 262 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -3761,6 +3812,6 @@ drop cascades to operator <=(evil_int,evil_int)
 drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
-and 161 other objects (see server log for list)
+and 162 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;

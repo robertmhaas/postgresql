@@ -66,6 +66,7 @@ PG_FUNCTION_INFO_V1(prov_inline_support);
 PG_FUNCTION_INFO_V1(prov_event_trigger);
 PG_FUNCTION_INFO_V1(prov_trigger);
 PG_FUNCTION_INFO_V1(prov_registered_round_trip);
+PG_FUNCTION_INFO_V1(prov_describe_kinds);
 
 /* Functions being called that are not built in, most recent last. */
 #define MAX_RUNNING_FUNCTIONS 256
@@ -323,6 +324,26 @@ prov_registered_round_trip(PG_FUNCTION_ARGS)
 	result = stringToNode(nodeToString(provenances), -1);
 
 	PG_RETURN_TEXT_P(cstring_to_text(describe_chain(result, pidx)));
+}
+
+/*
+ * Describe an entry of every built-in kind, one to a line, for an object
+ * that does not exist.
+ */
+Datum
+prov_describe_kinds(PG_FUNCTION_ARGS)
+{
+	StringInfoData buf;
+
+	initStringInfo(&buf);
+	for (int kind = 0; kind < PROVENANCE_FIRST_REGISTERED; kind++)
+	{
+		if (kind > 0)
+			appendStringInfoChar(&buf, '\n');
+		appendStringInfoString(&buf, DescribeProvenance(kind, 1));
+	}
+
+	PG_RETURN_TEXT_P(cstring_to_text(buf.data));
 }
 
 /*

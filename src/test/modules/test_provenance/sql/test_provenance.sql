@@ -2340,6 +2340,14 @@ SELECT registered_round_trip('test provenance');
 SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 
+--
+-- An entry of every built-in kind can be described, here for an object that
+-- does not exist.
+--
+CREATE FUNCTION describe_kinds() RETURNS text
+	AS 'test_provenance', 'prov_describe_kinds' LANGUAGE C STRICT;
+SELECT describe_kinds();
+
 DROP SCHEMA prov CASCADE;
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
