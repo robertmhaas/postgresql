@@ -281,6 +281,11 @@ InitProvenancesNoCopy(Provenances *parent, ProvenanceIndex parent_index)
  * entry is independent of that original query. Instead, the catalog object
  * that gives rise to the cache becomes the root element of the corresponding
  * Provenances object.
+ *
+ * PROVENANCE-TODO: A function that is called while the cache entry is being
+ * built, as when eval_const_expressions simplifies an index expression, gets
+ * a chain that ends at this root.  What it should continue with is not
+ * settled.
  */
 Provenances *
 InitProvenancesForCache(ProvenanceKind kind, Oid object_id, Oid role_id)
