@@ -65,6 +65,8 @@ extern Provenances *planner_lookup_provenances(PlannerInfo *root);
 
 extern ProvenanceIndex function_node_pidx(Provenances *provenances,
 										  Node *node);
+extern ProvenanceIndex derived_clause_pidx(Provenances *provenances,
+										   Node *node);
 
 extern Selectivity function_selectivity(PlannerInfo *root,
 										Oid funcid,

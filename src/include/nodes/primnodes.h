@@ -650,6 +650,9 @@ typedef struct WindowFuncRunCondition
 	 * WindowAgg's runCondition
 	 */
 	Expr	   *arg;
+
+	/* provenance index for the resulting OpExpr */
+	ProvenanceIndex pidx pg_node_attr(equal_ignore, query_jumble_ignore);
 } WindowFuncRunCondition;
 
 /*

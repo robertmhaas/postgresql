@@ -4686,6 +4686,8 @@ simplify_function(Oid funcid, Oid result_type, int32 result_typmod,
 		req.type = T_SupportRequestSimplify;
 		req.root = context->root;
 		req.fcall = &fexpr;
+		req.provenances = context->provenances;
+		req.opexpr = opexpr;
 
 		newexpr = call_support_function(func_form->prosupport, funcid,
 										func_form->proowner, &req,

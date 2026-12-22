@@ -41,6 +41,7 @@
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/plancat.h"
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
@@ -76,12 +77,13 @@ static Size datum_compute_size(Size data_length, Datum val, bool typbyval,
 							   char typalign, int16 typlen, char typstorage);
 static char *datum_write(char *ptr, Datum datum, bool typbyval,
 						 char typalign, int16 typlen, char typstorage);
-static Node *find_simplified_clause(PlannerInfo *root,
+static Node *find_simplified_clause(SupportRequestSimplify *req,
 									Expr *rangeExpr, Expr *elemExpr);
 static Expr *build_bound_expr(Expr *elemExpr, Datum val,
 							  bool isLowerBound, bool isInclusive,
 							  TypeCacheEntry *typeCache,
-							  Oid opfamily, Oid rng_collation);
+							  Oid opfamily, Oid rng_collation,
+							  ProvenanceIndex pidx);
 
 
 /*
@@ -2435,7 +2437,7 @@ elem_contained_by_range_support(PG_FUNCTION_ARGS)
 		leftop = linitial(fexpr->args);
 		rightop = lsecond(fexpr->args);
 
-		ret = find_simplified_clause(req->root, rightop, leftop);
+		ret = find_simplified_clause(req, rightop, leftop);
 	}
 
 	PG_RETURN_POINTER(ret);
@@ -2461,7 +2463,7 @@ range_contains_elem_support(PG_FUNCTION_ARGS)
 		leftop = linitial(fexpr->args);
 		rightop = lsecond(fexpr->args);
 
-		ret = find_simplified_clause(req->root, leftop, rightop);
+		ret = find_simplified_clause(req, leftop, rightop);
 	}
 
 	PG_RETURN_POINTER(ret);
@@ -3018,8 +3020,10 @@ datum_write(char *ptr, Datum datum, bool typbyval, char typalign,
  * Returns a simplified replacement expression, or NULL if we can't simplify.
  */
 static Node *
-find_simplified_clause(PlannerInfo *root, Expr *rangeExpr, Expr *elemExpr)
+find_simplified_clause(SupportRequestSimplify *req,
+					   Expr *rangeExpr, Expr *elemExpr)
 {
+	PlannerInfo *root = req->root;
 	RangeType  *range;
 	TypeCacheEntry *rangetypcache;
 	RangeBound	lower;
@@ -3056,6 +3060,8 @@ find_simplified_clause(PlannerInfo *root, Expr *rangeExpr, Expr *elemExpr)
 		Oid			rng_collation = rangetypcache->rng_collation;
 		Expr	   *lowerExpr = NULL;
 		Expr	   *upperExpr = NULL;
+		Node	   *node = (Node *) req->fcall;
+		ProvenanceIndex pidx;
 
 		if (!lower.infinite && !upper.infinite)
 		{
@@ -3084,6 +3090,11 @@ find_simplified_clause(PlannerInfo *root, Expr *rangeExpr, Expr *elemExpr)
 				return NULL;
 		}
 
+		/* The comparisons are in place of the call we were asked about. */
+		if (req->opexpr != NULL)
+			node = (Node *) req->opexpr;
+		pidx = derived_clause_pidx(req->provenances, node);
+
 		/* Okay, try to build boundary comparison expressions */
 		if (!lower.infinite)
 		{
@@ -3093,7 +3104,8 @@ find_simplified_clause(PlannerInfo *root, Expr *rangeExpr, Expr *elemExpr)
 										 lower.inclusive,
 										 elemTypcache,
 										 opfamily,
-										 rng_collation);
+										 rng_collation,
+										 pidx);
 			if (lowerExpr == NULL)
 				return NULL;
 		}
@@ -3109,7 +3121,8 @@ find_simplified_clause(PlannerInfo *root, Expr *rangeExpr, Expr *elemExpr)
 										 upper.inclusive,
 										 elemTypcache,
 										 opfamily,
-										 rng_collation);
+										 rng_collation,
+										 pidx);
 			if (upperExpr == NULL)
 				return NULL;
 		}
@@ -3143,7 +3156,7 @@ static Expr *
 build_bound_expr(Expr *elemExpr, Datum val,
 				 bool isLowerBound, bool isInclusive,
 				 TypeCacheEntry *typeCache,
-				 Oid opfamily, Oid rng_collation)
+				 Oid opfamily, Oid rng_collation, ProvenanceIndex pidx)
 {
 	Oid			elemType = typeCache->type_id;
 	int16		elemTypeLen = typeCache->typlen;
@@ -3185,5 +3198,5 @@ build_bound_expr(Expr *elemExpr, Datum val,
 						 constExpr,
 						 InvalidOid,
 						 rng_collation,
-						 0);	/* PROVENANCE-TODO */
+						 pidx);
 }

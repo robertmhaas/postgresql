@@ -1342,8 +1342,7 @@ transformForPortionOfClause(ParseState *pstate,
 	Var		   *rangeVar;
 	ProvenanceIndex column_pidx;
 	ProvenanceIndex type_pidx;
-	ProvenanceIndex opclass_pidx;
-	ProvenanceIndex opfamily_pidx;
+	ProvenanceIndex lookup_pidx;
 
 	/* We don't support FOR PORTION OF FDW queries. */
 	if (targetrel->rd_rel->relkind == RELKIND_FOREIGN_TABLE)
@@ -1538,30 +1537,21 @@ transformForPortionOfClause(ParseState *pstate,
 						format_type_be(attr->atttypid), "gist"),
 				 errhint("You must define a default operator class for the data type.")));
 
-	/* PROVENANCE-TODO: Don't use BOOTSTRAP_SUPERUSERID here. */
-	opclass_pidx = ProvenanceForOpclass(pstate->p_provenances,
-										opclass,
-										BOOTSTRAP_SUPERUSERID,
-										type_pidx);
+	/* What we find through the operator class is our choice, for the type. */
+	lookup_pidx = ProvenanceForSystem(pstate->p_provenances,
+									  PROVENANCE_SYSTEM_PARSER, type_pidx);
 
 	/* Look up the correct operator */
 	GetOperatorFromCompareType(opclass, InvalidOid, COMPARE_OVERLAP,
 							   &opid, &strat, &opfamily);
-	/* PROVENANCE-TODO: Don't use BOOTSTRAP_SUPERUSERID here. */
-	opfamily_pidx = ProvenanceForOpfamily(pstate->p_provenances,
-										  opfamily,
-										  BOOTSTRAP_SUPERUSERID,
-										  opclass_pidx);
 
 	/* Now create an OpExpr for this operator */
 	op = makeNode(OpExpr);
 	op->opno = opid;
-	op->opfuncid = get_opcode(opid);
+	op->opfuncid = get_opcode_and_owner(opid, &op->oprowner);
 	op->opresulttype = BOOLOID;
 	op->args = list_make2(copyObject(rangeVar), copyObject(result->targetRange));
-	op->pidx = ProvenanceForOperator(pstate->p_provenances, opid,
-									 BOOTSTRAP_SUPERUSERID, /* PROVENANCE-TODO */
-									 opfamily_pidx);
+	op->pidx = lookup_pidx;
 	result->overlapsExpr = (Node *) op;
 
 	/*
@@ -1626,15 +1616,11 @@ transformForPortionOfClause(ParseState *pstate,
 		funcArgs = list_make2(copyObject(rangeVar),
 							  copyObject(result->targetRange));
 
-		/*
-		 * Since we choose the function to call based on the opclass's input
-		 * type, the provenance of this function call should point back to the
-		 * opclass.
-		 */
+		/* We choose the function from the operator class's input type. */
 		rangeTLEExpr = (Node *) makeFuncExpr(funcid, attbasetype, funcArgs,
 											 InvalidOid, InvalidOid,
 											 COERCE_EXPLICIT_CALL,
-											 opclass_pidx);
+											 lookup_pidx);
 
 		/*
 		 * Coerce to domain if necessary. If we skip this, we will allow

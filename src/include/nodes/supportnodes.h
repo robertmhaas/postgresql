@@ -69,6 +69,8 @@ typedef struct SupportRequestSimplify
 
 	PlannerInfo *root;			/* Planner's infrastructure */
 	FuncExpr   *fcall;			/* Function call to be simplified */
+	Provenances *provenances;	/* What provenance indexes refer to */
+	OpExpr	   *opexpr;			/* Operator clause making the call, or NULL */
 } SupportRequestSimplify;
 
 /*

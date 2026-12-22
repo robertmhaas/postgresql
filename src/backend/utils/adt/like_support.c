@@ -48,6 +48,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/provenance.h"
 #include "nodes/supportnodes.h"
+#include "optimizer/plancat.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
@@ -79,7 +80,7 @@ static List *match_pattern_prefix(Node *leftop,
 								  Oid opfamily,
 								  Oid indexcollation,
 								  Provenances *provenances,
-								  ProvenanceIndex pidx);
+								  Node *node);
 static double patternsel_common(PlannerInfo *root,
 								Oid oprid,
 								Oid opfuncid,
@@ -230,7 +231,7 @@ like_regex_support(FunctionCallInfo fcinfo, Node *rawreq, Pattern_Type ptype)
 									 req->opfamily,
 									 req->indexcollation,
 									 req->root->glob->provenances,
-									 clause->pidx);
+									 req->node);
 		}
 		else if (is_funcclause(req->node))	/* be paranoid */
 		{
@@ -245,7 +246,7 @@ like_regex_support(FunctionCallInfo fcinfo, Node *rawreq, Pattern_Type ptype)
 									 req->opfamily,
 									 req->indexcollation,
 									 req->root->glob->provenances,
-									 clause->pidx);
+									 req->node);
 		}
 	}
 
@@ -264,7 +265,7 @@ match_pattern_prefix(Node *leftop,
 					 Oid opfamily,
 					 Oid indexcollation,
 					 Provenances *provenances,
-					 ProvenanceIndex pidx)
+					 Node *node)
 {
 	List	   *result;
 	Const	   *patt;
@@ -280,7 +281,7 @@ match_pattern_prefix(Node *leftop,
 	Expr	   *expr;
 	FmgrInfo	ltproc;
 	Const	   *greaterstr;
-	ProvenanceIndex opfamily_pidx;
+	ProvenanceIndex pidx;
 
 	/*
 	 * Can't do anything with a non-constant or NULL pattern argument.
@@ -384,18 +385,10 @@ match_pattern_prefix(Node *leftop,
 	}
 
 	/*
-	 * The switch statement above uses type of the lefthand argument and the
-	 * operator faily to determine which function will be called by any OpExpr
-	 * we synthesize here. One could make an argument for pointing the
-	 * provenance at the type first and then at the opfamily only if affected
-	 * the outcome, or for adding no entry at all since what what determines
-	 * the operator OID is not a catalog lookup but C code, but for now we
-	 * blame the operator family.
+	 * The operators we use below are in place of the one we were asked about,
+	 * and it's this code that chooses them.
 	 */
-	opfamily_pidx =
-		ProvenanceForOpfamily(provenances, opfamily,
-							  BOOTSTRAP_SUPERUSERID,	/* PROVENANCE-TODO */
-							  pidx);
+	pidx = derived_clause_pidx(provenances, node);
 
 	/*
 	 * If necessary, coerce the prefix constant to the right type.  The given
@@ -428,7 +421,7 @@ match_pattern_prefix(Node *leftop,
 			return NIL;
 		expr = make_opclause(eqopr, BOOLOID, false,
 							 (Expr *) leftop, (Expr *) prefix,
-							 InvalidOid, indexcollation, opfamily_pidx);
+							 InvalidOid, indexcollation, pidx);
 		result = list_make1(expr);
 		return result;
 	}
@@ -453,7 +446,7 @@ match_pattern_prefix(Node *leftop,
 	{
 		expr = make_opclause(preopr, BOOLOID, false,
 							 (Expr *) leftop, (Expr *) prefix,
-							 InvalidOid, indexcollation, opfamily_pidx);
+							 InvalidOid, indexcollation, pidx);
 		result = list_make1(expr);
 		return result;
 	}
@@ -476,7 +469,7 @@ match_pattern_prefix(Node *leftop,
 		return NIL;
 	expr = make_opclause(geopr, BOOLOID, false,
 						 (Expr *) leftop, (Expr *) prefix,
-						 InvalidOid, indexcollation, opfamily_pidx);
+						 InvalidOid, indexcollation, pidx);
 	result = list_make1(expr);
 
 	/*-------
@@ -496,7 +489,7 @@ match_pattern_prefix(Node *leftop,
 	{
 		expr = make_opclause(ltopr, BOOLOID, false,
 							 (Expr *) leftop, (Expr *) greaterstr,
-							 InvalidOid, indexcollation, opfamily_pidx);
+							 InvalidOid, indexcollation, pidx);
 		result = lappend(result, expr);
 	}
 

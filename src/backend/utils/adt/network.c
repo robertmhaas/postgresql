@@ -23,6 +23,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
 #include "nodes/supportnodes.h"
+#include "optimizer/plancat.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/guc.h"
@@ -60,13 +61,13 @@ static List *match_network_function(Node *leftop,
 									Oid funcid,
 									Oid opfamily,
 									Provenances *provenances,
-									ProvenanceIndex pidx);
+									Node *node);
 static List *match_network_subset(Node *leftop,
 								  Node *rightop,
 								  bool is_eq,
 								  Oid opfamily,
 								  Provenances *provenances,
-								  ProvenanceIndex pidx);
+								  Node *node);
 static bool addressOK(unsigned char *a, int bits, int family);
 static inet *internal_inetpl(inet *ip, int64 addend);
 
@@ -965,7 +966,7 @@ network_subset_support(PG_FUNCTION_ARGS)
 									   req->funcid,
 									   req->opfamily,
 									   req->root->glob->provenances,
-									   clause->pidx);
+									   req->node);
 		}
 		else if (is_funcclause(req->node))	/* be paranoid */
 		{
@@ -979,7 +980,7 @@ network_subset_support(PG_FUNCTION_ARGS)
 									   req->funcid,
 									   req->opfamily,
 									   req->root->glob->provenances,
-									   clause->pidx);
+									   req->node);
 		}
 	}
 
@@ -1000,7 +1001,7 @@ match_network_function(Node *leftop,
 					   Oid funcid,
 					   Oid opfamily,
 					   Provenances *provenances,
-					   ProvenanceIndex pidx)
+					   Node *node)
 {
 	switch (funcid)
 	{
@@ -1009,28 +1010,28 @@ match_network_function(Node *leftop,
 			if (indexarg != 0)
 				return NIL;
 			return match_network_subset(leftop, rightop, false, opfamily,
-										provenances, pidx);
+										provenances, node);
 
 		case F_NETWORK_SUBEQ:
 			/* indexkey must be on the left */
 			if (indexarg != 0)
 				return NIL;
 			return match_network_subset(leftop, rightop, true, opfamily,
-										provenances, pidx);
+										provenances, node);
 
 		case F_NETWORK_SUP:
 			/* indexkey must be on the right */
 			if (indexarg != 1)
 				return NIL;
 			return match_network_subset(rightop, leftop, false, opfamily,
-										provenances, pidx);
+										provenances, node);
 
 		case F_NETWORK_SUPEQ:
 			/* indexkey must be on the right */
 			if (indexarg != 1)
 				return NIL;
 			return match_network_subset(rightop, leftop, true, opfamily,
-										provenances, pidx);
+										provenances, node);
 
 		default:
 
@@ -1053,7 +1054,7 @@ match_network_subset(Node *leftop,
 					 bool is_eq,
 					 Oid opfamily,
 					 Provenances *provenances,
-					 ProvenanceIndex pidx)
+					 Node *node)
 {
 	List	   *result;
 	Datum		rightopval;
@@ -1063,7 +1064,7 @@ match_network_subset(Node *leftop,
 	Datum		opr1right;
 	Datum		opr2right;
 	Expr	   *expr;
-	ProvenanceIndex opfamily_pidx;
+	ProvenanceIndex pidx;
 
 	/*
 	 * Can't do anything with a non-constant or NULL comparison value.
@@ -1085,10 +1086,8 @@ match_network_subset(Node *leftop,
 	if (opr1oid == InvalidOid)
 		return NIL;
 
-	/* The choice of operator is determined by the opfamily. */
-	opfamily_pidx = ProvenanceForOpfamily(provenances, opfamily,
-										  BOOTSTRAP_SUPERUSERID,	/* PROVENANCE-TODO */
-										  pidx);
+	/* These operators are in place of the one we were asked about. */
+	pidx = derived_clause_pidx(provenances, node);
 
 	opr1right = network_scan_first(rightopval);
 
@@ -1098,7 +1097,7 @@ match_network_subset(Node *leftop,
 											InvalidOid, /* not collatable */
 											-1, opr1right,
 											false, false),
-						 InvalidOid, InvalidOid, opfamily_pidx);
+						 InvalidOid, InvalidOid, pidx);
 	result = list_make1(expr);
 
 	/* create clause "key <= network_scan_last( rightopval )" */
@@ -1115,7 +1114,7 @@ match_network_subset(Node *leftop,
 											InvalidOid, /* not collatable */
 											-1, opr2right,
 											false, false),
-						 InvalidOid, InvalidOid, opfamily_pidx);
+						 InvalidOid, InvalidOid, pidx);
 	result = lappend(result, expr);
 
 	return result;

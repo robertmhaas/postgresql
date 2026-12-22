@@ -2572,12 +2572,26 @@ find_window_run_conditions(PlannerInfo *root,
 	if (runopexpr != NULL)
 	{
 		WindowFuncRunCondition *wfuncrc;
+		Provenances *provenances = root->glob->provenances;
+		ProvenanceIndex pidx = runopexpr->pidx;
+
+		/* A different operator is the planner's choice, made from the old. */
+		if (runoperator != runopexpr->opno)
+		{
+			set_opfuncid(runopexpr);
+			pidx = ProvenanceForOperatorFunction(provenances,
+												 runopexpr->opno,
+												 runopexpr->oprowner, pidx);
+			pidx = ProvenanceForSystem(provenances,
+									   PROVENANCE_SYSTEM_PLANNER, pidx);
+		}
 
 		wfuncrc = makeNode(WindowFuncRunCondition);
 		wfuncrc->opno = runoperator;
 		wfuncrc->inputcollid = runopexpr->inputcollid;
 		wfuncrc->wfunc_left = wfunc_left;
 		wfuncrc->arg = copyObject(otherexpr);
+		wfuncrc->pidx = pidx;
 
 		wfunc->runCondition = lappend(wfunc->runCondition, wfuncrc);
 

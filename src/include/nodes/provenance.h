@@ -113,6 +113,7 @@ typedef enum BuiltinProvenanceKind
 	PROVENANCE_SYSTEM_ENCODING_CONVERSION,	/* converts encodings */
 	PROVENANCE_SYSTEM_EXECUTOR, /* chosen by the executor */
 	PROVENANCE_SYSTEM_INDEX_AM, /* chosen by an index access method */
+	PROVENANCE_SYSTEM_PARSER,	/* chosen by parse analysis */
 	PROVENANCE_SYSTEM_PARTITIONING, /* called for a partition key */
 	PROVENANCE_SYSTEM_PLANNER,	/* chosen by the planner */
 	PROVENANCE_SYSTEM_RI,		/* called by a referential integrity check */

@@ -3755,6 +3755,7 @@ expand_indexqual_rowcompare(PlannerInfo *root,
 			ListCell   *opfamilies_cell;
 			ListCell   *lefttypes_cell;
 			ListCell   *righttypes_cell;
+			Provenances *provenances = root->glob->provenances;
 
 			if (op_strategy == BTLessStrategyNumber)
 				op_strategy = BTLessEqualStrategyNumber;
@@ -3771,6 +3772,9 @@ expand_indexqual_rowcompare(PlannerInfo *root,
 				Oid			opfam = lfirst_oid(opfamilies_cell);
 				Oid			lefttype = lfirst_oid(lefttypes_cell);
 				Oid			righttype = lfirst_oid(righttypes_cell);
+				Oid			old_op = list_nth_oid(expr_ops, n);
+				Oid			oprowner;
+				ProvenanceIndex old_pidx;
 
 				expr_op = get_opfamily_member(opfam, lefttype, righttype,
 											  op_strategy);
@@ -3778,11 +3782,15 @@ expand_indexqual_rowcompare(PlannerInfo *root,
 					elog(ERROR, "missing operator %d(%u,%u) in opfamily %u",
 						 op_strategy, lefttype, righttype, opfam);
 				new_ops = lappend_oid(new_ops, expr_op);
-				pidxarr[n] = ProvenanceForOpfamily(root->glob->provenances,
-												   opfam,
-												   BOOTSTRAP_SUPERUSERID,	/* PROVENANCE-TODO:
-																			 * FIXME */
-												   pidxarr[n]);
+
+				/* The planner chose this operator because of the old one. */
+				(void) get_opcode_and_owner(old_op, &oprowner);
+				old_pidx = ProvenanceForOperatorFunction(provenances, old_op,
+														 oprowner,
+														 pidxarr[n]);
+				pidxarr[n] = ProvenanceForSystem(provenances,
+												 PROVENANCE_SYSTEM_PLANNER,
+												 old_pidx);
 			}
 		}
 

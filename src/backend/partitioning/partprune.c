@@ -2404,10 +2404,9 @@ match_clause_to_partition_key(GeneratePruningStepsContext *context,
 		{
 			Expr	   *elem_clause;
 
-			/* PROVENANCE-TODO: real index */
 			elem_clause = make_opclause(saop_op, BOOLOID, false,
 										leftop, lfirst(lc1),
-										InvalidOid, saop_coll, 0);
+										InvalidOid, saop_coll, saop->pidx);
 			elem_clauses = lappend(elem_clauses, elem_clause);
 		}
 

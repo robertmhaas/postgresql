@@ -2467,6 +2467,44 @@ function_node_pidx(Provenances *provenances, Node *node)
 }
 
 /*
+ * derived_clause_pidx
+ *
+ * Get the provenance index for an expression that the planner, or a planner
+ * support function, builds from 'node' to use in place of it or along with
+ * it.
+ *
+ * The chain is the planner, on top of the function that 'node' calls, on top
+ * of what function_node_pidx gives for that function.
+ */
+ProvenanceIndex
+derived_clause_pidx(Provenances *provenances, Node *node)
+{
+	ProvenanceIndex pidx;
+	Oid			funcid;
+
+	if (provenances == NULL)
+		return 0;
+
+	pidx = function_node_pidx(provenances, node);
+	if (node == NULL)
+		return pidx;
+	if (IsA(node, FuncExpr))
+		funcid = ((FuncExpr *) node)->funcid;
+	else if (IsA(node, WindowFunc))
+		funcid = ((WindowFunc *) node)->winfnoid;
+	else if (IsA(node, OpExpr) || IsA(node, DistinctExpr) ||
+			 IsA(node, NullIfExpr))
+		funcid = ((OpExpr *) node)->opfuncid;
+	else
+		return pidx;
+
+	pidx = ProvenanceForFunction(provenances, funcid, get_func_owner(funcid),
+								 pidx);
+
+	return ProvenanceForSystem(provenances, PROVENANCE_SYSTEM_PLANNER, pidx);
+}
+
+/*
  * function_selectivity
  *
  * Attempt to estimate the selectivity of a specified boolean function clause

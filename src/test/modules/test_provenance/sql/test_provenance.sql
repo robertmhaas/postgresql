@@ -873,6 +873,18 @@ EXPLAIN (COSTS OFF) SELECT a =!= b FROM t;
 RESET SESSION AUTHORIZATION;
 
 --
+-- A planner support function can put other calls in place of the one it was
+-- asked about.  Whether a value is in a constant range becomes comparisons
+-- with the range's bounds, using operators from the btree operator class of
+-- the range's subtype.  Their chain says that the planner chose them, on
+-- account of the function that alice's operator calls.
+--
+CREATE TYPE evil_int_range AS RANGE (subtype = evil_int);
+SET SESSION AUTHORIZATION regress_alice;
+SELECT v <@ '[1,3)'::evil_int_range FROM alice_values;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
