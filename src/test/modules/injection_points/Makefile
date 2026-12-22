@@ -18,7 +18,9 @@ ISOLATION = basic \
 	    inplace \
 	    reindex_concurrently_deferred \
 	    repack \
+	    repack_commit_race \
 	    repack_decode \
+	    repack_missingval \
 	    repack_temporal \
 	    repack_temporal_multirange \
 	    repack_toast \
