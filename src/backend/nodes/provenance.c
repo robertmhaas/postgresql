@@ -693,6 +693,37 @@ ProvenanceChainNext(Provenances **provenances, ProvenanceIndex *pidx)
 }
 
 /*
+ * Get the entry at which a provenance chain ends.
+ */
+ProvenanceEntry *
+ProvenanceChainEnd(Provenances *provenances, ProvenanceIndex pidx)
+{
+	while (ProvenanceChainNext(&provenances, &pidx))
+		;
+
+	return &provenances->entries[pidx];
+}
+
+/*
+ * Is this a kind of provenance at which a chain can properly end: a session,
+ * a subscription or a system provenance?
+ *
+ * A chain that ends anywhere else, such as at a function, was made for
+ * something that is kept and used more than once, and whoever is using it
+ * has not said what led to that use.  See InitProvenancesFromCache.
+ */
+bool
+ProvenanceKindCanEndChain(ProvenanceKind kind)
+{
+	if (kind == PROVENANCE_SESSION || kind == PROVENANCE_SUBSCRIPTION)
+		return true;
+	if (kind >= PROVENANCE_FIRST_REGISTERED)
+		return true;
+
+	return system_provenances[kind].length > 0;
+}
+
+/*
  * Are two provenance chains the same, entry for entry?
  *
  * How the entries are divided between each Provenances object and its parent

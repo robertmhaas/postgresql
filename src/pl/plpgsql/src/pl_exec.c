@@ -6328,10 +6328,17 @@ exec_eval_simple_expr(PLpgSQL_execstate *estate,
 		oldcontext = MemoryContextSwitchTo(estate->simple_eval_estate->es_query_cxt);
 		expr->expr_simple_state_provenances =
 			InitProvenancesFromCache(expr->expr_simple_provenances, NULL, 0);
+
+		/* Function lookups look at the whole chain, so supply it here too. */
+		expr->expr_simple_state_provenances->parent =
+			estate->caller_provenances;
+		expr->expr_simple_state_provenances->parent_index =
+			estate->caller_pidx;
 		expr->expr_simple_state =
 			ExecInitExprWithParams(expr->expr_simple_expr,
 								   econtext->ecxt_param_list_info,
 								   expr->expr_simple_state_provenances);
+		expr->expr_simple_state_provenances->parent = NULL;
 		expr->expr_simple_in_use = false;
 		expr->expr_simple_lxid = curlxid;
 		MemoryContextSwitchTo(oldcontext);
@@ -8323,9 +8330,14 @@ get_cast_hashentry(PLpgSQL_execstate *estate,
 		oldcontext = MemoryContextSwitchTo(estate->simple_eval_estate->es_query_cxt);
 		cast_entry->cast_state_provenances =
 			InitProvenancesFromCache(expr_entry->cast_provenances, NULL, 0);
+
+		/* Function lookups look at the whole chain, so supply it here too. */
+		cast_entry->cast_state_provenances->parent = estate->provenances;
+		cast_entry->cast_state_provenances->parent_index = 0;
 		cast_entry->cast_exprstate =
 			ExecInitExprWithParams(expr_entry->cast_expr, NULL,
 								   cast_entry->cast_state_provenances);
+		cast_entry->cast_state_provenances->parent = NULL;
 		cast_entry->cast_in_use = false;
 		cast_entry->cast_lxid = curlxid;
 		MemoryContextSwitchTo(oldcontext);

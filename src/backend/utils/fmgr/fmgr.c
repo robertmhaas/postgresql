@@ -166,6 +166,14 @@ fmgr_info_cxt(Oid functionId, FmgrInfo *finfo, MemoryContext mcxt,
 		provenances = NULL;
 		pidx = 0;
 	}
+	else if (message_level_is_interesting(DEBUG1))
+	{
+		ProvenanceEntry *pentry = ProvenanceChainEnd(provenances, pidx);
+
+		if (!ProvenanceKindCanEndChain(pentry->prov_kind))
+			elog(DEBUG1, "function %u has a provenance chain that ends at kind %d",
+				 functionId, pentry->prov_kind);
+	}
 
 	fmgr_info_cxt_security(functionId, finfo, mcxt, provenances, pidx, false);
 }

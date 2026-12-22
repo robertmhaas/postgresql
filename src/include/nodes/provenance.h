@@ -272,6 +272,9 @@ extern ProvenanceIndex ProvenanceForSystem(Provenances *provenances,
 										   ProvenanceIndex pidx);
 extern bool ProvenanceChainNext(Provenances **provenances,
 								ProvenanceIndex *pidx);
+extern ProvenanceEntry *ProvenanceChainEnd(Provenances *provenances,
+										   ProvenanceIndex pidx);
+extern bool ProvenanceKindCanEndChain(ProvenanceKind kind);
 extern bool ProvenanceChainsEqual(Provenances *provenances1,
 								  ProvenanceIndex pidx1,
 								  Provenances *provenances2,
