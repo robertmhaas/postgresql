@@ -26,10 +26,8 @@ extern ObjectAddress AlterSubscription(ParseState *pstate, AlterSubscriptionStmt
 extern void DropSubscription(ParseState *pstate, DropSubscriptionStmt *stmt,
 							 bool isTopLevel);
 
-extern ObjectAddress AlterSubscriptionOwner(const char *name, Oid newOwnerId,
-											Provenances *provenances);
-extern void AlterSubscriptionOwner_oid(Oid subid, Oid newOwnerId,
-									   Provenances *provenances);
+extern ObjectAddress AlterSubscriptionOwner(const char *name, Oid newOwnerId);
+extern void AlterSubscriptionOwner_oid(Oid subid, Oid newOwnerId);
 
 extern char defGetStreamingMode(DefElem *def);
 

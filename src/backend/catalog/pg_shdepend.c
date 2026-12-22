@@ -103,8 +103,7 @@ static void storeObjectDescription(StringInfo descs,
 								   ObjectAddress *object,
 								   SharedDependencyType deptype,
 								   int count);
-static void shdepReassignOwned_Owner(Form_pg_shdepend sdepForm, Oid newrole,
-									 Provenances *provenances);
+static void shdepReassignOwned_Owner(Form_pg_shdepend sdepForm, Oid newrole);
 static void shdepReassignOwned_InitAcl(Form_pg_shdepend sdepForm,
 									   Oid oldrole, Oid newrole);
 
@@ -1528,7 +1527,7 @@ shdepDropOwned(List *roleids, DropBehavior behavior)
  * newrole.  Grants are not touched.
  */
 void
-shdepReassignOwned(List *roleids, Oid newrole, Provenances *provenances)
+shdepReassignOwned(List *roleids, Oid newrole)
 {
 	Relation	sdepRel;
 	ListCell   *cell;
@@ -1609,7 +1608,7 @@ shdepReassignOwned(List *roleids, Oid newrole, Provenances *provenances)
 			switch (sdepForm->deptype)
 			{
 				case SHARED_DEPENDENCY_OWNER:
-					shdepReassignOwned_Owner(sdepForm, newrole, provenances);
+					shdepReassignOwned_Owner(sdepForm, newrole);
 					break;
 				case SHARED_DEPENDENCY_INITACL:
 					shdepReassignOwned_InitAcl(sdepForm, roleid, newrole);
@@ -1645,8 +1644,7 @@ shdepReassignOwned(List *roleids, Oid newrole, Provenances *provenances)
  * shdepReassignOwned's processing of SHARED_DEPENDENCY_OWNER entries
  */
 static void
-shdepReassignOwned_Owner(Form_pg_shdepend sdepForm, Oid newrole,
-						 Provenances *provenances)
+shdepReassignOwned_Owner(Form_pg_shdepend sdepForm, Oid newrole)
 {
 	/* Issue the appropriate ALTER OWNER call */
 	switch (sdepForm->classid)
@@ -1698,7 +1696,7 @@ shdepReassignOwned_Owner(Form_pg_shdepend sdepForm, Oid newrole,
 			break;
 
 		case SubscriptionRelationId:
-			AlterSubscriptionOwner_oid(sdepForm->objid, newrole, provenances);
+			AlterSubscriptionOwner_oid(sdepForm->objid, newrole);
 			break;
 
 			/* Generic alter owner cases */

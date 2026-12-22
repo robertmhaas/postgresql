@@ -2971,12 +2971,9 @@ ReplicationSlotDropAtPubNode(WalReceiverConn *wrconn, char *slotname, bool missi
 
 /*
  * Internal workhorse for changing a subscription owner
- *
- * provenances says what led to the change of owner.
  */
 static void
-AlterSubscriptionOwner_internal(Relation rel, HeapTuple tup, Oid newOwnerId,
-								Provenances *provenances)
+AlterSubscriptionOwner_internal(Relation rel, HeapTuple tup, Oid newOwnerId)
 {
 	Form_pg_subscription form;
 	AclResult	aclresult;
@@ -3021,14 +3018,12 @@ AlterSubscriptionOwner_internal(Relation rel, HeapTuple tup, Oid newOwnerId,
 
 	/*
 	 * If the subscription uses a server, check that the new owner has USAGE
-	 * privileges on the server, that a user mapping exists, and that the
-	 * resulting connection string is valid for the new owner.
+	 * privileges on the server and that a user mapping exists. Note: does not
+	 * re-check the resulting connection string.
 	 */
 	if (OidIsValid(form->subserver))
 	{
-		char	   *conninfo;
 		ForeignServer *server = GetForeignServer(form->subserver);
-		ProvenanceIndex pidx;
 
 		aclresult = object_aclcheck(ForeignServerRelationId, server->serverid, newOwnerId, ACL_USAGE);
 		if (aclresult != ACLCHECK_OK)
@@ -3040,19 +3035,6 @@ AlterSubscriptionOwner_internal(Relation rel, HeapTuple tup, Oid newOwnerId,
 
 		/* make sure a user mapping exists */
 		GetUserMapping(newOwnerId, server->serverid);
-
-		/* The server is used because the subscription names it. */
-		pidx = ProvenanceForSubscription(provenances, form->oid,
-										 form->subowner, 0);
-		conninfo = ForeignServerConnectionString(newOwnerId, server,
-												 provenances, pidx);
-
-		/* Load the library providing us libpq calls. */
-		load_file("libpqwalreceiver", false);
-		/* Check the connection info string. */
-		walrcv_check_conninfo(conninfo,
-							  form->subpasswordrequired &&
-							  !superuser_arg(newOwnerId));
 	}
 
 	form->subowner = newOwnerId;
@@ -3080,8 +3062,7 @@ AlterSubscriptionOwner_internal(Relation rel, HeapTuple tup, Oid newOwnerId,
  * Change subscription owner -- by name
  */
 ObjectAddress
-AlterSubscriptionOwner(const char *name, Oid newOwnerId,
-					   Provenances *provenances)
+AlterSubscriptionOwner(const char *name, Oid newOwnerId)
 {
 	Oid			subid;
 	HeapTuple	tup;
@@ -3102,7 +3083,7 @@ AlterSubscriptionOwner(const char *name, Oid newOwnerId,
 	form = (Form_pg_subscription) GETSTRUCT(tup);
 	subid = form->oid;
 
-	AlterSubscriptionOwner_internal(rel, tup, newOwnerId, provenances);
+	AlterSubscriptionOwner_internal(rel, tup, newOwnerId);
 
 	ObjectAddressSet(address, SubscriptionRelationId, subid);
 
@@ -3117,8 +3098,7 @@ AlterSubscriptionOwner(const char *name, Oid newOwnerId,
  * Change subscription owner -- by OID
  */
 void
-AlterSubscriptionOwner_oid(Oid subid, Oid newOwnerId,
-						   Provenances *provenances)
+AlterSubscriptionOwner_oid(Oid subid, Oid newOwnerId)
 {
 	HeapTuple	tup;
 	Relation	rel;
@@ -3141,7 +3121,7 @@ AlterSubscriptionOwner_oid(Oid subid, Oid newOwnerId,
 	 * objects which exist only in the database identified by subdbid.
 	 */
 	if (form->subdbid == MyDatabaseId)
-		AlterSubscriptionOwner_internal(rel, tup, newOwnerId, provenances);
+		AlterSubscriptionOwner_internal(rel, tup, newOwnerId);
 
 	heap_freetuple(tup);
 

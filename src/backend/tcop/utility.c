@@ -933,8 +933,7 @@ standard_ProcessUtility(PlannedStmt *pstmt,
 
 		case T_ReassignOwnedStmt:
 			/* no event triggers for global objects */
-			ReassignOwnedObjects((ReassignOwnedStmt *) parsetree,
-								 pstate->p_provenances);
+			ReassignOwnedObjects((ReassignOwnedStmt *) parsetree);
 			break;
 
 		case T_LockStmt:
@@ -1035,7 +1034,7 @@ standard_ProcessUtility(PlannedStmt *pstmt,
 									   context, params, queryEnv,
 									   dest, qc);
 				else
-					ExecAlterOwnerStmt(stmt, pstate->p_provenances);
+					ExecAlterOwnerStmt(stmt);
 			}
 			break;
 
@@ -1832,8 +1831,7 @@ ProcessUtilitySlow(ParseState *pstate,
 				break;
 
 			case T_AlterOwnerStmt:
-				address = ExecAlterOwnerStmt((AlterOwnerStmt *) parsetree,
-											 pstate->p_provenances);
+				address = ExecAlterOwnerStmt((AlterOwnerStmt *) parsetree);
 				break;
 
 			case T_AlterOperatorStmt:
