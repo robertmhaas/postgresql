@@ -3825,10 +3825,10 @@ NOTICE:  evil_immutable: partition key of fantastic_routed_middle (role: regress
 ERROR:  no partition of relation "fantastic_routed_middle" found for row
 RESET SESSION AUTHORIZATION;
 --
--- A partition has a copy of each CHECK constraint of its parent, and the
--- copy belongs to the partition's owner.  It is there because of the
--- parent's constraint, and that one because of its parent's, whether alice
--- names the partition or the table at the top.
+-- A partition has a copy of each CHECK constraint, index and row trigger of
+-- its parent, and the copy belongs to the partition's owner.  It is there
+-- because of the parent's, and that one because of its parent's, whether
+-- alice names the partition or the table at the top.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_copied (a int4, b int4,
@@ -3837,15 +3837,25 @@ CREATE TABLE fantastic_copied (a int4, b int4,
 CREATE TABLE wonderful_copy PARTITION OF fantastic_copied
 	FOR VALUES IN (1, 2) PARTITION BY LIST (b);
 CREATE TABLE evil_copy PARTITION OF wonderful_copy FOR VALUES IN (1);
+CREATE INDEX fantastic_copied_idx ON fantastic_copied ((evil_immutable(a)))
+	WHERE evil_immutable(b) > 0;
+CREATE TRIGGER fantastic_copied_trigger BEFORE INSERT ON fantastic_copied
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
 GRANT ALL ON fantastic_copied, evil_copy TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 ALTER TABLE wonderful_copy OWNER TO regress_wonderful;
 ALTER TABLE evil_copy OWNER TO regress_evil;
 SET SESSION AUTHORIZATION regress_alice;
 INSERT INTO evil_copy VALUES (1, 1);
+NOTICE:  evil_trigger: trigger fantastic_copied_trigger on table evil_copy (role: regress_evil) <- trigger fantastic_copied_trigger on table wonderful_copy (role: regress_wonderful) <- trigger fantastic_copied_trigger on table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_copied_check on table evil_copy (role: regress_evil) <- constraint fantastic_copied_check on table wonderful_copy (role: regress_wonderful) <- constraint fantastic_copied_check on table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_idx (role: regress_evil) <- index predicate of wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index predicate of fantastic_copied_idx (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- session (role: regress_alice)
 INSERT INTO fantastic_copied VALUES (2, 1);
+NOTICE:  evil_trigger: trigger fantastic_copied_trigger on table evil_copy (role: regress_evil) <- trigger fantastic_copied_trigger on table wonderful_copy (role: regress_wonderful) <- trigger fantastic_copied_trigger on table fantastic_copied (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 NOTICE:  evil_f: constraint fantastic_copied_check on table evil_copy (role: regress_evil) <- constraint fantastic_copied_check on table wonderful_copy (role: regress_wonderful) <- constraint fantastic_copied_check on table fantastic_copied (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index predicate of evil_copy_evil_immutable_idx (role: regress_evil) <- index predicate of wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index predicate of fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_immutable: index expressions on evil_copy_evil_immutable_idx (role: regress_evil) <- index expressions on wonderful_copy_evil_immutable_idx (role: regress_wonderful) <- index expressions on fantastic_copied_idx (role: regress_fantastic) <- parent table wonderful_copy (role: regress_wonderful) <- parent table fantastic_copied (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
 -- A support function that replaces a call in FROM with a query of its own

@@ -818,16 +818,30 @@ merge_index_provenances(PlannerInfo *root, IndexOptInfo *index)
 	Provenances *provenances = root->glob->provenances;
 	Provenances *kept;
 	ProvenanceIndex pidx;
+	ProvenanceIndex parent_pidx;
 	ProvenanceIndex offset;
+	bool		ispartition;
+
+	if (index->indexprs_provenances == NULL &&
+		index->indpred_provenances == NULL)
+		return;
 
 	pidx = planner_rt_fetch(index->rel->relid, root)->pidx;
+
+	/* A partition's index is there because of its parent's. */
+	ispartition = get_rel_relispartition(index->indexoid);
 
 	if (index->indexprs_provenances != NULL)
 	{
 		kept = index->indexprs_provenances;
 		kept->parent = NULL;
 		kept->parent_index = 0;
-		offset = AppendProvenances(provenances, kept, pidx);
+		parent_pidx = pidx;
+		if (ispartition)
+			parent_pidx =
+				ProvenanceForIndexParents(provenances, index->indexoid,
+										  PROVENANCE_INDEX_EXPRESSION, pidx);
+		offset = AppendProvenances(provenances, kept, parent_pidx);
 		OffsetProvenances((Node *) index->indexprs, offset);
 		index->indexprs_provenances = NULL;
 	}
@@ -837,7 +851,12 @@ merge_index_provenances(PlannerInfo *root, IndexOptInfo *index)
 		kept = index->indpred_provenances;
 		kept->parent = NULL;
 		kept->parent_index = 0;
-		offset = AppendProvenances(provenances, kept, pidx);
+		parent_pidx = pidx;
+		if (ispartition)
+			parent_pidx =
+				ProvenanceForIndexParents(provenances, index->indexoid,
+										  PROVENANCE_INDEX_PREDICATE, pidx);
+		offset = AppendProvenances(provenances, kept, parent_pidx);
 		OffsetProvenances((Node *) index->indpred, offset);
 		index->indpred_provenances = NULL;
 	}

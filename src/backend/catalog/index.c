@@ -77,6 +77,7 @@
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/partcache.h"
 #include "utils/pg_rusage.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -126,6 +127,10 @@ static void index_update_stats(Relation rel,
 							   bool hasindex,
 							   double reltuples);
 static Provenances *index_use_provenances(Provenances *kept, EState *estate);
+static ProvenanceIndex index_parent_provenance(Relation index,
+											   Provenances *provenances,
+											   ProvenanceIndex pidx,
+											   ProvenanceKind kind);
 static void IndexCheckExclusion(Relation heapRelation,
 								Relation indexRelation,
 								IndexInfo *indexInfo,
@@ -2471,6 +2476,7 @@ BuildIndexInfo(Relation index, Provenances *provenances, ProvenanceIndex pidx)
 	Provenances *kept;
 	Provenances *expression_provenances = NULL;
 	Provenances *predicate_provenances = NULL;
+	ProvenanceIndex parent_pidx;
 	List	   *index_expressions;
 	List	   *index_predicate;
 
@@ -2488,13 +2494,21 @@ BuildIndexInfo(Relation index, Provenances *provenances, ProvenanceIndex pidx)
 	index_expressions = RelationGetIndexExpressions(index, provenances, pidx);
 	kept = index->rd_indexprs_provenances;
 	if (kept != NULL)
+	{
+		parent_pidx = index_parent_provenance(index, provenances, pidx,
+											  PROVENANCE_INDEX_EXPRESSION);
 		expression_provenances =
-			InitProvenancesFromCache(kept, provenances, pidx);
+			InitProvenancesFromCache(kept, provenances, parent_pidx);
+	}
 	index_predicate = RelationGetIndexPredicate(index, provenances, pidx);
 	kept = index->rd_indpred_provenances;
 	if (kept != NULL)
+	{
+		parent_pidx = index_parent_provenance(index, provenances, pidx,
+											  PROVENANCE_INDEX_PREDICATE);
 		predicate_provenances =
-			InitProvenancesFromCache(kept, provenances, pidx);
+			InitProvenancesFromCache(kept, provenances, parent_pidx);
+	}
 	ii = makeIndexInfo(indexStruct->indnatts,
 					   indexStruct->indnkeyatts,
 					   index->rd_rel->relam,
@@ -2810,6 +2824,24 @@ index_use_provenances(Provenances *kept, EState *estate)
 	MemoryContextSwitchTo(oldcontext);
 
 	return provenances;
+}
+
+/*
+ * Get the provenance index at which the chains of an index's expressions or
+ * predicate continue, where 'pidx' says what led to this use of the index.
+ *
+ * A partition's index is a copy of its parent's, so the parent's expressions
+ * or predicate are what led to the partition's.
+ */
+static ProvenanceIndex
+index_parent_provenance(Relation index, Provenances *provenances,
+						ProvenanceIndex pidx, ProvenanceKind kind)
+{
+	if (provenances == NULL || !index->rd_rel->relispartition)
+		return pidx;
+
+	return ProvenanceForIndexParents(provenances, RelationGetRelid(index),
+									 kind, pidx);
 }
 
 /*

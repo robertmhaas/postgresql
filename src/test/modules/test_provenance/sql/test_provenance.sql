@@ -2434,10 +2434,10 @@ INSERT INTO fantastic_routed VALUES (1, 3);
 RESET SESSION AUTHORIZATION;
 
 --
--- A partition has a copy of each CHECK constraint of its parent, and the
--- copy belongs to the partition's owner.  It is there because of the
--- parent's constraint, and that one because of its parent's, whether alice
--- names the partition or the table at the top.
+-- A partition has a copy of each CHECK constraint, index and row trigger of
+-- its parent, and the copy belongs to the partition's owner.  It is there
+-- because of the parent's, and that one because of its parent's, whether
+-- alice names the partition or the table at the top.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_copied (a int4, b int4,
@@ -2446,6 +2446,10 @@ CREATE TABLE fantastic_copied (a int4, b int4,
 CREATE TABLE wonderful_copy PARTITION OF fantastic_copied
 	FOR VALUES IN (1, 2) PARTITION BY LIST (b);
 CREATE TABLE evil_copy PARTITION OF wonderful_copy FOR VALUES IN (1);
+CREATE INDEX fantastic_copied_idx ON fantastic_copied ((evil_immutable(a)))
+	WHERE evil_immutable(b) > 0;
+CREATE TRIGGER fantastic_copied_trigger BEFORE INSERT ON fantastic_copied
+	FOR EACH ROW EXECUTE FUNCTION evil_trigger();
 GRANT ALL ON fantastic_copied, evil_copy TO PUBLIC;
 RESET SESSION AUTHORIZATION;
 ALTER TABLE wonderful_copy OWNER TO regress_wonderful;

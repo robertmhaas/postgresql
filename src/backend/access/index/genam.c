@@ -32,6 +32,7 @@
 #include "utils/acl.h"
 #include "utils/injection_point.h"
 #include "utils/lsyscache.h"
+#include "utils/partcache.h"
 #include "utils/rel.h"
 #include "utils/rls.h"
 #include "utils/ruleutils.h"
@@ -257,8 +258,13 @@ BuildIndexValueDescription(Relation indexRelation,
 		key_provenances = InitProvenances(provenances, pidx);
 		column_pidx = ProvenanceForColumn(key_provenances, indrelid,
 										  relowner, 0);
+		if (indexRelation->rd_rel->relispartition)
+			expression_pidx =
+				ProvenanceForIndexParents(key_provenances, indexrelid,
+										  PROVENANCE_INDEX_EXPRESSION, 0);
 		expression_pidx = ProvenanceForIndexExpression(key_provenances,
-													   indexRelation, 0);
+													   indexRelation,
+													   expression_pidx);
 		deparse_provenances = InitProvenances(key_provenances,
 											  expression_pidx);
 	}

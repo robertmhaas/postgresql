@@ -14,20 +14,24 @@
 */
 #include "postgres.h"
 
+#include "access/genam.h"
 #include "access/hash.h"
 #include "access/htup_details.h"
 #include "access/nbtree.h"
 #include "access/relation.h"
+#include "access/table.h"
 #include "catalog/partition.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_opclass.h"
 #include "catalog/pg_partitioned_table.h"
+#include "catalog/pg_trigger.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "partitioning/partbounds.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
@@ -39,26 +43,38 @@
 
 
 /*
- * What get_partition_constraint_parent remembers: the constraint that a
- * partition's constraint is a copy of, if any, and the relation it is on.
+ * What get_partition_object_parent remembers: the object that a partition's
+ * constraint, trigger or index is a copy of, if any, and the relation whose
+ * owner owns that object.
  */
-typedef struct ConstraintParentEntry
+typedef struct PartitionObjectKey
 {
-	Oid			conoid;			/* hash key */
-	Oid			parentconoid;
-	Oid			parentrelid;
-}			ConstraintParentEntry;
+	Oid			classid;
+	Oid			objid;
+}			PartitionObjectKey;
 
-static HTAB *ConstraintParentHash = NULL;
+typedef struct PartitionObjectEntry
+{
+	PartitionObjectKey key;
+	Oid			parentobjid;
+	Oid			parentrelid;
+}			PartitionObjectEntry;
+
+static HTAB *PartitionObjectHash = NULL;
 
 static void RelationBuildPartitionKey(Relation relation);
 static List *generate_partition_qual(Relation rel, Provenances *provenances,
 									 ProvenanceIndex pidx);
-static ProvenanceIndex constraint_parent_provenance(Provenances *provenances,
-													Oid conoid,
-													ProvenanceIndex pidx);
-static Oid	get_partition_constraint_parent(Oid conoid, Oid *parentrelid);
-static void ConstraintParentCallback(Datum arg, Oid relid);
+static ProvenanceIndex partition_object_provenance(Provenances *provenances,
+												   ProvenanceKind kind,
+												   Oid classid, Oid objid,
+												   ProvenanceIndex pidx);
+static Oid	get_partition_object_parent(Oid classid, Oid objid,
+										Oid *parentrelid);
+static Oid	get_constraint_parent(Oid conoid, Oid *parentrelid);
+static Oid	get_trigger_parent(Oid tgoid, Oid *parentrelid);
+static void PartitionObjectCallback(Datum arg, Oid relid);
+
 
 /*
  * RelationGetPartitionKey -- get partition key, if relation is partitioned
@@ -371,10 +387,46 @@ ProvenanceForRelationConstraint(Provenances *provenances, Relation rel,
 								Oid conoid, ProvenanceIndex pidx)
 {
 	if (rel->rd_rel->relispartition)
-		pidx = constraint_parent_provenance(provenances, conoid, pidx);
+		pidx = partition_object_provenance(provenances, PROVENANCE_CONSTRAINT,
+										   ConstraintRelationId, conoid,
+										   pidx);
 
 	return ProvenanceForConstraint(provenances, conoid,
 								   rel->rd_rel->relowner, pidx);
+}
+
+/*
+ * ProvenanceForRelationTrigger
+ *
+ * As ProvenanceForRelationConstraint, for a trigger of 'rel'.
+ */
+ProvenanceIndex
+ProvenanceForRelationTrigger(Provenances *provenances, Relation rel,
+							 Trigger *trigger, ProvenanceIndex pidx)
+{
+	if (trigger->tgisclone)
+		pidx = partition_object_provenance(provenances, PROVENANCE_TRIGGER,
+										   TriggerRelationId, trigger->tgoid,
+										   pidx);
+
+	return ProvenanceForTrigger(provenances, trigger->tgoid,
+								rel->rd_rel->relowner, pidx);
+}
+
+/*
+ * ProvenanceForIndexParents
+ *
+ * Extend the chain at 'pidx' with the indexes that a partition's index is a
+ * copy of, the topmost ancestor's first.  'kind' says whether the entries
+ * are for the indexes' expressions or their predicates.  The caller adds the
+ * entry for the index itself.
+ */
+ProvenanceIndex
+ProvenanceForIndexParents(Provenances *provenances, Oid indexoid,
+						  ProvenanceKind kind, ProvenanceIndex pidx)
+{
+	return partition_object_provenance(provenances, kind,
+									   RelationRelationId, indexoid, pidx);
 }
 
 /*
@@ -528,58 +580,120 @@ generate_partition_qual(Relation rel, Provenances *provenances,
 }
 
 /*
- * Extend the chain at 'pidx' with the constraints that the given one is a
- * copy of, the topmost ancestor's first.
+ * Extend the chain at 'pidx' with the objects that the given object of a
+ * partition is a copy of, the topmost ancestor's first.
  */
 static ProvenanceIndex
-constraint_parent_provenance(Provenances *provenances, Oid conoid,
-							 ProvenanceIndex pidx)
+partition_object_provenance(Provenances *provenances, ProvenanceKind kind,
+							Oid classid, Oid objid, ProvenanceIndex pidx)
 {
-	Oid			parentconoid;
+	Oid			parentobjid;
 	Oid			parentrelid;
 
-	parentconoid = get_partition_constraint_parent(conoid, &parentrelid);
-	if (!OidIsValid(parentconoid))
+	parentobjid = get_partition_object_parent(classid, objid, &parentrelid);
+	if (!OidIsValid(parentobjid))
 		return pidx;
 
 	check_stack_depth();
-	pidx = constraint_parent_provenance(provenances, parentconoid, pidx);
+	pidx = partition_object_provenance(provenances, kind, classid,
+									   parentobjid, pidx);
 
-	return ProvenanceForConstraint(provenances, parentconoid,
-								   get_rel_owner(parentrelid), pidx);
+	return GetProvenance(provenances, kind, parentobjid,
+						 get_rel_owner(parentrelid), pidx);
 }
 
 /*
- * get_partition_constraint_parent
+ * get_partition_object_parent
  *
- * If a partition has the given constraint because its parent has one, return
- * the OID of the parent's constraint and set *parentrelid to the parent.
- * Otherwise return InvalidOid.
+ * If a partition has the given constraint, trigger or index because its
+ * parent has one, return the OID of the parent's object and set *parentrelid
+ * to the relation whose owner owns it.  Otherwise return InvalidOid.
  *
- * Nothing records which constraint a partition's CHECK constraint was
- * inherited from, so that one is found by name.  The answers are wanted each
- * time a query uses the partition, so they are kept until the next relcache
+ * The answers are wanted each time a query uses the partition, and some take
+ * a catalog scan to find, so they are kept until the next relcache
  * invalidation.
  */
 static Oid
-get_partition_constraint_parent(Oid conoid, Oid *parentrelid)
+get_partition_object_parent(Oid classid, Oid objid, Oid *parentrelid)
 {
-	ConstraintParentEntry *entry;
-	HeapTuple	tuple;
-	Form_pg_constraint conform;
-	Oid			parentconoid = InvalidOid;
+	PartitionObjectKey key;
+	PartitionObjectEntry *entry;
+	Oid			parentobjid = InvalidOid;
+
+	/* The key has no padding, but be sure. */
+	memset(&key, 0, sizeof(key));
+	key.classid = classid;
+	key.objid = objid;
 
 	*parentrelid = InvalidOid;
 
-	if (ConstraintParentHash != NULL)
+	if (PartitionObjectHash != NULL)
 	{
-		entry = hash_search(ConstraintParentHash, &conoid, HASH_FIND, NULL);
+		entry = hash_search(PartitionObjectHash, &key, HASH_FIND, NULL);
 		if (entry != NULL)
 		{
 			*parentrelid = entry->parentrelid;
-			return entry->parentconoid;
+			return entry->parentobjid;
 		}
 	}
+
+	if (classid == ConstraintRelationId)
+		parentobjid = get_constraint_parent(objid, parentrelid);
+	else if (classid == TriggerRelationId)
+		parentobjid = get_trigger_parent(objid, parentrelid);
+	else if (classid == RelationRelationId)
+	{
+		/* An index; its parent's owner is the parent index's own. */
+		if (get_rel_relispartition(objid))
+			parentobjid = get_partition_parent(objid, true);
+		*parentrelid = parentobjid;
+	}
+	else
+		elog(ERROR, "unexpected catalog %u", classid);
+
+	/*
+	 * The lookups above can have processed an invalidation, so look at the
+	 * hash table only now.
+	 */
+	if (PartitionObjectHash == NULL)
+	{
+		static bool callback_registered = false;
+		HASHCTL		ctl;
+
+		if (!callback_registered)
+		{
+			CacheRegisterRelcacheCallback(PartitionObjectCallback,
+										  (Datum) 0);
+			callback_registered = true;
+		}
+
+		ctl.keysize = sizeof(PartitionObjectKey);
+		ctl.entrysize = sizeof(PartitionObjectEntry);
+		ctl.hcxt = CacheMemoryContext;
+		PartitionObjectHash =
+			hash_create("partition object parents", 64, &ctl,
+						HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+
+	entry = hash_search(PartitionObjectHash, &key, HASH_ENTER, NULL);
+	entry->parentobjid = parentobjid;
+	entry->parentrelid = *parentrelid;
+
+	return parentobjid;
+}
+
+/*
+ * Find the constraint that a partition's constraint is a copy of.
+ *
+ * Nothing records which constraint a CHECK constraint was inherited from, so
+ * that one is found by name.
+ */
+static Oid
+get_constraint_parent(Oid conoid, Oid *parentrelid)
+{
+	HeapTuple	tuple;
+	Form_pg_constraint conform;
+	Oid			parentconoid = InvalidOid;
 
 	tuple = SearchSysCache1(CONSTROID, ObjectIdGetDatum(conoid));
 	if (!HeapTupleIsValid(tuple))
@@ -605,48 +719,55 @@ get_partition_constraint_parent(Oid conoid, Oid *parentrelid)
 
 	ReleaseSysCache(tuple);
 
-	/*
-	 * The lookups above can have processed an invalidation, so look at the
-	 * hash table only now.
-	 */
-	if (ConstraintParentHash == NULL)
-	{
-		static bool callback_registered = false;
-		HASHCTL		ctl;
-
-		if (!callback_registered)
-		{
-			CacheRegisterRelcacheCallback(ConstraintParentCallback,
-										  (Datum) 0);
-			callback_registered = true;
-		}
-
-		ctl.keysize = sizeof(Oid);
-		ctl.entrysize = sizeof(ConstraintParentEntry);
-		ctl.hcxt = CacheMemoryContext;
-		ConstraintParentHash =
-			hash_create("partition constraint parents", 64, &ctl,
-						HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-	}
-
-	entry = hash_search(ConstraintParentHash, &conoid, HASH_ENTER, NULL);
-	entry->parentconoid = parentconoid;
-	entry->parentrelid = *parentrelid;
-
 	return parentconoid;
 }
 
 /*
- * Relcache invalidation callback for get_partition_constraint_parent.
+ * Find the trigger that a partition's trigger is a clone of.
+ */
+static Oid
+get_trigger_parent(Oid tgoid, Oid *parentrelid)
+{
+	Relation	tgrel;
+	ScanKeyData skey;
+	SysScanDesc scan;
+	HeapTuple	tuple;
+	Oid			parenttgoid = InvalidOid;
+
+	tgrel = table_open(TriggerRelationId, AccessShareLock);
+	ScanKeyInit(&skey, Anum_pg_trigger_oid, BTEqualStrategyNumber, F_OIDEQ,
+				ObjectIdGetDatum(tgoid));
+	scan = systable_beginscan(tgrel, TriggerOidIndexId, true, NULL, 1, &skey);
+
+	tuple = systable_getnext(scan);
+	if (HeapTupleIsValid(tuple))
+	{
+		Form_pg_trigger tgform = (Form_pg_trigger) GETSTRUCT(tuple);
+
+		if (OidIsValid(tgform->tgparentid))
+		{
+			parenttgoid = tgform->tgparentid;
+			*parentrelid = get_partition_parent(tgform->tgrelid, true);
+		}
+	}
+
+	systable_endscan(scan);
+	table_close(tgrel, AccessShareLock);
+
+	return parenttgoid;
+}
+
+/*
+ * Relcache invalidation callback for get_partition_object_parent.
  *
- * A constraint or a partition tree may have changed; forget everything.
+ * An object or a partition tree may have changed; forget everything.
  */
 static void
-ConstraintParentCallback(Datum arg, Oid relid)
+PartitionObjectCallback(Datum arg, Oid relid)
 {
-	if (ConstraintParentHash != NULL)
+	if (PartitionObjectHash != NULL)
 	{
-		hash_destroy(ConstraintParentHash);
-		ConstraintParentHash = NULL;
+		hash_destroy(PartitionObjectHash);
+		PartitionObjectHash = NULL;
 	}
 }

@@ -18,6 +18,7 @@
 #include "nodes/primnodes.h"
 #include "partitioning/partdefs.h"
 #include "utils/relcache.h"
+#include "utils/reltrigger.h"
 
 /*
  * Information about the partition key of a relation
@@ -56,6 +57,14 @@ extern Expr *get_partition_qual_relid(Oid relid);
 extern ProvenanceIndex ProvenanceForRelationConstraint(Provenances *provenances,
 													   Relation rel, Oid conoid,
 													   ProvenanceIndex pidx);
+extern ProvenanceIndex ProvenanceForRelationTrigger(Provenances *provenances,
+													Relation rel,
+													Trigger *trigger,
+													ProvenanceIndex pidx);
+extern ProvenanceIndex ProvenanceForIndexParents(Provenances *provenances,
+												 Oid indexoid,
+												 ProvenanceKind kind,
+												 ProvenanceIndex pidx);
 
 /*
  * PartitionKey inquiry functions

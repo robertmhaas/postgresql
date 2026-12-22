@@ -55,6 +55,7 @@
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/partcache.h"
 #include "utils/plancache.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -2318,11 +2319,11 @@ FindTriggerIncompatibleWithInheritance(TriggerDesc *trigdesc)
 static ProvenanceIndex
 TriggerProvenance(EState *estate, ResultRelInfo *relinfo, Trigger *trigger)
 {
-	Oid			relowner = relinfo->ri_RelationDesc->rd_rel->relowner;
 	ProvenanceIndex pidx = ExecGetResultRelProvenance(relinfo, estate);
 
-	return ProvenanceForTrigger(estate->es_provenances, trigger->tgoid,
-								relowner, pidx);
+	return ProvenanceForRelationTrigger(estate->es_provenances,
+										relinfo->ri_RelationDesc, trigger,
+										pidx);
 }
 
 /*
@@ -4653,8 +4654,7 @@ AfterTriggerExecute(EState *estate,
 		Trigger    *trigger = LocTriggerData.tg_trigger;
 		ProvenanceIndex pidx;
 
-		pidx = ProvenanceForTrigger(provenances, trigger->tgoid,
-									rel->rd_rel->relowner, 0);
+		pidx = ProvenanceForRelationTrigger(provenances, rel, trigger, 0);
 		fmgr_info(trigger->tgfoid, &finfo[tgindx], provenances, pidx);
 	}
 

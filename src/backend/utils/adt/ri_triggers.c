@@ -51,6 +51,7 @@
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/partcache.h"
 #include "nodes/provenance.h"
 #include "utils/rel.h"
 #include "utils/rls.h"
@@ -1750,8 +1751,8 @@ RI_Initial_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
 	riinfo = ri_FetchConstraintInfo(trigger, fk_rel, false);
 
 	/* The query is here because of the constraint. */
-	pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
-								   RelationGetForm(fk_rel)->relowner, 0);
+	pidx = ProvenanceForRelationConstraint(provenances, fk_rel,
+										   riinfo->constraint_id, 0);
 	provenances = InitProvenances(provenances, pidx);
 
 	/*
@@ -2048,8 +2049,8 @@ RI_PartitionRemove_Check(Trigger *trigger, Relation fk_rel, Relation pk_rel,
 	riinfo = ri_FetchConstraintInfo(trigger, fk_rel, false);
 
 	/* The query is here because of the constraint. */
-	pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
-								   RelationGetForm(fk_rel)->relowner, 0);
+	pidx = ProvenanceForRelationConstraint(provenances, fk_rel,
+										   riinfo->constraint_id, 0);
 	provenances = InitProvenances(provenances, pidx);
 
 	/*
@@ -3735,8 +3736,8 @@ ri_CastProvenances(const RI_ConstraintInfo *riinfo, Relation fk_rel,
 {
 	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
 
-	*pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
-									RelationGetForm(fk_rel)->relowner, 0);
+	*pidx = ProvenanceForRelationConstraint(provenances, fk_rel,
+											riinfo->constraint_id, 0);
 
 	return provenances;
 }
@@ -4258,12 +4259,11 @@ ri_CompareWithCast(Oid eq_opr, Oid typeid, Oid collid,
 		 */
 		if (provenances != NULL)
 		{
-			Oid			owner = RelationGetForm(fk_rel)->relowner;
-
-			pidx = ProvenanceForTrigger(provenances, trigger->tgoid,
-										owner, 0);
-			pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
-										   owner, pidx);
+			pidx = ProvenanceForRelationTrigger(provenances, fk_rel,
+												trigger, 0);
+			pidx = ProvenanceForRelationConstraint(provenances, fk_rel,
+												   riinfo->constraint_id,
+												   pidx);
 		}
 
 		lhs = ri_CallCastFunction(finfo, lhs, provenances, pidx);
