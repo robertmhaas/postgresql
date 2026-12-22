@@ -15968,7 +15968,6 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		Oid			confrelid;
 		bool		conislocal;
 		Relation	rel;
-		Provenances *object_provenances;
 		ProvenanceIndex pidx;
 
 		tup = SearchSysCache1(CONSTROID, ObjectIdGetDatum(oldId));
@@ -16012,10 +16011,13 @@ ATPostAlterTypeCleanup(List **wqueue, AlteredTableInfo *tab, LOCKMODE lockmode,
 		else
 			rel = relation_open(relid, AccessExclusiveLock);
 
-		object_provenances = InitProvenances(provenances, 0);
-		pidx = ProvenanceForConstraint(object_provenances, oldId,
+		/*
+		 * The new constraint's expression will be evaluated with the
+		 * command's provenances, so the old constraint's entry goes there.
+		 */
+		pidx = ProvenanceForConstraint(provenances, oldId,
 									   rel->rd_rel->relowner, 0);
-		ATPostAlterTypeParse(rel, confrelid, object_provenances,
+		ATPostAlterTypeParse(rel, confrelid, provenances,
 							 pidx, (char *) lfirst(def_item),
 							 wqueue, lockmode, tab->rewrite);
 
@@ -16292,6 +16294,7 @@ ATPostAlterTypeParse(Relation rel, Oid refRelId, Provenances *provenances,
 					Constraint *con = castNode(Constraint, cmd->def);
 
 					con->old_pktable_oid = refRelId;
+					con->pidx = provenance_index;
 					/* rewriting neither side of a FK */
 					if (con->contype == CONSTR_FOREIGN &&
 						!rewrite && tab->rewrite == 0)

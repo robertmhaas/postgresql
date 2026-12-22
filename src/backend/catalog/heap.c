@@ -2517,8 +2517,10 @@ AddRelationNewConstraints(Relation rel,
 				 * Transform raw parsetree to executable expression, and
 				 * verify it's valid as a CHECK constraint.
 				 */
+				pstate->p_pidx = cdef->pidx;
 				expr = cookConstraint(pstate, cdef->raw_expr,
 									  RelationGetRelationName(rel));
+				pstate->p_pidx = 0;
 			}
 			else
 			{

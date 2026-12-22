@@ -1299,9 +1299,9 @@ RESET SESSION AUTHORIZATION;
 -- already there: a rewrite checks the CHECK constraint again, and so does
 -- validating a constraint that was added without that.
 --
--- PROVENANCE-TODO: ALTER COLUMN TYPE makes the constraint again from its
--- definition, and checks it with the chain of the command alone, as if the
--- superuser had written the expression.
+-- ALTER COLUMN TYPE makes the constraint again from its definition, and the
+-- chain names the constraint it was made from, which is gone by the time
+-- the check runs.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_altered (a int4 CHECK (evil_f(a) > 0));

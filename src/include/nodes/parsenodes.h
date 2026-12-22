@@ -2956,6 +2956,8 @@ typedef struct Constraint
 								 * untransformed parse tree */
 	char	   *cooked_expr;	/* CHECK or DEFAULT expression, as
 								 * nodeToString representation */
+	/* where raw_expr's provenance chain begins, if not at the command */
+	ProvenanceIndex pidx pg_node_attr(equal_ignore, query_jumble_ignore);
 	char		generated_when; /* ALWAYS or BY DEFAULT */
 	char		generated_kind; /* STORED or VIRTUAL */
 	bool		nulls_not_distinct; /* null treatment for UNIQUE constraints */

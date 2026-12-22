@@ -1997,9 +1997,9 @@ RESET SESSION AUTHORIZATION;
 -- already there: a rewrite checks the CHECK constraint again, and so does
 -- validating a constraint that was added without that.
 --
--- PROVENANCE-TODO: ALTER COLUMN TYPE makes the constraint again from its
--- definition, and checks it with the chain of the command alone, as if the
--- superuser had written the expression.
+-- ALTER COLUMN TYPE makes the constraint again from its definition, and the
+-- chain names the constraint it was made from, which is gone by the time
+-- the check runs.
 --
 SET SESSION AUTHORIZATION regress_fantastic;
 CREATE TABLE fantastic_altered (a int4 CHECK (evil_f(a) > 0));
@@ -2009,7 +2009,7 @@ ALTER TABLE fantastic_altered
 	ADD CONSTRAINT fantastic_altered_later CHECK (evil_f(a) > -1) NOT VALID;
 RESET SESSION AUTHORIZATION;
 ALTER TABLE fantastic_altered ALTER a TYPE int4 USING a + 0;
-NOTICE:  evil_f: session (bootstrap superuser)
+NOTICE:  evil_f: constraint with OID NNN (role: regress_fantastic) <- session (bootstrap superuser)
 ALTER TABLE fantastic_altered VALIDATE CONSTRAINT fantastic_altered_later;
 NOTICE:  evil_f: constraint fantastic_altered_later on table fantastic_altered (role: regress_fantastic) <- session (bootstrap superuser)
 --
