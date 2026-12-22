@@ -7518,6 +7518,7 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 	AlterTableCmd *childcmd;
 	ObjectAddress address;
 	TupleDesc	tupdesc;
+	ProvenanceIndex column_pidx;
 
 	/* since this function recurses, it could be driven to stack overflow */
 	check_stack_depth();
@@ -7773,9 +7774,15 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 												   provenances,
 												   0);
 
-		/* Build CoerceToDomain(NULL) expression if needed */
+		/*
+		 * Build CoerceToDomain(NULL) expression if needed.  The domain comes
+		 * into it because the column has that type.
+		 */
+		column_pidx = ProvenanceForRelationColumn(provenances,
+												  RelationGetRelid(rel), 0);
 		has_domain_constraints =
-			DomainHasConstraints(attribute->atttypid, NULL, provenances, 0);
+			DomainHasConstraints(attribute->atttypid, NULL, provenances,
+								 column_pidx);
 		if (!defval && has_domain_constraints)
 		{
 			Oid			baseTypeId;
@@ -7791,6 +7798,7 @@ ATExecAddColumn(List **wqueue, AlteredTableInfo *tab, Relation rel,
 			/* dummy parse state to carry provenances */
 			pstate = make_parsestate(NULL);
 			pstate->p_provenances = provenances;
+			pstate->p_pidx = column_pidx;
 
 			defval = (Expr *) coerce_to_target_type(pstate,
 													(Node *) defval,

@@ -833,9 +833,9 @@ NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- column property of
 NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function array_send(anyarray) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
 NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function record_send(record) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
 COPY binary_values FROM :'filename' (FORMAT binary);
-NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- session (bootstrap superuser)
-NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function array_recv(internal,oid,integer) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- session (bootstrap superuser)
-NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function record_recv(internal,oid,integer) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- session (bootstrap superuser)
+NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
+NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function array_recv(internal,oid,integer) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
+NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function record_recv(internal,oid,integer) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- column property of binary_values (bootstrap superuser) <- session (bootstrap superuser)
 -- PL/pgSQL converting a value to text, as RAISE does
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_raise(evil_int) RETURNS void
@@ -4376,7 +4376,7 @@ GRANT SELECT ON wonderful_file_view TO regress_alice;
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 SELECT count(v) FROM wonderful_file_view;
-NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- foreign table fantastic_file (role: regress_fantastic) <- rule _RETURN on view wonderful_file_view (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- column property of fantastic_file (role: regress_fantastic) <- foreign table fantastic_file (role: regress_fantastic) <- rule _RETURN on view wonderful_file_view (role: regress_wonderful) <- session (role: regress_alice)
  count 
 -------
      3
@@ -4384,7 +4384,7 @@ NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- foreign table fantas
 
 RESET SESSION AUTHORIZATION;
 ANALYZE fantastic_file;
-NOTICE:  evil_int_in: type prov.evil_int (role: regress_evil) <- foreign table prov.fantastic_file (role: regress_fantastic) <- session (bootstrap superuser)
+NOTICE:  evil_int_in: type prov.evil_int (role: regress_evil) <- column property of prov.fantastic_file (role: regress_fantastic) <- foreign table prov.fantastic_file (role: regress_fantastic) <- session (bootstrap superuser)
 NOTICE:  evil_int_cmp: sort (bootstrap superuser)
 --
 -- A system provenance that some extension has registered is written out by

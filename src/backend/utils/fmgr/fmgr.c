@@ -423,8 +423,21 @@ provenance_entry_names_function(ProvenanceKind kind, Oid object,
 	}
 
 	if (OidIsValid(classid) && functionId >= FirstUnpinnedObjectId)
+	{
 		result = provenance_object_refers_to_function(classid, object,
 													  functionId);
+
+		/* The expressions of a constraint with an index are the index's. */
+		if (!result && kind == PROVENANCE_CONSTRAINT)
+		{
+			Oid			indexoid = get_constraint_index(object);
+
+			if (OidIsValid(indexoid))
+				result = provenance_object_refers_to_function(RelationRelationId,
+															  indexoid,
+															  functionId);
+		}
+	}
 
 	return result;
 }

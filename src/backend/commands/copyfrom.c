@@ -210,10 +210,12 @@ CopyFromTextLikeInFunc(CopyFromState cstate, Oid atttypid, FmgrInfo *finfo,
 	Oid			func_oid;
 	ProvenanceIndex pidx;
 
-	/* The input function is called because of the command. */
+	/* The input function is called because the column has this type. */
 	getTypeInputInfo(atttypid, &func_oid, typioparam);
+	pidx = ProvenanceForRelationColumn(cstate->provenances,
+									   RelationGetRelid(cstate->rel), 0);
 	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
-									   get_typowner(atttypid), 0);
+									   get_typowner(atttypid), pidx);
 	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
@@ -243,10 +245,12 @@ CopyFromBinaryInFunc(CopyFromState cstate, Oid atttypid,
 	Oid			func_oid;
 	ProvenanceIndex pidx;
 
-	/* The receive function is called because of the command. */
+	/* The receive function is called because the column has this type. */
 	getTypeBinaryInputInfo(atttypid, &func_oid, typioparam);
+	pidx = ProvenanceForRelationColumn(cstate->provenances,
+									   RelationGetRelid(cstate->rel), 0);
 	pidx = ProvenanceForTypeIOFunction(cstate->provenances, atttypid,
-									   get_typowner(atttypid), 0);
+									   get_typowner(atttypid), pidx);
 	fmgr_info(func_oid, finfo, cstate->provenances, pidx);
 }
 
@@ -1601,6 +1605,7 @@ BeginCopyFrom(ParseState *pstate,
 
 	/* Process the target relation */
 	cstate->rel = rel;
+	cstate->provenances = pstate->p_provenances;
 
 	tupDesc = RelationGetDescr(cstate->rel);
 
@@ -1653,6 +1658,8 @@ BeginCopyFrom(ParseState *pstate,
 
 	if (cstate->opts.on_error == COPY_ON_ERROR_SET_NULL)
 	{
+		ProvenanceIndex pidx;
+
 		/*
 		 * When data type conversion fails and ON_ERROR is SET_NULL, we need
 		 * ensure that the input column allow null values.  ExecConstraints()
@@ -1663,13 +1670,17 @@ BeginCopyFrom(ParseState *pstate,
 		 */
 		cstate->domain_with_constraint = palloc0_array(bool, num_phys_attrs);
 
+		/* We ask about a domain because a column has that type. */
+		pidx = ProvenanceForRelationColumn(cstate->provenances,
+										   RelationGetRelid(cstate->rel), 0);
+
 		foreach_int(attno, cstate->attnumlist)
 		{
 			Form_pg_attribute att = TupleDescAttr(tupDesc, attno - 1);
 
 			cstate->domain_with_constraint[attno - 1] =
 				DomainHasConstraints(att->atttypid, NULL,
-									 cstate->provenances, 0);
+									 cstate->provenances, pidx);
 		}
 	}
 
@@ -1754,7 +1765,6 @@ BeginCopyFrom(ParseState *pstate,
 	cstate->copy_src = COPY_FILE;	/* default */
 
 	cstate->whereClause = whereClause;
-	cstate->provenances = pstate->p_provenances;
 
 	/* Initialize state variables */
 	cstate->eol_type = EOL_UNKNOWN;
