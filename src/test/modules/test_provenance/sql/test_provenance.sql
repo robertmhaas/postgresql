@@ -777,6 +777,46 @@ DELETE FROM fantastic_pk_view WHERE n = 3;
 RESET SESSION AUTHORIZATION;
 
 --
+-- The same, but fantastic's column is an int4, which evil's cast has to turn
+-- into an evil_int before it can be compared with wonderful's key.  When
+-- alice adds rows, the system looks for the keys in the index directly,
+-- without a query, and calls the cast function itself: for the cast, on
+-- account of the constraint.  What it found out about the cast and the
+-- comparison is kept for the life of the session, so fantastic's rows, which
+-- are checked several at once, show that each call gets its own chain.
+--
+-- For an UPDATE, the system calls the cast function to see whether the key
+-- has changed, before it decides whether to queue the trigger at all.
+--
+-- The DELETE runs a query, and the cast is part of the query.
+--
+CREATE FUNCTION evil_int4_cast(int4) RETURNS evil_int
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int4_cast(int4) OWNER TO regress_evil;
+CREATE CAST (int4 AS evil_int) WITH FUNCTION evil_int4_cast(int4)
+	AS IMPLICIT;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_fk_int4 (k int4 REFERENCES wonderful_pk, n int4);
+GRANT ALL ON fantastic_fk_int4 TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET client_min_messages = warning;
+INSERT INTO wonderful_pk VALUES ('4', 4);
+RESET client_min_messages;
+
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_fk_int4 VALUES (1, 1);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+INSERT INTO fantastic_fk_int4 VALUES (1, 2), (1, 3);
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+UPDATE fantastic_fk_int4 SET n = 4 WHERE n = 1;
+DELETE FROM wonderful_pk WHERE n = 4;
+RESET SESSION AUTHORIZATION;
+DROP TABLE fantastic_fk_int4;
+DROP CAST (int4 AS evil_int);
+
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --

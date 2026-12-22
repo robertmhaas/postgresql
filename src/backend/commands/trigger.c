@@ -6352,6 +6352,7 @@ AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 	int			tgtype_level;
 	int			i;
 	Tuplestorestate *fdw_tuplestore = NULL;
+	Provenances *provenances;
 
 	/*
 	 * Check state.  We use a normal test not Assert because it is possible to
@@ -6365,6 +6366,7 @@ AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 	if (relinfo->ri_TrigProvenances == NULL && estate->es_provenances != NULL)
 		relinfo->ri_TrigProvenances = AfterTriggerSaveProvenances(estate,
 																  relinfo);
+	provenances = relinfo->ri_TrigProvenances;
 
 	/* Be sure we have enough space to record events at this query depth. */
 	if (afterTriggers.query_depth >= afterTriggers.maxquerydepth)
@@ -6658,7 +6660,8 @@ AfterTriggerSaveEvent(EState *estate, ResultRelInfo *relinfo,
 					 */
 					if (rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE ||
 						!RI_FKey_fk_upd_check_required(trigger, rel,
-													   oldslot, newslot))
+													   oldslot, newslot,
+													   provenances))
 					{
 						/* skip queuing this event */
 						continue;

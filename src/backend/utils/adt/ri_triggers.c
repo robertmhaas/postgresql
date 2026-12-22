@@ -256,6 +256,19 @@ typedef struct RI_FastPathEntry
 	 * re-entrant ri_FastPathBatchAdd from user code run during the flush.
 	 */
 	bool		flushing;
+
+	/*
+	 * The rows in batch[] were all buffered by calls to the trigger function
+	 * fn_oid that have the provenance chain fn_provenances and fn_pidx.
+	 * call_provenances and call_pidx are what ri_CastProvenances made of
+	 * that, or NULL if the constraint is known to need no cast function.
+	 */
+	Oid			fn_oid;
+	Provenances *fn_provenances;
+	ProvenanceIndex fn_pidx;
+	Provenances *call_provenances;
+	ProvenanceIndex call_pidx;
+	MemoryContext provenances_cxt;	/* holds call_provenances */
 } RI_FastPathEntry;
 
 /*
@@ -295,9 +308,16 @@ static void ri_BuildQueryKey(RI_QueryKey *key,
 							 const RI_ConstraintInfo *riinfo,
 							 int32 constr_queryno);
 static bool ri_KeysEqual(Relation rel, TupleTableSlot *oldslot, TupleTableSlot *newslot,
-						 const RI_ConstraintInfo *riinfo, bool rel_is_pk);
+						 const RI_ConstraintInfo *riinfo, bool rel_is_pk,
+						 Trigger *trigger, Provenances *provenances);
 static bool ri_CompareWithCast(Oid eq_opr, Oid typeid, Oid collid,
-							   Datum lhs, Datum rhs);
+							   Datum lhs, Datum rhs,
+							   const RI_ConstraintInfo *riinfo,
+							   Relation fk_rel, Trigger *trigger,
+							   Provenances *provenances);
+static Datum ri_CallCastFunction(FmgrInfo *finfo, Datum value,
+								 Provenances *provenances,
+								 ProvenanceIndex pidx);
 
 static void ri_InitHashTables(void);
 static void InvalidateConstraintCacheCallBack(Datum arg, SysCacheIdentifier cacheid,
@@ -326,9 +346,11 @@ static bool ri_PerformCheck(const RI_ConstraintInfo *riinfo,
 							bool detectNewRows, int expect_OK,
 							FunctionCallInfo fcinfo);
 static void ri_FastPathCheck(RI_ConstraintInfo *riinfo,
-							 Relation fk_rel, TupleTableSlot *newslot);
+							 Relation fk_rel, TupleTableSlot *newslot,
+							 FunctionCallInfo fcinfo);
 static void ri_FastPathBatchAdd(RI_ConstraintInfo *riinfo,
-								Relation fk_rel, TupleTableSlot *newslot);
+								Relation fk_rel, TupleTableSlot *newslot,
+								FunctionCallInfo fcinfo);
 static void ri_FastPathBatchFlush(RI_FastPathEntry *fpentry, Relation fk_rel,
 								  RI_ConstraintInfo *riinfo);
 static int	ri_FastPathFlushArray(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
@@ -349,9 +371,20 @@ static bool recheck_matched_pk_tuple(Relation idxrel, ScanKeyData *skeys,
 									 int nkeys, TupleTableSlot *new_slot);
 static void build_index_scankeys(const RI_ConstraintInfo *riinfo,
 								 Relation idx_rel, Datum *pk_vals,
-								 char *pk_nulls, ScanKey skeys);
+								 char *pk_nulls, ScanKey skeys,
+								 Provenances *provenances,
+								 ProvenanceIndex pidx);
 static void ri_populate_fastpath_metadata(RI_ConstraintInfo *riinfo,
 										  Relation fk_rel, Relation idx_rel);
+static bool ri_fastpath_has_cast(const RI_ConstraintInfo *riinfo);
+static Provenances *ri_CastProvenances(const RI_ConstraintInfo *riinfo,
+									   Relation fk_rel,
+									   FunctionCallInfo fcinfo,
+									   ProvenanceIndex *pidx);
+static void ri_FastPathSaveProvenances(RI_FastPathEntry *fpentry,
+									   const RI_ConstraintInfo *riinfo,
+									   Relation fk_rel,
+									   FunctionCallInfo fcinfo);
 static void ri_ExtractValues(Relation rel, TupleTableSlot *slot,
 							 const RI_ConstraintInfo *riinfo, bool rel_is_pk,
 							 Datum *vals, char *nulls);
@@ -486,7 +519,7 @@ RI_FKey_check(TriggerData *trigdata, FunctionCallInfo fcinfo)
 			!ri_fastpath_flushing)
 		{
 			/* Batched path: buffer and probe in groups */
-			ri_FastPathBatchAdd(riinfo, fk_rel, newslot);
+			ri_FastPathBatchAdd(riinfo, fk_rel, newslot, fcinfo);
 		}
 		else
 		{
@@ -505,7 +538,7 @@ RI_FKey_check(TriggerData *trigdata, FunctionCallInfo fcinfo)
 			 * ri_FastPathEndBatch is iterating the cache could leave it
 			 * unflushed.
 			 */
-			ri_FastPathCheck(riinfo, fk_rel, newslot);
+			ri_FastPathCheck(riinfo, fk_rel, newslot, fcinfo);
 		}
 		return PointerGetDatum(NULL);
 	}
@@ -1568,7 +1601,8 @@ RI_FKey_pk_upd_check_required(Trigger *trigger, Relation pk_rel,
 		return false;
 
 	/* If all old and new key values are equal, no check is needed */
-	if (newslot && ri_KeysEqual(pk_rel, oldslot, newslot, riinfo, true))
+	if (newslot &&
+		ri_KeysEqual(pk_rel, oldslot, newslot, riinfo, true, NULL, NULL))
 		return false;
 
 	/* Else we need to fire the trigger. */
@@ -1586,7 +1620,8 @@ RI_FKey_pk_upd_check_required(Trigger *trigger, Relation pk_rel,
  */
 bool
 RI_FKey_fk_upd_check_required(Trigger *trigger, Relation fk_rel,
-							  TupleTableSlot *oldslot, TupleTableSlot *newslot)
+							  TupleTableSlot *oldslot, TupleTableSlot *newslot,
+							  Provenances *provenances)
 {
 	const RI_ConstraintInfo *riinfo;
 	int			ri_nullcheck;
@@ -1661,7 +1696,8 @@ RI_FKey_fk_upd_check_required(Trigger *trigger, Relation fk_rel,
 		return true;
 
 	/* If all old and new key values are equal, no check is needed */
-	if (ri_KeysEqual(fk_rel, oldslot, newslot, riinfo, false))
+	if (ri_KeysEqual(fk_rel, oldslot, newslot, riinfo, false,
+					 trigger, provenances))
 		return false;
 
 	/* Else we need to fire the trigger. */
@@ -2854,8 +2890,11 @@ ri_PerformCheck(const RI_ConstraintInfo *riinfo,
  */
 static void
 ri_FastPathCheck(RI_ConstraintInfo *riinfo,
-				 Relation fk_rel, TupleTableSlot *newslot)
+				 Relation fk_rel, TupleTableSlot *newslot,
+				 FunctionCallInfo fcinfo)
 {
+	Provenances *provenances = NULL;
+	ProvenanceIndex pidx = 0;
 	Relation	pk_rel;
 	Relation	idx_rel;
 	IndexScanDesc scandesc;
@@ -2899,8 +2938,11 @@ ri_FastPathCheck(RI_ConstraintInfo *riinfo,
 		ri_populate_fastpath_metadata(riinfo, fk_rel, idx_rel);
 	}
 	Assert(riinfo->fpmeta);
+	if (ri_fastpath_has_cast(riinfo))
+		provenances = ri_CastProvenances(riinfo, fk_rel, fcinfo, &pidx);
 	ri_ExtractValues(fk_rel, newslot, riinfo, false, pk_vals, pk_nulls);
-	build_index_scankeys(riinfo, idx_rel, pk_vals, pk_nulls, skey);
+	build_index_scankeys(riinfo, idx_rel, pk_vals, pk_nulls, skey,
+						 provenances, pidx);
 	found = ri_FastPathProbeOne(pk_rel, idx_rel, scandesc, slot,
 								snapshot, riinfo, skey, riinfo->nkeys);
 	SetUserIdAndSecContext(saved_userid, saved_sec_context);
@@ -2933,9 +2975,11 @@ ri_FastPathCheck(RI_ConstraintInfo *riinfo,
  */
 static void
 ri_FastPathBatchAdd(RI_ConstraintInfo *riinfo,
-					Relation fk_rel, TupleTableSlot *newslot)
+					Relation fk_rel, TupleTableSlot *newslot,
+					FunctionCallInfo fcinfo)
 {
 	RI_FastPathEntry *fpentry = ri_FastPathGetEntry(riinfo, fk_rel);
+	FmgrInfo   *flinfo = fcinfo->flinfo;
 
 	/*
 	 * If this entry is already being flushed, a cast function or an operator
@@ -2945,8 +2989,20 @@ ri_FastPathBatchAdd(RI_ConstraintInfo *riinfo,
 	 */
 	if (unlikely(fpentry->flushing))
 	{
-		ri_FastPathCheck(riinfo, fk_rel, newslot);
+		ri_FastPathCheck(riinfo, fk_rel, newslot, fcinfo);
 		return;
+	}
+
+	/*
+	 * A flush tells any cast function it calls what led to the call, so the
+	 * rows it handles must all have got here the same way.
+	 */
+	if (fpentry->fn_oid != flinfo->fn_oid ||
+		fpentry->fn_provenances != flinfo->fn_provenances ||
+		fpentry->fn_pidx != flinfo->fn_pidx)
+	{
+		ri_FastPathBatchFlush(fpentry, fk_rel, riinfo);
+		ri_FastPathSaveProvenances(fpentry, riinfo, fk_rel, fcinfo);
 	}
 
 	/*
@@ -3112,7 +3168,8 @@ ri_FastPathFlushLoop(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
 	{
 		ExecStoreHeapTuple(fpentry->batch[i], fk_slot, false);
 		ri_ExtractValues(fk_rel, fk_slot, riinfo, false, pk_vals, pk_nulls);
-		build_index_scankeys(riinfo, idx_rel, pk_vals, pk_nulls, skey);
+		build_index_scankeys(riinfo, idx_rel, pk_vals, pk_nulls, skey,
+							 fpentry->call_provenances, fpentry->call_pidx);
 
 		found = ri_FastPathProbeOne(pk_rel, idx_rel, scandesc, pk_slot,
 									snapshot, riinfo, skey, riinfo->nkeys);
@@ -3179,10 +3236,9 @@ ri_FastPathFlushArray(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
 
 		/* Cast if needed (e.g. int8 FK -> numeric PK) */
 		if (OidIsValid(cast_func_finfo->fn_oid))
-			search_vals[i] = FunctionCall3(cast_func_finfo,
-										   pk_vals[0],
-										   Int32GetDatum(-1),
-										   BoolGetDatum(false));
+			search_vals[i] = ri_CallCastFunction(cast_func_finfo, pk_vals[0],
+												 fpentry->call_provenances,
+												 fpentry->call_pidx);
 		else
 			search_vals[i] = pk_vals[0];
 	}
@@ -3220,7 +3276,8 @@ ri_FastPathFlushArray(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
 						   idx_rel->rd_indcollation[fpmeta->index_attnos[0] - 1],
 						   fpmeta->regops[0],
 						   PointerGetDatum(arr),
-						   NULL, 0);
+						   eq_opr_finfo->fn_provenances,
+						   eq_opr_finfo->fn_pidx);
 
 	index_rescan(scandesc, skey, 1, NULL, 0);
 
@@ -3254,7 +3311,8 @@ ri_FastPathFlushArray(RI_FastPathEntry *fpentry, TupleTableSlot *fk_slot,
 								   idx_rel->rd_indcollation[0],
 								   fpmeta->regops[0],
 								   found_val,
-								   NULL, 0);
+								   eq_opr_finfo->fn_provenances,
+								   eq_opr_finfo->fn_pidx);
 			if (!recheck_matched_pk_tuple(idx_rel, recheck_skey, 1, pk_slot))
 				continue;
 		}
@@ -3504,12 +3562,14 @@ recheck_matched_pk_tuple(Relation idxrel, ScanKeyData *skeys, int nkeys,
  * Uses cached compare entries, operator procedures, and strategy numbers
  * from ri_populate_fastpath_metadata() rather than looking them up on
  * each invocation.  Casts FK values to the operator's expected input
- * type if needed.
+ * type if needed, in which case 'provenances' and 'pidx' say what led to
+ * the cast function being called.
  */
 static void
 build_index_scankeys(const RI_ConstraintInfo *riinfo,
 					 Relation idx_rel, Datum *pk_vals,
-					 char *pk_nulls, ScanKey skeys)
+					 char *pk_nulls, ScanKey skeys,
+					 Provenances *provenances, ProvenanceIndex pidx)
 {
 	FastPathMeta *fpmeta = riinfo->fpmeta;
 
@@ -3523,10 +3583,8 @@ build_index_scankeys(const RI_ConstraintInfo *riinfo,
 	{
 		if (pk_nulls[i] != 'n' &&
 			OidIsValid(fpmeta->cast_func_finfo[i].fn_oid))
-			pk_vals[i] = FunctionCall3(&fpmeta->cast_func_finfo[i],
-									   pk_vals[i],
-									   Int32GetDatum(-1),	/* typmod */
-									   BoolGetDatum(false));	/* implicit coercion */
+			pk_vals[i] = ri_CallCastFunction(&fpmeta->cast_func_finfo[i],
+											 pk_vals[i], provenances, pidx);
 	}
 
 	/*
@@ -3541,12 +3599,15 @@ build_index_scankeys(const RI_ConstraintInfo *riinfo,
 	{
 		AttrNumber	pkattrno = fpmeta->index_attnos[i];
 		int			skey_pos = pkattrno - 1;	/* 0-based array position */
+		FmgrInfo   *eq_opr_finfo = &fpmeta->eq_opr_finfo[i];
 
+		/* regops[i] is the same function, so it has the same provenance */
 		ScanKeyEntryInitialize(&skeys[skey_pos], 0, pkattrno,
 							   fpmeta->strats[i], fpmeta->subtypes[i],
 							   idx_rel->rd_indcollation[skey_pos], fpmeta->regops[i],
 							   pk_vals[i],
-							   NULL, 0);
+							   eq_opr_finfo->fn_provenances,
+							   eq_opr_finfo->fn_pidx);
 	}
 }
 
@@ -3607,6 +3668,83 @@ ri_populate_fastpath_metadata(RI_ConstraintInfo *riinfo,
 	}
 
 	riinfo->fpmeta = fpmeta;
+	MemoryContextSwitchTo(oldcxt);
+}
+
+/*
+ * ri_fastpath_has_cast
+ *		Might the fast path call a cast function for this constraint?
+ */
+static bool
+ri_fastpath_has_cast(const RI_ConstraintInfo *riinfo)
+{
+	FastPathMeta *fpmeta = riinfo->fpmeta;
+
+	/* We don't know until ri_populate_fastpath_metadata() has run. */
+	if (fpmeta == NULL)
+		return true;
+
+	for (int i = 0; i < riinfo->nkeys; i++)
+	{
+		if (OidIsValid(fpmeta->cast_func_finfo[i].fn_oid))
+			return true;
+	}
+
+	return false;
+}
+
+/*
+ * ri_CastProvenances
+ *		Say what leads the fast path to call a cast function.
+ *
+ * That is the constraint, which is being checked because of the call to
+ * the trigger function.  This is the same chain that ri_PlanCheck() gives
+ * to the query that the SPI path runs.
+ */
+static Provenances *
+ri_CastProvenances(const RI_ConstraintInfo *riinfo, Relation fk_rel,
+				   FunctionCallInfo fcinfo, ProvenanceIndex *pidx)
+{
+	Provenances *provenances = InitProvenancesForFunctionCall(fcinfo);
+
+	*pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
+									RelationGetForm(fk_rel)->relowner, 0);
+
+	return provenances;
+}
+
+/*
+ * ri_FastPathSaveProvenances
+ *		Remember what led to the trigger call that is starting a batch.
+ */
+static void
+ri_FastPathSaveProvenances(RI_FastPathEntry *fpentry,
+						   const RI_ConstraintInfo *riinfo, Relation fk_rel,
+						   FunctionCallInfo fcinfo)
+{
+	FmgrInfo   *flinfo = fcinfo->flinfo;
+	MemoryContext oldcxt;
+
+	fpentry->fn_oid = flinfo->fn_oid;
+	fpentry->fn_provenances = flinfo->fn_provenances;
+	fpentry->fn_pidx = flinfo->fn_pidx;
+
+	fpentry->call_provenances = NULL;
+	if (fpentry->provenances_cxt != NULL)
+		MemoryContextReset(fpentry->provenances_cxt);
+
+	if (!ri_fastpath_has_cast(riinfo))
+		return;
+
+	/* The batch may be flushed after this trigger call is over. */
+	if (fpentry->provenances_cxt == NULL)
+		fpentry->provenances_cxt =
+			AllocSetContextCreate(TopTransactionContext,
+								  "RI fast path provenances",
+								  ALLOCSET_SMALL_SIZES);
+	oldcxt = MemoryContextSwitchTo(fpentry->provenances_cxt);
+	fpentry->call_provenances = ri_CastProvenances(riinfo, fk_rel, fcinfo,
+												   &fpentry->call_pidx);
 	MemoryContextSwitchTo(oldcxt);
 }
 
@@ -3975,10 +4113,15 @@ ri_HashPreparedPlan(RI_QueryKey *key, SPIPlanPtr plan)
  * "IS NOT DISTINCT" rather than "=", that is, allow two nulls to be
  * considered equal.  Currently there is no need since all callers have
  * previously found at least one of the rows to contain no nulls.
+ *
+ * 'trigger' and 'provenances' matter only for the FK table: the comparison
+ * may need a cast function, which is told that it is called on account of
+ * that trigger, on top of the chain at index 0 of 'provenances'.
  */
 static bool
 ri_KeysEqual(Relation rel, TupleTableSlot *oldslot, TupleTableSlot *newslot,
-			 const RI_ConstraintInfo *riinfo, bool rel_is_pk)
+			 const RI_ConstraintInfo *riinfo, bool rel_is_pk,
+			 Trigger *trigger, Provenances *provenances)
 {
 	const int16 *attnums;
 
@@ -4043,7 +4186,8 @@ ri_KeysEqual(Relation rel, TupleTableSlot *oldslot, TupleTableSlot *newslot,
 			 * constraint after the update.
 			 */
 			if (!ri_CompareWithCast(eq_opr, RIAttType(rel, attnums[i]), RIAttCollation(rel, attnums[i]),
-									newvalue, oldvalue))
+									newvalue, oldvalue,
+									riinfo, rel, trigger, provenances))
 				return false;
 		}
 	}
@@ -4064,21 +4208,36 @@ ri_KeysEqual(Relation rel, TupleTableSlot *oldslot, TupleTableSlot *newslot,
  */
 static bool
 ri_CompareWithCast(Oid eq_opr, Oid typeid, Oid collid,
-				   Datum lhs, Datum rhs)
+				   Datum lhs, Datum rhs,
+				   const RI_ConstraintInfo *riinfo, Relation fk_rel,
+				   Trigger *trigger, Provenances *provenances)
 {
 	RI_CompareHashEntry *entry = ri_HashCompareOp(eq_opr, typeid);
 
 	/* Do we need to cast the values? */
 	if (OidIsValid(entry->cast_func_finfo.fn_oid))
 	{
-		lhs = FunctionCall3(&entry->cast_func_finfo,
-							lhs,
-							Int32GetDatum(-1),	/* typmod */
-							BoolGetDatum(false));	/* implicit coercion */
-		rhs = FunctionCall3(&entry->cast_func_finfo,
-							rhs,
-							Int32GetDatum(-1),	/* typmod */
-							BoolGetDatum(false));	/* implicit coercion */
+		FmgrInfo   *finfo = &entry->cast_func_finfo;
+		ProvenanceIndex pidx = 0;
+
+		/*
+		 * The cast function is called for the constraint, on account of the
+		 * trigger.
+		 *
+		 * PROVENANCE-TODO: A query that has no provenances gives us none.
+		 */
+		if (provenances != NULL)
+		{
+			Oid			owner = RelationGetForm(fk_rel)->relowner;
+
+			pidx = ProvenanceForTrigger(provenances, trigger->tgoid,
+										owner, 0);
+			pidx = ProvenanceForConstraint(provenances, riinfo->constraint_id,
+										   owner, pidx);
+		}
+
+		lhs = ri_CallCastFunction(finfo, lhs, provenances, pidx);
+		rhs = ri_CallCastFunction(finfo, rhs, provenances, pidx);
 	}
 
 	/*
@@ -4100,6 +4259,44 @@ ri_CompareWithCast(Oid eq_opr, Oid typeid, Oid collid,
 	 * always force a re-check.
 	 */
 	return DatumGetBool(FunctionCall2Coll(&entry->eq_opr_finfo, collid, lhs, rhs));
+}
+
+/*
+ * ri_CallCastFunction -
+ *
+ * Call a cast function that ri_HashCompareOp looked up.
+ *
+ * The lookup data is kept for the life of the backend, so the provenance
+ * chain stored with it stops at the cast.  'provenances' and 'pidx' say what
+ * led to this call, and continue that chain for as long as the call lasts.
+ */
+static Datum
+ri_CallCastFunction(FmgrInfo *finfo, Datum value,
+					Provenances *provenances, ProvenanceIndex pidx)
+{
+	Provenances *cast_provenances = finfo->fn_provenances;
+	Provenances *save_parent = cast_provenances->parent;
+	ProvenanceIndex save_parent_index = cast_provenances->parent_index;
+	Datum		result;
+
+	cast_provenances->parent = provenances;
+	cast_provenances->parent_index = pidx;
+
+	/* The function may run code that gets back here, so always restore. */
+	PG_TRY();
+	{
+		/* typmod -1, implicit coercion */
+		result = FunctionCall3(finfo, value,
+							   Int32GetDatum(-1), BoolGetDatum(false));
+	}
+	PG_FINALLY();
+	{
+		cast_provenances->parent = save_parent;
+		cast_provenances->parent_index = save_parent_index;
+	}
+	PG_END_TRY();
+
+	return result;
 }
 
 /*
@@ -4147,6 +4344,8 @@ ri_HashCompareOp(Oid eq_opr, Oid typeid)
 					righttype,
 					castfunc;
 		CoercionPathType pathtype;
+		Provenances *provenances = NULL;
+		ProvenanceIndex pidx = 0;
 
 		/* We always need to know how to call the equality operator */
 		fmgr_info_cxt_system_operator(eq_opr, &entry->eq_opr_finfo,
@@ -4177,9 +4376,14 @@ ri_HashCompareOp(Oid eq_opr, Oid typeid)
 			castfunc = InvalidOid;	/* simplest case */
 		else
 		{
+			/*
+			 * A cast function is called because of the cast, which we looked
+			 * up.  ri_CallCastFunction() says what led to each call.
+			 */
+			provenances = InitProvenancesForSystem(PROVENANCE_SYSTEM_RI);
 			pathtype = find_coercion_pathway(lefttype, typeid,
 											 COERCION_IMPLICIT,
-											 &castfunc, NULL, NULL);
+											 &castfunc, provenances, &pidx);
 			if (pathtype != COERCION_PATH_FUNC &&
 				pathtype != COERCION_PATH_RELABELTYPE)
 			{
@@ -4196,8 +4400,8 @@ ri_HashCompareOp(Oid eq_opr, Oid typeid)
 			}
 		}
 		if (OidIsValid(castfunc))
-			fmgr_info_cxt_no_provenance(castfunc, &entry->cast_func_finfo,
-										TopMemoryContext);
+			fmgr_info_cxt(castfunc, &entry->cast_func_finfo,
+						  TopMemoryContext, provenances, pidx);
 		else
 			entry->cast_func_finfo.fn_oid = InvalidOid;
 		entry->valid = true;
@@ -4322,6 +4526,8 @@ ri_FastPathTeardown(void)
 			ExecDropSingleTupleTableSlot(entry->fk_slot);
 		if (entry->flush_cxt)
 			MemoryContextDelete(entry->flush_cxt);
+		if (entry->provenances_cxt)
+			MemoryContextDelete(entry->provenances_cxt);
 	}
 
 	hash_destroy(ri_fastpath_cache);

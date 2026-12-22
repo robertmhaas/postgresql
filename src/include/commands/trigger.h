@@ -278,7 +278,8 @@ extern bool AfterTriggerPendingOnRel(Oid relid);
 extern bool RI_FKey_pk_upd_check_required(Trigger *trigger, Relation pk_rel,
 										  TupleTableSlot *oldslot, TupleTableSlot *newslot);
 extern bool RI_FKey_fk_upd_check_required(Trigger *trigger, Relation fk_rel,
-										  TupleTableSlot *oldslot, TupleTableSlot *newslot);
+										  TupleTableSlot *oldslot, TupleTableSlot *newslot,
+										  Provenances *provenances);
 extern bool RI_Initial_Check(Trigger *trigger,
 							 Relation fk_rel, Relation pk_rel,
 							 Provenances *provenances);

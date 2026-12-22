@@ -1125,6 +1125,61 @@ NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- cons
 NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- rule _RETURN on view fantastic_pk_view (role: regress_fantastic) <- session (role: regress_alice)
 RESET SESSION AUTHORIZATION;
 --
+-- The same, but fantastic's column is an int4, which evil's cast has to turn
+-- into an evil_int before it can be compared with wonderful's key.  When
+-- alice adds rows, the system looks for the keys in the index directly,
+-- without a query, and calls the cast function itself: for the cast, on
+-- account of the constraint.  What it found out about the cast and the
+-- comparison is kept for the life of the session, so fantastic's rows, which
+-- are checked several at once, show that each call gets its own chain.
+--
+-- For an UPDATE, the system calls the cast function to see whether the key
+-- has changed, before it decides whether to queue the trigger at all.
+--
+-- The DELETE runs a query, and the cast is part of the query.
+--
+CREATE FUNCTION evil_int4_cast(int4) RETURNS evil_int
+	AS 'test_provenance', 'prov_int4' LANGUAGE C STRICT IMMUTABLE;
+ALTER FUNCTION evil_int4_cast(int4) OWNER TO regress_evil;
+CREATE CAST (int4 AS evil_int) WITH FUNCTION evil_int4_cast(int4)
+	AS IMPLICIT;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_fk_int4 (k int4 REFERENCES wonderful_pk, n int4);
+GRANT ALL ON fantastic_fk_int4 TO regress_alice;
+RESET SESSION AUTHORIZATION;
+SET client_min_messages = warning;
+INSERT INTO wonderful_pk VALUES ('4', 4);
+RESET client_min_messages;
+SET SESSION AUTHORIZATION regress_alice;
+INSERT INTO fantastic_fk_int4 VALUES (1, 1);
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- referential integrity check (bootstrap superuser) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_fantastic;
+INSERT INTO fantastic_fk_int4 VALUES (1, 2), (1, 3);
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- referential integrity check (bootstrap superuser) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_check_ins"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_fantastic)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+UPDATE fantastic_fk_int4 SET n = 4 WHERE n = 1;
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- referential integrity check (bootstrap superuser) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- trigger RI_ConstraintTrigger_c_NNN on table fantastic_fk_int4 (role: regress_fantastic) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- referential integrity check (bootstrap superuser)
+DELETE FROM wonderful_pk WHERE n = 4;
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_k_fkey on table fantastic_fk (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_cmp: index access method (bootstrap superuser)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int4_cast: cast from integer to evil_int (no role) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- session (role: regress_alice)
+NOTICE:  evil_int_eq: operator =(evil_int,evil_int) (role: regress_evil) <- constraint fantastic_fk_int4_k_fkey on table fantastic_fk_int4 (role: regress_fantastic) <- function "RI_FKey_noaction_del"() (bootstrap superuser) <- trigger RI_ConstraintTrigger_a_NNN on table wonderful_pk (role: regress_wonderful) <- session (role: regress_alice)
+RESET SESSION AUTHORIZATION;
+DROP TABLE fantastic_fk_int4;
+DROP CAST (int4 AS evil_int);
+--
 -- A system provenance that some extension has registered is written out by
 -- name, since its number means nothing in another backend.
 --
@@ -1145,7 +1200,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 91 other objects
+NOTICE:  drop cascades to 92 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -1236,6 +1291,7 @@ drop cascades to operator family evil_int_btree_ops for access method btree
 drop cascades to table wonderful_pk
 drop cascades to table fantastic_fk
 drop cascades to view fantastic_pk_view
+drop cascades to function evil_int4_cast(integer)
 drop cascades to function registered_round_trip(text)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
