@@ -149,7 +149,8 @@ rewriteGraphTable(Query *parsetree, int rt_index,
 
 	/* Track the property graph as a provenance source. */
 	pidx = ProvenanceForPropertyGraph(provenances, rte->relid,
-									  get_rel_owner(rte->relid), 0);
+									  get_rel_owner(rte->relid),
+									  rte->pidx);
 
 	Assert(list_length(rte->graph_pattern->path_pattern_list) == 1);
 
@@ -571,6 +572,8 @@ generate_query_for_graph_path(RangeTblEntry *rte, List *graph_path,
 		pni = addRangeTableEntryForRelation(make_parsestate(NULL), rel, AccessShareLock,
 											NULL, true, false);
 		table_close(rel, NoLock);
+		/* The table is in the query because the property graph names it. */
+		pni->p_rte->pidx = pidx;
 		path_query->rtable = lappend(path_query->rtable, pni->p_rte);
 		path_query->rteperminfos = lappend(path_query->rteperminfos, pni->p_perminfo);
 		pni->p_rte->perminfoindex = list_length(path_query->rteperminfos);
@@ -1266,6 +1269,7 @@ build_edge_vertex_link_quals(HeapTuple edgetup, int edgerti, int refrti,
 
 	pstate = make_parsestate(NULL);
 	pstate->p_provenances = provenances;
+	pstate->p_pidx = pidx;
 
 	pgeform = (Form_pg_propgraph_element) GETSTRUCT(edgetup);
 

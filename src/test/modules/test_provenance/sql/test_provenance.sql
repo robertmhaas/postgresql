@@ -1723,6 +1723,34 @@ ALTER TABLE fantastic_excluded ALTER COLUMN a TYPE int4;
 ALTER TABLE fantastic_attach ATTACH PARTITION fantastic_attach_part DEFAULT;
 
 --
+-- fantastic's property graph has a property that calls evil's function, and
+-- its table has a policy that does.  It is queried directly, and in
+-- wonderful's view.  The policy applies because the graph names the table.
+--
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_vertex (id int4 PRIMARY KEY, a int4);
+INSERT INTO fantastic_vertex VALUES (1, 5);
+CREATE PROPERTY GRAPH fantastic_graph
+	VERTEX TABLES (fantastic_vertex PROPERTIES (id, evil_f(a) AS p));
+GRANT SELECT ON fantastic_vertex TO PUBLIC;
+CREATE POLICY fantastic_vertex_policy ON fantastic_vertex
+	USING (evil_f(id) > 0);
+ALTER TABLE fantastic_vertex ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON PROPERTY GRAPH fantastic_graph TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE VIEW wonderful_graph_view AS
+	SELECT p FROM GRAPH_TABLE (fantastic_graph MATCH (v IS fantastic_vertex)
+							   COLUMNS (v.p AS p));
+GRANT SELECT ON wonderful_graph_view TO PUBLIC;
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT * FROM GRAPH_TABLE (fantastic_graph MATCH (v IS fantastic_vertex)
+						   COLUMNS (v.p AS p));
+SELECT * FROM wonderful_graph_view;
+RESET SESSION AUTHORIZATION;
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.
