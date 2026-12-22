@@ -969,8 +969,11 @@ fmgr_sql_validator(PG_FUNCTION_ARGS)
 	{
 		Provenances *provenances;
 
+		/* The body is checked for the function, on account of this call. */
 		provenances = InitProvenancesForCache(PROVENANCE_FUNCTION,
 											  funcoid, proc->proowner);
+		provenances->parent = InitProvenancesForFunctionCall(fcinfo);
+		provenances->parent_index = 0;
 
 		tmp = SysCacheGetAttrNotNull(PROCOID, tuple, Anum_pg_proc_prosrc);
 		prosrc = TextDatumGetCString(tmp);

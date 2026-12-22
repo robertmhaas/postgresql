@@ -2663,6 +2663,49 @@ SELECT format_type('evil_printed'::regtype, 7);
 RESET SESSION AUTHORIZATION;
 
 --
+-- ALTER TABLE ... ADD FOREIGN KEY checks the existing rows one at a time when
+-- the user may not read the referenced table.  Each check looks the row up
+-- in the referenced table's index, and compares with an operator taken from
+-- the index's operator family.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE TABLE wonderful_unreadable_pk (v evil_int PRIMARY KEY);
+INSERT INTO wonderful_unreadable_pk VALUES ('1');
+GRANT REFERENCES ON wonderful_unreadable_pk TO regress_fantastic;
+SET SESSION AUTHORIZATION regress_fantastic;
+CREATE TABLE fantastic_rowwise_fk (v evil_int);
+INSERT INTO fantastic_rowwise_fk VALUES ('1');
+ALTER TABLE fantastic_rowwise_fk
+	ADD FOREIGN KEY (v) REFERENCES wonderful_unreadable_pk;
+RESET SESSION AUTHORIZATION;
+
+
+--
+-- A type modifier in a function's body is read when the text that holds it
+-- is parsed: for an SQL function when it is created, when the planner inlines
+-- it and when it is first run, and for a PL/pgSQL expression when it is first
+-- evaluated.  wonderful's functions are run by alice.
+--
+SET SESSION AUTHORIZATION regress_wonderful;
+CREATE FUNCTION wonderful_sql_modified() RETURNS bool LANGUAGE sql
+	AS $$ SELECT NULL::evil_modified(3) IS NULL $$;
+CREATE FUNCTION wonderful_sql_modified_rows() RETURNS SETOF bool
+	LANGUAGE sql STABLE
+	AS $$ SELECT NULL::evil_modified(3) IS NULL $$;
+CREATE FUNCTION wonderful_sql_modified_run() RETURNS bool LANGUAGE sql
+	SET enable_sort = on
+	AS $$ SELECT NULL::evil_modified(3) IS NULL $$;
+CREATE FUNCTION wonderful_plpgsql_modified() RETURNS bool LANGUAGE plpgsql
+	AS $$ BEGIN RETURN NULL::evil_modified(3) IS NULL; END $$;
+SET SESSION AUTHORIZATION regress_alice;
+SELECT wonderful_sql_modified();
+SELECT * FROM wonderful_sql_modified_rows();
+SELECT wonderful_sql_modified_run();
+SELECT wonderful_plpgsql_modified();
+RESET SESSION AUTHORIZATION;
+
+
+--
 -- A support function that replaces a call in FROM with a query of its own
 -- making, here one that calls evil_f.  The call is there because of the
 -- support function, which is there because of wonderful's function.

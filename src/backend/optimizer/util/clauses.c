@@ -5950,6 +5950,7 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 	Node	   *newexpr;
 	int		   *usecounts;
 	Provenances *function_provenances;
+	Provenances *call_provenances;
 	ProvenanceIndex poffset;
 	ListCell   *arg;
 	int			i;
@@ -6077,8 +6078,29 @@ inline_function(Oid funcid, Oid result_type, Oid result_collid,
 		pstate->p_provenances = function_provenances;
 		sql_fn_parser_setup(pstate, pinfo);
 
+		/*
+		 * Whatever parse analysis calls, it calls on account of this use of
+		 * the function.  An operator's entry goes into an object of its own,
+		 * so that the caller's provenances gain nothing if we give up.
+		 */
+		if (opexpr == NULL)
+		{
+			function_provenances->parent = context->provenances;
+			function_provenances->parent_index = pidx;
+		}
+		else if (context->provenances != NULL)
+		{
+			call_provenances = InitProvenancesNoCopy(context->provenances,
+													 pidx);
+			function_provenances->parent = call_provenances;
+			function_provenances->parent_index =
+				ProvenanceForOperatorFunction(call_provenances, opexpr->opno,
+											  opexpr->oprowner, 0);
+		}
+
 		querytree = transformTopLevelStmt(pstate, linitial(raw_parsetree_list));
 
+		function_provenances->parent = NULL;
 		free_parsestate(pstate);
 	}
 
@@ -6789,11 +6811,18 @@ inline_sql_function_in_from(PlannerInfo *root,
 		if (list_length(raw_parsetree_list) != 1)
 			return NULL;
 
+		/*
+		 * Whatever parse analysis calls, it calls on account of this use of
+		 * the function.
+		 */
+		function_provenances->parent = root->glob->provenances;
+		function_provenances->parent_index = fexpr->pidx;
 		querytree_list = pg_analyze_and_rewrite_withcb(linitial(raw_parsetree_list),
 													   src,
 													   (ParserSetupHook) sql_fn_parser_setup,
 													   pinfo, NULL,
 													   function_provenances);
+		function_provenances->parent = NULL;
 		if (list_length(querytree_list) != 1)
 			return NULL;
 		querytree = linitial(querytree_list);
