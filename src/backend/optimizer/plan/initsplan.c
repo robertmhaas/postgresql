@@ -3723,13 +3723,17 @@ process_implied_equality(PlannerInfo *root,
 						 Expr *item2,
 						 Relids qualscope,
 						 Index security_level,
-						 bool both_const,
-						 ProvenanceIndex pidx)
+						 bool both_const)
 {
 	RestrictInfo *restrictinfo;
 	Node	   *clause;
 	Relids		relids;
 	bool		pseudoconstant = false;
+	ProvenanceIndex pidx;
+
+	/* The clause is the planner's, even if it repeats one in the query. */
+	pidx = ProvenanceForSystem(root->glob->provenances,
+							   PROVENANCE_SYSTEM_PLANNER, 0);
 
 	/*
 	 * Build the new clause.  Copy to ensure it shares no substructure with
@@ -3869,11 +3873,15 @@ build_implied_join_equality(PlannerInfo *root,
 							Expr *item1,
 							Expr *item2,
 							Relids qualscope,
-							Index security_level,
-							ProvenanceIndex pidx)
+							Index security_level)
 {
 	RestrictInfo *restrictinfo;
 	Expr	   *clause;
+	ProvenanceIndex pidx;
+
+	/* The clause is the planner's, even if it repeats one in the query. */
+	pidx = ProvenanceForSystem(root->glob->provenances,
+							   PROVENANCE_SYSTEM_PLANNER, 0);
 
 	/*
 	 * Build the new clause.  Copy to ensure it shares no substructure with

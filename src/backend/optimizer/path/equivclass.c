@@ -70,13 +70,6 @@ static List *generate_join_implied_equalities_broken(PlannerInfo *root,
 													 RelOptInfo *inner_rel);
 static Oid	select_equality_operator(EquivalenceClass *ec,
 									 Oid lefttype, Oid righttype);
-static ProvenanceIndex ec_source_pidx(PlannerInfo *root,
-									  EquivalenceClass *ec,
-									  ProvenanceIndex pidx);
-static ProvenanceIndex ec_clause_pidx(PlannerInfo *root,
-									  EquivalenceClass *ec,
-									  EquivalenceMember *em1,
-									  EquivalenceMember *em2);
 static RestrictInfo *create_join_clause(PlannerInfo *root,
 										EquivalenceClass *ec, Oid opno,
 										EquivalenceMember *leftem,
@@ -1349,9 +1342,7 @@ generate_base_implied_equalities_const(PlannerInfo *root,
 										 cur_em->em_expr, const_em->em_expr,
 										 const_em->em_jdomain->jd_relids,
 										 ec->ec_min_security,
-										 cur_em->em_is_const,
-										 ec_clause_pidx(root, ec, cur_em,
-														const_em));
+										 cur_em->em_is_const);
 
 		/*
 		 * If the clause didn't degenerate to a constant, fill in the correct
@@ -1433,9 +1424,7 @@ generate_base_implied_equalities_no_const(PlannerInfo *root,
 											 prev_em->em_expr, cur_em->em_expr,
 											 cur_em->em_relids,
 											 ec->ec_min_security,
-											 false,
-											 ec_clause_pidx(root, ec, prev_em,
-															cur_em));
+											 false);
 
 			/*
 			 * If the clause didn't degenerate to a constant, fill in the
@@ -1977,72 +1966,6 @@ select_equality_operator(EquivalenceClass *ec, Oid lefttype, Oid righttype)
 	return InvalidOid;
 }
 
-/*
- * ec_source_pidx
- *	  Decide where the provenance chain of a clause derived from 'ec' begins.
- *
- * The clauses that went into the class are why a derived clause holds.  If
- * one of them has a provenance chain that the chains of all the others are
- * part of, that chain names everything that had a hand in the derived clause,
- * which gets it.  'pidx' is the index of one more clause that the derivation
- * rests on, or -1 if there is none.
- *
- * PROVENANCE-TODO: If two of them came from places neither of which led to
- * the other, no single chain names both.  We return the root, which names
- * neither.
- */
-static ProvenanceIndex
-ec_source_pidx(PlannerInfo *root, EquivalenceClass *ec, ProvenanceIndex pidx)
-{
-	Provenances *provenances = root->glob->provenances;
-
-	foreach_node(RestrictInfo, rinfo, ec->ec_sources)
-	{
-		ProvenanceIndex source_pidx;
-
-		if (!IsA(rinfo->clause, OpExpr))
-			return 0;
-		source_pidx = ((OpExpr *) rinfo->clause)->pidx;
-		if (pidx < 0 ||
-			ProvenanceChainContains(provenances, source_pidx, pidx))
-			pidx = source_pidx;
-		else if (!ProvenanceChainContains(provenances, pidx, source_pidx))
-			return 0;
-	}
-
-	return Max(pidx, 0);
-}
-
-/*
- * ec_clause_pidx
- *	  Decide where the provenance chain of a clause that compares two members
- *	  of 'ec' begins.
- *
- * If one of the clauses that went into the class compares the same two
- * members, the new clause is that one over again, perhaps turned around, and
- * begins where it does.  Otherwise it is derived from all of them.
- */
-static ProvenanceIndex
-ec_clause_pidx(PlannerInfo *root, EquivalenceClass *ec,
-			   EquivalenceMember *em1, EquivalenceMember *em2)
-{
-	if (em1->em_parent != NULL)
-		em1 = em1->em_parent;
-	if (em2->em_parent != NULL)
-		em2 = em2->em_parent;
-
-	foreach_node(RestrictInfo, rinfo, ec->ec_sources)
-	{
-		if (!IsA(rinfo->clause, OpExpr))
-			continue;
-		if ((rinfo->left_em == em1 && rinfo->right_em == em2) ||
-			(rinfo->left_em == em2 && rinfo->right_em == em1))
-			return ((OpExpr *) rinfo->clause)->pidx;
-	}
-
-	return ec_source_pidx(root, ec, -1);
-}
-
 
 /*
  * create_join_clause
@@ -2097,9 +2020,7 @@ create_join_clause(PlannerInfo *root,
 										rightem->em_expr,
 										bms_union(leftem->em_relids,
 												  rightem->em_relids),
-										ec->ec_min_security,
-										ec_clause_pidx(root, ec, leftem,
-													   rightem));
+										ec->ec_min_security);
 
 	/*
 	 * If either EM is a child, force the clause's clause_relids to include
@@ -2336,7 +2257,6 @@ reconsider_outer_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo,
 							 bool outer_on_left)
 {
 	RestrictInfo *rinfo = ojcinfo->rinfo;
-	ProvenanceIndex pidx = ((OpExpr *) rinfo->clause)->pidx;
 	SpecialJoinInfo *sjinfo = ojcinfo->sjinfo;
 	Expr	   *outervar,
 			   *innervar;
@@ -2419,7 +2339,6 @@ reconsider_outer_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo,
 			Oid			eq_op;
 			RestrictInfo *newrinfo;
 			JoinDomain *jdomain;
-			ProvenanceIndex new_pidx = ec_source_pidx(root, cur_ec, pidx);
 
 			if (!cur_em->em_is_const)
 				continue;		/* ignore non-const members */
@@ -2434,8 +2353,7 @@ reconsider_outer_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo,
 												   innervar,
 												   cur_em->em_expr,
 												   bms_copy(inner_relids),
-												   cur_ec->ec_min_security,
-												   new_pidx);
+												   cur_ec->ec_min_security);
 			/* This equality holds within the OJ's child JoinDomain */
 			jdomain = find_join_domain(root, sjinfo->syn_righthand);
 			if (process_equivalence(root, &newrinfo, jdomain))
@@ -2465,7 +2383,6 @@ static bool
 reconsider_full_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo)
 {
 	RestrictInfo *rinfo = ojcinfo->rinfo;
-	ProvenanceIndex pidx = ((OpExpr *) rinfo->clause)->pidx;
 	SpecialJoinInfo *sjinfo = ojcinfo->sjinfo;
 	Relids		fjrelids = bms_make_singleton(sjinfo->ojrelid);
 	Expr	   *leftvar;
@@ -2580,7 +2497,6 @@ reconsider_full_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo)
 			Oid			eq_op;
 			RestrictInfo *newrinfo;
 			JoinDomain *jdomain;
-			ProvenanceIndex new_pidx = ec_source_pidx(root, cur_ec, pidx);
 
 			if (!cur_em->em_is_const)
 				continue;		/* ignore non-const members */
@@ -2595,8 +2511,7 @@ reconsider_full_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo)
 													   leftvar,
 													   cur_em->em_expr,
 													   bms_copy(left_relids),
-													   cur_ec->ec_min_security,
-													   new_pidx);
+													   cur_ec->ec_min_security);
 				/* This equality holds within the lefthand child JoinDomain */
 				jdomain = find_join_domain(root, sjinfo->syn_lefthand);
 				if (process_equivalence(root, &newrinfo, jdomain))
@@ -2613,8 +2528,7 @@ reconsider_full_join_clause(PlannerInfo *root, OuterJoinClauseInfo *ojcinfo)
 													   rightvar,
 													   cur_em->em_expr,
 													   bms_copy(right_relids),
-													   cur_ec->ec_min_security,
-													   new_pidx);
+													   cur_ec->ec_min_security);
 				/* This equality holds within the righthand child JoinDomain */
 				jdomain = find_join_domain(root, sjinfo->syn_righthand);
 				if (process_equivalence(root, &newrinfo, jdomain))

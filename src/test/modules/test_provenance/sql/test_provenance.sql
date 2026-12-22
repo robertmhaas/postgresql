@@ -1637,19 +1637,15 @@ RESET SESSION AUTHORIZATION;
 
 --
 -- A join clause in wonderful's view, on a type whose equality operator is
--- evil's.  The planner may turn the clause around, or build it again from
--- what it knows to be equal, and what it builds comes from the view as much
--- as the clause wonderful wrote.
+-- evil's.  For a mergejoinable operator the planner notes which things the
+-- query's clauses make equal and builds the clauses it wants from that, with
+-- an operator it takes from the operator family.  A clause it builds is the
+-- planner's, even one that says what the view's clause said, so the chain
+-- does not name the view.
 --
 -- In the second query alice equates one of the view's columns with a column
--- of her own.  Now the planner knows three things to be equal, from clauses
--- with two different origins, and her clause is still hers when the planner
--- turns it around.  In the third she compares the column with a constant,
--- and the planner compares the view's other column with it too: her query
--- led to the view, so that clause is given the view's chain, which names
--- both.
---
--- The planner only reasons this way about a mergejoinable operator.
+-- of her own, and in the third with a constant; the planner builds those
+-- comparisons over again too.
 --
 ALTER OPERATOR = (evil_int, evil_int) SET (MERGES);
 SET SESSION AUTHORIZATION regress_alice;
