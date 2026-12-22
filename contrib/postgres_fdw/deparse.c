@@ -151,6 +151,7 @@ static void deparseRelation(StringInfo buf, Relation rel);
 static void deparseExpr(Expr *node, deparse_expr_cxt *context);
 static void deparseVar(Var *node, deparse_expr_cxt *context);
 static void deparseConst(Const *node, deparse_expr_cxt *context, int showtype);
+static ProvenanceIndex deparse_scanrel_pidx(deparse_expr_cxt *context);
 static void deparseParam(Param *node, deparse_expr_cxt *context);
 static void deparseSubscriptingRef(SubscriptingRef *node, deparse_expr_cxt *context);
 static void deparseFuncExpr(FuncExpr *node, deparse_expr_cxt *context);
@@ -3038,6 +3039,29 @@ deparseVar(Var *node, deparse_expr_cxt *context)
 }
 
 /*
+ * Get the provenance index of a foreign table in the relation being scanned.
+ *
+ * A constant is converted to text because the remote query for that relation
+ * needs it.
+ */
+static ProvenanceIndex
+deparse_scanrel_pidx(deparse_expr_cxt *context)
+{
+	int			rti = -1;
+
+	while ((rti = bms_next_member(context->scanrel->relids, rti)) >= 0)
+	{
+		RangeTblEntry *rte = planner_rt_fetch(rti, context->root);
+
+		if (rte->rtekind == RTE_RELATION)
+			return rte->pidx;
+	}
+
+	elog(ERROR, "no foreign table found in the relation being deparsed");
+	return 0;					/* keep compiler quiet */
+}
+
+/*
  * Deparse given constant value into context->buf.
  *
  * This function has to be kept in sync with ruleutils.c's get_const_expr.
@@ -3073,7 +3097,10 @@ deparseConst(Const *node, deparse_expr_cxt *context, int showtype)
 
 	getTypeOutputInfo(node->consttype,
 					  &typoutput, &typIsVarlena);
-	extval = OidOutputFunctionCall(typoutput, node->constvalue);
+	extval = OidTypeOutputFunctionCall(typoutput, node->consttype,
+									   node->constvalue,
+									   context->root->glob->provenances,
+									   deparse_scanrel_pidx(context));
 
 	switch (node->consttype)
 	{

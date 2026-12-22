@@ -678,6 +678,7 @@ static TupleTableSlot *apply_returning_filter(PgFdwDirectModifyState *dmstate,
 static void prepare_query_params(PlanState *node,
 								 List *fdw_exprs,
 								 int numParams,
+								 ProvenanceIndex relpidx,
 								 FmgrInfo **param_flinfo,
 								 List **param_exprs,
 								 const char ***param_values);
@@ -1806,6 +1807,7 @@ postgresBeginForeignScan(ForeignScanState *node, int eflags)
 		prepare_query_params((PlanState *) node,
 							 fsplan->fdw_exprs,
 							 numParams,
+							 rte->pidx,
 							 &fsstate->param_flinfo,
 							 &fsstate->param_exprs,
 							 &fsstate->param_values);
@@ -2969,6 +2971,7 @@ postgresBeginDirectModify(ForeignScanState *node, int eflags)
 		prepare_query_params((PlanState *) node,
 							 fsplan->fdw_exprs,
 							 numParams,
+							 exec_rt_fetch(rtindex, estate)->pidx,
 							 &dmstate->param_flinfo,
 							 &dmstate->param_exprs,
 							 &dmstate->param_values);
@@ -5036,11 +5039,15 @@ apply_returning_filter(PgFdwDirectModifyState *dmstate,
 
 /*
  * Prepare for processing of parameters used in remote query.
+ *
+ * 'relpidx' is the provenance index of the foreign relation being scanned
+ * or modified.
  */
 static void
 prepare_query_params(PlanState *node,
 					 List *fdw_exprs,
 					 int numParams,
+					 ProvenanceIndex relpidx,
 					 FmgrInfo **param_flinfo,
 					 List **param_exprs,
 					 const char ***param_values)
@@ -5065,14 +5072,16 @@ prepare_query_params(PlanState *node,
 		ProvenanceIndex pidx;
 
 		/*
-		 * The value is sent because the statement needs it sent, so the
-		 * output function's provenance starts from the statement's.
+		 * The value is sent because the remote query for the relation needs
+		 * it, so the output function's provenance continues with the
+		 * relation's.
 		 *
 		 * PROVENANCE-TODO: That says nothing of how the expression came to
 		 * have its type.
 		 */
 		getTypeOutputInfoAndOwner(typid, &typefnoid, &isvarlena, &typowner);
-		pidx = ProvenanceForTypeIOFunction(provenances, typid, typowner, 0);
+		pidx = ProvenanceForTypeIOFunction(provenances, typid, typowner,
+										   relpidx);
 		fmgr_info(typefnoid, &(*param_flinfo)[i], provenances, pidx);
 		i++;
 	}
