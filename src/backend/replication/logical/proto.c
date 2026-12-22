@@ -35,7 +35,9 @@ static void logicalrep_write_attrs(StringInfo out, Relation rel,
 static void logicalrep_write_tuple(StringInfo out, Relation rel,
 								   TupleTableSlot *slot,
 								   bool binary, Bitmapset *columns,
-								   PublishGencolsType include_gencols_type);
+								   PublishGencolsType include_gencols_type,
+								   Provenances *provenances,
+								   ProvenanceIndex pidx);
 static void logicalrep_read_attrs(StringInfo in, LogicalRepRelation *rel);
 static void logicalrep_read_tuple(StringInfo in, LogicalRepTupleData *tuple);
 
@@ -398,12 +400,15 @@ logicalrep_read_origin(StringInfo in, XLogRecPtr *origin_lsn)
 
 /*
  * Write INSERT to the output stream.
+ *
+ * 'provenances' and 'pidx' say why the row is being sent.
  */
 void
 logicalrep_write_insert(StringInfo out, TransactionId xid, Relation rel,
 						TupleTableSlot *newslot, bool binary,
 						Bitmapset *columns,
-						PublishGencolsType include_gencols_type)
+						PublishGencolsType include_gencols_type,
+						Provenances *provenances, ProvenanceIndex pidx)
 {
 	pq_sendbyte(out, LOGICAL_REP_MSG_INSERT);
 
@@ -416,7 +421,7 @@ logicalrep_write_insert(StringInfo out, TransactionId xid, Relation rel,
 
 	pq_sendbyte(out, 'N');		/* new tuple follows */
 	logicalrep_write_tuple(out, rel, newslot, binary, columns,
-						   include_gencols_type);
+						   include_gencols_type, provenances, pidx);
 }
 
 /*
@@ -450,7 +455,8 @@ void
 logicalrep_write_update(StringInfo out, TransactionId xid, Relation rel,
 						TupleTableSlot *oldslot, TupleTableSlot *newslot,
 						bool binary, Bitmapset *columns,
-						PublishGencolsType include_gencols_type)
+						PublishGencolsType include_gencols_type,
+						Provenances *provenances, ProvenanceIndex pidx)
 {
 	pq_sendbyte(out, LOGICAL_REP_MSG_UPDATE);
 
@@ -472,12 +478,12 @@ logicalrep_write_update(StringInfo out, TransactionId xid, Relation rel,
 		else
 			pq_sendbyte(out, 'K');	/* old key follows */
 		logicalrep_write_tuple(out, rel, oldslot, binary, columns,
-							   include_gencols_type);
+							   include_gencols_type, provenances, pidx);
 	}
 
 	pq_sendbyte(out, 'N');		/* new tuple follows */
 	logicalrep_write_tuple(out, rel, newslot, binary, columns,
-						   include_gencols_type);
+						   include_gencols_type, provenances, pidx);
 }
 
 /*
@@ -528,7 +534,8 @@ void
 logicalrep_write_delete(StringInfo out, TransactionId xid, Relation rel,
 						TupleTableSlot *oldslot, bool binary,
 						Bitmapset *columns,
-						PublishGencolsType include_gencols_type)
+						PublishGencolsType include_gencols_type,
+						Provenances *provenances, ProvenanceIndex pidx)
 {
 	Assert(rel->rd_rel->relreplident == REPLICA_IDENTITY_DEFAULT ||
 		   rel->rd_rel->relreplident == REPLICA_IDENTITY_FULL ||
@@ -549,7 +556,7 @@ logicalrep_write_delete(StringInfo out, TransactionId xid, Relation rel,
 		pq_sendbyte(out, 'K');	/* old key follows */
 
 	logicalrep_write_tuple(out, rel, oldslot, binary, columns,
-						   include_gencols_type);
+						   include_gencols_type, provenances, pidx);
 }
 
 /*
@@ -769,7 +776,8 @@ logicalrep_read_typ(StringInfo in, LogicalRepTyp *ltyp)
 static void
 logicalrep_write_tuple(StringInfo out, Relation rel, TupleTableSlot *slot,
 					   bool binary, Bitmapset *columns,
-					   PublishGencolsType include_gencols_type)
+					   PublishGencolsType include_gencols_type,
+					   Provenances *provenances, ProvenanceIndex pidx)
 {
 	TupleDesc	desc;
 	Datum	   *values;
@@ -837,7 +845,9 @@ logicalrep_write_tuple(StringInfo out, Relation rel, TupleTableSlot *slot,
 			int			len;
 
 			pq_sendbyte(out, LOGICALREP_COLUMN_BINARY);
-			outputbytes = OidSendFunctionCall(typclass->typsend, values[i]);
+			outputbytes = OidTypeSendFunctionCall(typclass->typsend,
+												  att->atttypid, values[i],
+												  provenances, pidx);
 			len = VARSIZE(outputbytes) - VARHDRSZ;
 			pq_sendint(out, len, 4);	/* length */
 			pq_sendbytes(out, VARDATA(outputbytes), len);	/* data */
@@ -848,7 +858,9 @@ logicalrep_write_tuple(StringInfo out, Relation rel, TupleTableSlot *slot,
 			char	   *outputstr;
 
 			pq_sendbyte(out, LOGICALREP_COLUMN_TEXT);
-			outputstr = OidOutputFunctionCall(typclass->typoutput, values[i]);
+			outputstr = OidTypeOutputFunctionCall(typclass->typoutput,
+												  att->atttypid, values[i],
+												  provenances, pidx);
 			pq_sendcountedtext(out, outputstr, strlen(outputstr));
 			pfree(outputstr);
 		}

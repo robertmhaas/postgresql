@@ -30,6 +30,7 @@ PG_MODULE_MAGIC_EXT(
 typedef struct
 {
 	MemoryContext context;
+	Provenances *provenances;	/* the session reading the changes */
 	bool		include_xids;
 	bool		include_timestamp;
 	bool		skip_empty_xacts;
@@ -164,6 +165,7 @@ pg_decode_startup(LogicalDecodingContext *ctx, OutputPluginOptions *opt,
 	bool		enable_streaming = false;
 
 	data = palloc0_object(TestDecodingData);
+	data->provenances = InitProvenancesForSession();
 	data->context = AllocSetContextCreate(ctx->context,
 										  "text conversion context",
 										  ALLOCSET_DEFAULT_SIZES);
@@ -524,7 +526,8 @@ print_literal(StringInfo s, Oid typid, char *outputstr)
 
 /* print the tuple 'tuple' into the StringInfo s */
 static void
-tuple_to_stringinfo(StringInfo s, TupleDesc tupdesc, HeapTuple tuple, bool skip_nulls)
+tuple_to_stringinfo(StringInfo s, TupleDesc tupdesc, HeapTuple tuple, bool skip_nulls,
+					Provenances *provenances)
 {
 	int			natt;
 
@@ -585,13 +588,15 @@ tuple_to_stringinfo(StringInfo s, TupleDesc tupdesc, HeapTuple tuple, bool skip_
 			appendStringInfoString(s, "unchanged-toast-datum");
 		else if (!typisvarlena)
 			print_literal(s, typid,
-						  OidOutputFunctionCall(typoutput, origval));
+						  OidTypeOutputFunctionCall(typoutput, typid, origval,
+													provenances, 0));
 		else
 		{
 			Datum		val;	/* definitely detoasted Datum */
 
 			val = PointerGetDatum(PG_DETOAST_DATUM(origval));
-			print_literal(s, typid, OidOutputFunctionCall(typoutput, val));
+			print_literal(s, typid, OidTypeOutputFunctionCall(typoutput, typid, val,
+															  provenances, 0));
 		}
 	}
 }
@@ -644,7 +649,8 @@ pg_decode_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn,
 			else
 				tuple_to_stringinfo(ctx->out, tupdesc,
 									change->data.tp.newtuple,
-									false);
+									false,
+									data->provenances);
 			break;
 		case REORDER_BUFFER_CHANGE_UPDATE:
 			appendStringInfoString(ctx->out, " UPDATE:");
@@ -653,7 +659,8 @@ pg_decode_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn,
 				appendStringInfoString(ctx->out, " old-key:");
 				tuple_to_stringinfo(ctx->out, tupdesc,
 									change->data.tp.oldtuple,
-									true);
+									true,
+									data->provenances);
 				appendStringInfoString(ctx->out, " new-tuple:");
 			}
 
@@ -662,7 +669,8 @@ pg_decode_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn,
 			else
 				tuple_to_stringinfo(ctx->out, tupdesc,
 									change->data.tp.newtuple,
-									false);
+									false,
+									data->provenances);
 			break;
 		case REORDER_BUFFER_CHANGE_DELETE:
 			appendStringInfoString(ctx->out, " DELETE:");
@@ -674,7 +682,8 @@ pg_decode_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn,
 			else
 				tuple_to_stringinfo(ctx->out, tupdesc,
 									change->data.tp.oldtuple,
-									true);
+									true,
+									data->provenances);
 			break;
 		default:
 			Assert(false);

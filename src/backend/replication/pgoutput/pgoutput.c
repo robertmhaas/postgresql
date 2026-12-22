@@ -181,6 +181,13 @@ typedef struct RelationSyncEntry
 	Bitmapset  *columns;
 
 	/*
+	 * Why this relation's rows are sent: a publication that publishes it, on
+	 * top of the session.  Kept in entry_cxt.
+	 */
+	Provenances *provenances;
+	ProvenanceIndex pidx;
+
+	/*
 	 * Private context to store additional data for this entry - state for the
 	 * row filter expressions, column list, etc.
 	 */
@@ -251,6 +258,9 @@ static bool pgoutput_row_filter(Relation relation, TupleTableSlot *old_slot,
 
 /* column list routines */
 static void pgoutput_column_list_init(PGOutputData *data,
+									  List *publications,
+									  RelationSyncEntry *entry);
+static void pgoutput_provenances_init(PGOutputData *data,
 									  List *publications,
 									  RelationSyncEntry *entry);
 
@@ -1190,6 +1200,28 @@ check_and_init_gencol(PGOutputData *data, List *publications,
 }
 
 /*
+ * Work out why this relation's rows are sent.
+ *
+ * They are sent because a publication that the session asked for publishes
+ * the relation.  If several do, the first is as good a reason as any.
+ */
+static void
+pgoutput_provenances_init(PGOutputData *data, List *publications,
+						  RelationSyncEntry *entry)
+{
+	Publication *pub = linitial(publications);
+	MemoryContext oldctx;
+
+	pgoutput_ensure_entry_cxt(data, entry);
+
+	oldctx = MemoryContextSwitchTo(entry->entry_cxt);
+	entry->provenances = InitProvenancesForSession();
+	entry->pidx = ProvenanceForPublication(entry->provenances,
+										   pub->oid, pub->owner, 0);
+	MemoryContextSwitchTo(oldctx);
+}
+
+/*
  * Initialize the column list.
  */
 static void
@@ -1685,17 +1717,20 @@ pgoutput_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn,
 		case REORDER_BUFFER_CHANGE_INSERT:
 			logicalrep_write_insert(ctx->out, xid, targetrel, new_slot,
 									data->binary, relentry->columns,
-									relentry->include_gencols_type);
+									relentry->include_gencols_type,
+									relentry->provenances, relentry->pidx);
 			break;
 		case REORDER_BUFFER_CHANGE_UPDATE:
 			logicalrep_write_update(ctx->out, xid, targetrel, old_slot,
 									new_slot, data->binary, relentry->columns,
-									relentry->include_gencols_type);
+									relentry->include_gencols_type,
+									relentry->provenances, relentry->pidx);
 			break;
 		case REORDER_BUFFER_CHANGE_DELETE:
 			logicalrep_write_delete(ctx->out, xid, targetrel, old_slot,
 									data->binary, relentry->columns,
-									relentry->include_gencols_type);
+									relentry->include_gencols_type,
+									relentry->provenances, relentry->pidx);
 			break;
 		default:
 			Assert(false);
@@ -2152,6 +2187,7 @@ get_rel_sync_entry(PGOutputData *data, Relation relation)
 		entry->old_slot = NULL;
 		memset(entry->exprstate, 0, sizeof(entry->exprstate));
 		entry->entry_cxt = NULL;
+		entry->provenances = NULL;
 		entry->publish_as_relid = InvalidOid;
 		entry->columns = NULL;
 		entry->attrmap = NULL;
@@ -2250,6 +2286,7 @@ get_rel_sync_entry(PGOutputData *data, Relation relation)
 			MemoryContextDelete(entry->entry_cxt);
 
 		entry->entry_cxt = NULL;
+		entry->provenances = NULL;
 		entry->estate = NULL;
 		memset(entry->exprstate, 0, sizeof(entry->exprstate));
 
@@ -2428,6 +2465,9 @@ get_rel_sync_entry(PGOutputData *data, Relation relation)
 
 			/* Initialize the column list */
 			pgoutput_column_list_init(data, rel_publications, entry);
+
+			/* Work out why the rows are sent */
+			pgoutput_provenances_init(data, rel_publications, entry);
 		}
 
 		list_free(pubids);
