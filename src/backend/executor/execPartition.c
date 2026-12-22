@@ -1092,7 +1092,7 @@ ExecInitPartitionInfo(ModifyTableState *mtstate, EState *estate,
 												  RelationGetDescr(leaf_part_rri->ri_RelationDesc),
 												  econtext,
 												  leaf_part_rri->ri_newTupleSlot,
-												  NULL,
+												  &mtstate->ps,
 												  estate->es_provenances);
 					break;
 				case CMD_DELETE:
