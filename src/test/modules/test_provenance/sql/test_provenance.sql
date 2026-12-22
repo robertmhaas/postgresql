@@ -502,12 +502,18 @@ CREATE FUNCTION evil_int_in(cstring) RETURNS evil_int
 	AS 'test_provenance', 'prov_int4_in' LANGUAGE C STRICT IMMUTABLE;
 CREATE FUNCTION evil_int_out(evil_int) RETURNS cstring
 	AS 'test_provenance', 'prov_int4_out' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_recv(internal) RETURNS evil_int
+	AS 'test_provenance', 'prov_int4_recv' LANGUAGE C STRICT IMMUTABLE;
+CREATE FUNCTION evil_int_send(evil_int) RETURNS bytea
+	AS 'test_provenance', 'prov_int4_send' LANGUAGE C STRICT IMMUTABLE;
 CREATE TYPE evil_int (input = evil_int_in, output = evil_int_out,
+					  receive = evil_int_recv, send = evil_int_send,
 					  like = int4);
 ALTER TYPE evil_int OWNER TO regress_evil;
 
 SET SESSION AUTHORIZATION regress_alice;
 CREATE TABLE alice_values (v evil_int, t text);
+CREATE TYPE alice_composite_int AS (v evil_int);
 INSERT INTO alice_values VALUES ('5', '6');
 SELECT '5'::evil_int::text;
 SELECT v::text FROM alice_values;
@@ -530,6 +536,17 @@ RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION regress_alice;
 CALL wonderful_rollback($1) \bind '5' \g
 RESET SESSION AUTHORIZATION;
+
+--
+-- evil's type sent and received in binary, by COPY: on its own, in an array
+-- and in a composite value.
+--
+\getenv abs_builddir PG_ABS_BUILDDIR
+\set filename :abs_builddir '/results/evil_binary.data'
+CREATE TABLE binary_values (v evil_int, a evil_int[], r alice_composite_int);
+INSERT INTO binary_values VALUES ('5', '{6}', '(7)');
+COPY binary_values TO :'filename' (FORMAT binary);
+COPY binary_values FROM :'filename' (FORMAT binary);
 
 -- PL/pgSQL converting a value to text, as RAISE does
 SET SESSION AUTHORIZATION regress_wonderful;

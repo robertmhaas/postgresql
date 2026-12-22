@@ -55,6 +55,8 @@ PG_FUNCTION_INFO_V1(prov_int4_cmp);
 PG_FUNCTION_INFO_V1(prov_int4_hash);
 PG_FUNCTION_INFO_V1(prov_int4_in);
 PG_FUNCTION_INFO_V1(prov_int4_out);
+PG_FUNCTION_INFO_V1(prov_int4_recv);
+PG_FUNCTION_INFO_V1(prov_int4_send);
 PG_FUNCTION_INFO_V1(prov_int4_pl);
 PG_FUNCTION_INFO_V1(prov_int4_srf);
 PG_FUNCTION_INFO_V1(prov_support);
@@ -175,6 +177,20 @@ prov_int4_out(PG_FUNCTION_ARGS)
 {
 	report_provenance(fcinfo);
 	return DirectFunctionCall1(int4out, PG_GETARG_DATUM(0));
+}
+
+Datum
+prov_int4_recv(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	return DirectFunctionCall1(int4recv, PG_GETARG_DATUM(0));
+}
+
+Datum
+prov_int4_send(PG_FUNCTION_ARGS)
+{
+	report_provenance(fcinfo);
+	return DirectFunctionCall1(int4send, PG_GETARG_DATUM(0));
 }
 
 /*

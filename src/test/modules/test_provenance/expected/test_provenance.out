@@ -704,11 +704,21 @@ CREATE FUNCTION evil_int_out(evil_int) RETURNS cstring
 NOTICE:  argument type evil_int is only a shell
 LINE 1: CREATE FUNCTION evil_int_out(evil_int) RETURNS cstring
                                      ^
+CREATE FUNCTION evil_int_recv(internal) RETURNS evil_int
+	AS 'test_provenance', 'prov_int4_recv' LANGUAGE C STRICT IMMUTABLE;
+NOTICE:  return type evil_int is only a shell
+CREATE FUNCTION evil_int_send(evil_int) RETURNS bytea
+	AS 'test_provenance', 'prov_int4_send' LANGUAGE C STRICT IMMUTABLE;
+NOTICE:  argument type evil_int is only a shell
+LINE 1: CREATE FUNCTION evil_int_send(evil_int) RETURNS bytea
+                                      ^
 CREATE TYPE evil_int (input = evil_int_in, output = evil_int_out,
+					  receive = evil_int_recv, send = evil_int_send,
 					  like = int4);
 ALTER TYPE evil_int OWNER TO regress_evil;
 SET SESSION AUTHORIZATION regress_alice;
 CREATE TABLE alice_values (v evil_int, t text);
+CREATE TYPE alice_composite_int AS (v evil_int);
 INSERT INTO alice_values VALUES ('5', '6');
 NOTICE:  evil_int_in: type input function (bootstrap superuser)
 LINE 1: INSERT INTO alice_values VALUES ('5', '6');
@@ -782,6 +792,31 @@ NOTICE:  evil_int_out: type evil_int (role: regress_evil) <- session (role: regr
 (1 row)
 
 RESET SESSION AUTHORIZATION;
+--
+-- evil's type sent and received in binary, by COPY: on its own, in an array
+-- and in a composite value.
+--
+\getenv abs_builddir PG_ABS_BUILDDIR
+\set filename :abs_builddir '/results/evil_binary.data'
+CREATE TABLE binary_values (v evil_int, a evil_int[], r alice_composite_int);
+INSERT INTO binary_values VALUES ('5', '{6}', '(7)');
+NOTICE:  evil_int_in: type input function (bootstrap superuser)
+LINE 1: INSERT INTO binary_values VALUES ('5', '{6}', '(7)');
+                                          ^
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- function array_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
+LINE 1: INSERT INTO binary_values VALUES ('5', '{6}', '(7)');
+                                               ^
+NOTICE:  evil_int_in: type evil_int (role: regress_evil) <- function record_in(cstring,oid,integer) (bootstrap superuser) <- type input function (bootstrap superuser)
+LINE 1: INSERT INTO binary_values VALUES ('5', '{6}', '(7)');
+                                                      ^
+COPY binary_values TO :'filename' (FORMAT binary);
+NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function array_send(anyarray) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_send: type evil_int (role: regress_evil) <- function record_send(record) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- session (bootstrap superuser)
+COPY binary_values FROM :'filename' (FORMAT binary);
+NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function array_recv(internal,oid,integer) (bootstrap superuser) <- type evil_int[] (role: regress_evil) <- session (bootstrap superuser)
+NOTICE:  evil_int_recv: type evil_int (role: regress_evil) <- function record_recv(internal,oid,integer) (bootstrap superuser) <- type alice_composite_int (role: regress_alice) <- session (bootstrap superuser)
 -- PL/pgSQL converting a value to text, as RAISE does
 SET SESSION AUTHORIZATION regress_wonderful;
 CREATE FUNCTION wonderful_raise(evil_int) RETURNS void
@@ -2629,7 +2664,7 @@ SELECT registered_round_trip('9 lives (and "more")');
 SELECT registered_round_trip('');
 ERROR:  system provenance name must not be empty
 DROP SCHEMA prov CASCADE;
-NOTICE:  drop cascades to 179 other objects
+NOTICE:  drop cascades to 183 other objects
 DETAIL:  drop cascades to function evil_f(integer)
 drop cascades to function evil_immutable(integer)
 drop cascades to function evil_eq(integer,integer)
@@ -2685,11 +2720,15 @@ drop cascades to view fantastic_coerce_view
 drop cascades to function wonderful_plpgsql_record(integer)
 drop cascades to function wonderful_plpgsql_do()
 drop cascades to function wonderful_sql_do()
-drop cascades to function evil_int_out(evil_int)
+drop cascades to function evil_int_send(evil_int)
 drop cascades to type evil_int
 drop cascades to function evil_int_in(cstring)
+drop cascades to function evil_int_out(evil_int)
+drop cascades to function evil_int_recv(internal)
 drop cascades to table alice_values
+drop cascades to type alice_composite_int
 drop cascades to function wonderful_rollback(evil_int)
+drop cascades to table binary_values
 drop cascades to function wonderful_raise(evil_int)
 drop cascades to function wonderful_plsample(evil_int)
 drop cascades to table fantastic_rls
@@ -2726,10 +2765,6 @@ drop cascades to operator >=(evil_int,evil_int)
 drop cascades to operator >(evil_int,evil_int)
 drop cascades to operator family evil_int_btree_ops for access method btree
 drop cascades to table wonderful_pk
-drop cascades to table fantastic_fk
-drop cascades to view fantastic_pk_view
-drop cascades to table wonderful_checked
-drop cascades to view fantastic_checked_view
-and 79 other objects (see server log for list)
+and 83 other objects (see server log for list)
 DROP EXTENSION plsample;
 DROP ROLE regress_alice, regress_wonderful, regress_fantastic, regress_evil;
